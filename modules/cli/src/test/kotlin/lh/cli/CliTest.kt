@@ -107,6 +107,25 @@ class CliTest {
         } finally { srv.stop(0) }
     }
 
+    @Test fun anUnreadableRequestFileIsNotSilentlySkippedAndExitsThree() {
+        val srv = server()
+        try {
+            val root = collection("http://127.0.0.1:${srv.address.port}")
+            assertEquals(0, cli("run", root.toString()).code, "baseline: the valid collection passes")
+            // A typo in one request file: the valid request still runs, but the run can no longer look green.
+            Files.writeString(root.resolve("02 typo.req.yaml"), "format: 1\nname: Typo\nprotocol: net\nnet:\n  host: h\n  port: \"{{p}}\"\n")
+            val r = cli("run", root.toString())
+            assertEquals(3, r.code, r.err)
+            assertTrue("error: 02 typo.req.yaml: invalid request file" in r.err, r.err)
+            assertTrue("1 file(s) in the collection could not be read" in r.err, r.err)
+            assertTrue("01 ping" in r.out, "the readable request still ran: ${r.out}")
+            // A broken folder file would silently drop that folder's inherited auth and headers: same rule.
+            Files.delete(root.resolve("02 typo.req.yaml"))
+            Files.createDirectories(root.resolve("sub")); Files.writeString(root.resolve("sub/_folder.yaml"), "format: 1\nname: [unclosed\n")
+            assertEquals(3, cli("run", root.toString()).code)
+        } finally { srv.stop(0) }
+    }
+
     @Test fun usageErrorsExitTwo() {
         assertEquals(2, cli("run").code)
         assertEquals(2, cli("run", tmp.toString(), "--reporter", "bogus").code)

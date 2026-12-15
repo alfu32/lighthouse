@@ -3,10 +3,32 @@ package lh.report
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
+import lh.exec.Direction
 import lh.exec.ExecEvent
 
 /** One assertion/test outcome. */
 data class TestCase(val name: String, val passed: Boolean, val message: String? = null)
+
+/**
+ * One frame of a streaming exchange (WebSocket, SSE, gRPC, TCP/UDP, subscriptions). [data] is the UTF-8 text when the payload is
+ * valid text ([encoding] `text`), otherwise base64 ([encoding] `base64`); [truncated] marks a payload cut at [MAX_PAYLOAD_CHARS].
+ */
+data class StreamMessage(
+    val direction: String,
+    val atMs: Long,
+    val sizeBytes: Int,
+    val encoding: String,
+    val data: String,
+    val truncated: Boolean = false,
+) {
+    val incoming: Boolean get() = direction == "in"
+
+    companion object {
+        const val MAX_PAYLOAD_CHARS = 16 * 1024
+        /** A report keeps at most this many frames per request (the rest are only counted). */
+        const val MAX_KEPT = 1000
+    }
+}
 
 /** Result of running one request in one iteration. [error] set when the request itself failed (not a test failure). */
 data class ItemResult(
@@ -20,6 +42,10 @@ data class ItemResult(
     val tests: List<TestCase> = emptyList(),
     val error: String? = null,
     val logs: List<String> = emptyList(),
+    /** Streamed frames in arrival order (capped at [StreamMessage.MAX_KEPT]); totals below count every frame. */
+    val messages: List<StreamMessage> = emptyList(),
+    val messagesIn: Int = 0,
+    val messagesOut: Int = 0,
 ) {
     val passed: Boolean get() = error == null && tests.all { it.passed }
     val failedTests: Int get() = tests.count { !it.passed }
@@ -46,16 +72,36 @@ object ReportCollector {
         var status: Int? = null; var statusText: String? = null; var dur = 0L; var size: Long? = null
         var error: String? = null
         val tests = mutableListOf<TestCase>(); val logs = mutableListOf<String>()
+        val messages = mutableListOf<StreamMessage>(); var messagesIn = 0; var messagesOut = 0
         events.catch { error = error ?: (it.message ?: it::class.simpleName) }.collect { e ->
             when (e) {
                 is ExecEvent.Response -> { status = e.response.status; statusText = e.response.statusText; dur = e.response.timings.totalMs; size = e.response.sizeBytes }
                 is ExecEvent.TestResult -> tests += TestCase(e.name, e.passed, e.message)
                 is ExecEvent.Log -> logs += "[${e.level}] ${e.text}"
                 is ExecEvent.Failed -> error = e.error
+                is ExecEvent.Message -> {
+                    if (e.direction == Direction.IN) messagesIn++ else messagesOut++
+                    if (messages.size < StreamMessage.MAX_KEPT) messages += streamMessage(e)
+                }
                 else -> {}
             }
         }
-        return ItemResult(name, folder, iteration, status, statusText, dur, size, tests, error, logs)
+        return ItemResult(name, folder, iteration, status, statusText, dur, size, tests, error, logs, messages, messagesIn, messagesOut)
+    }
+
+    private fun streamMessage(e: ExecEvent.Message): StreamMessage {
+        val dir = if (e.direction == Direction.IN) "in" else "out"
+        val text = runCatching {
+            Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT).onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(e.payload)).toString()
+        }.getOrNull()
+        if (text != null) {
+            val cut = text.length > StreamMessage.MAX_PAYLOAD_CHARS
+            return StreamMessage(dir, e.atMs, e.payload.size, "text", if (cut) text.take(StreamMessage.MAX_PAYLOAD_CHARS) else text, cut)
+        }
+        val cut = e.payload.size > StreamMessage.MAX_PAYLOAD_CHARS / 2
+        val bytes = if (cut) e.payload.copyOf(StreamMessage.MAX_PAYLOAD_CHARS / 2) else e.payload
+        return StreamMessage(dir, e.atMs, e.payload.size, "base64", java.util.Base64.getEncoder().encodeToString(bytes), cut)
     }
 }
 

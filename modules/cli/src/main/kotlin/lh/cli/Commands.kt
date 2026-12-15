@@ -176,6 +176,12 @@ fun runCli(args: Array<String>): Int = try {
     System.err.println("error: ${e.message}"); ExitCodes.CONFIG
 } catch (e: UsageError) {
     System.err.println(e.context?.command?.getFormattedHelp(e) ?: "usage error: ${e.message}"); ExitCodes.RUNTIME_OR_USAGE
+} catch (e: com.github.ajalt.clikt.core.PrintHelpMessage) {
+    // `--help` is not an error (it used to print "error: null" and exit 2); bare `lh` asks for help with error=true.
+    val help = e.context?.command?.getFormattedHelp() ?: ""
+    if (e.error) { System.err.println(help); ExitCodes.RUNTIME_OR_USAGE } else { println(help); ExitCodes.OK }
+} catch (e: com.github.ajalt.clikt.core.PrintMessage) {
+    if (e.printError) { System.err.println(e.message); ExitCodes.RUNTIME_OR_USAGE } else { println(e.message); ExitCodes.OK }
 } catch (e: com.github.ajalt.clikt.core.CliktError) {
     System.err.println("error: ${e.message}"); ExitCodes.RUNTIME_OR_USAGE
 } catch (e: Exception) {

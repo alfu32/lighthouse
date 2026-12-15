@@ -80,6 +80,10 @@ internal class HostDispatcher private constructor() {
             val runner = st.options.requestRunner ?: error("runRequest is not available in this context")
             responseJson(runner.run(a[1].jsonPrimitive.content))
         }
+        reg(engine, "external") { st, a ->
+            val resolver = st.options.externals ?: error("external variable references are not available in this context")
+            resolver.resolve(a[1].jsonPrimitive.content)?.let { JsonPrimitive(it) } ?: JsonNull
+        }
         reg(engine, "digest") { _, a ->
             val md = MessageDigest.getInstance(a[1].jsonPrimitive.content)
             JsonPrimitive(Base64.getEncoder().encodeToString(md.digest(Base64.getDecoder().decode(a[2].jsonPrimitive.content))))

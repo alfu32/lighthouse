@@ -66,7 +66,7 @@ class ScriptSession(private val engine: ScriptEngine, private val options: Sessi
         put("token", token); put("phase", c.phase.js); put("environmentName", c.environmentName); put("scriptDir", c.scriptDir)
         put("collectionPath", options.collectionPath)
         put("info", JSON.encodeToJsonElement(ScriptInfo.serializer(), c.info.copy(eventName = c.info.eventName ?: if (c.phase == ScriptPhase.PRE) "prerequest" else "test")))
-        put("variables", JSON.encodeToJsonElement(ScopedVariables.serializer(), c.variables))
+        put("vars", JSON.encodeToJsonElement(VariableLayers.serializer(), c.layers ?: VariableLayers.from(c.variables)))
         c.request?.let { put("request", JSON.encodeToJsonElement(RequestView.serializer(), it)) }
         c.response?.let { put("response", JSON.encodeToJsonElement(ResponseView.serializer(), it)) }
         put("cookies", JsonObject(c.cookies.mapValues { JsonPrimitive(it.value) }))
@@ -77,7 +77,7 @@ class ScriptSession(private val engine: ScriptEngine, private val options: Sessi
     // ------------------------------------------------------------------------------------------------ out
 
     private fun failed(c: ScriptContext, state: RunState, error: ScriptError, console: List<String> = emptyList()) = ScriptOutcome(
-        ok = false, tests = state.liveTests.toList(), variables = c.variables, request = c.request, error = error, console = console,
+        ok = false, tests = state.liveTests.toList(), variables = c.variables, layers = c.layers, request = c.request, error = error, console = console,
     )
 
     private fun interpret(o: JsonObject, c: ScriptContext, console: List<String>, name: String, userStart: Int): ScriptOutcome {
@@ -89,26 +89,25 @@ class ScriptSession(private val engine: ScriptEngine, private val options: Sessi
             fun scope(n: String): Map<String, JsonElement> = (v[n] as? JsonObject)?.toMap().orEmpty()
             ScopedVariables(scope("global"), scope("collection"), scope("environment"), scope("local"), scope("iterationData"))
         } ?: c.variables
+        val layers = (o["layers"] as? JsonObject)?.let { JSON.decodeFromJsonElement(VariableLayers.serializer(), it) } ?: c.layers
+        val changes = (o["varChanges"] as? JsonArray).orEmpty().mapNotNull { e ->
+            val ch = e as? JsonObject ?: return@mapNotNull null
+            val scope = when (ch["scope"]?.jsonPrimitive?.contentOrNull) {
+                "global" -> VariableScope.GLOBAL; "collection" -> VariableScope.COLLECTION; "environment" -> VariableScope.ENVIRONMENT
+                "folder" -> VariableScope.FOLDER; "request" -> VariableScope.REQUEST; "runtime" -> VariableScope.LOCAL
+                "iteration" -> VariableScope.ITERATION_DATA; else -> return@mapNotNull null
+            }
+            val deleted = ch["deleted"]?.jsonPrimitive?.booleanOrNull ?: false
+            VariableChange(scope, ch["key"]!!.jsonPrimitive.content, if (deleted) null else ch["value"], deleted, ch["secret"]?.jsonPrimitive?.booleanOrNull ?: false)
+        }
         val request = (o["request"] as? JsonObject)?.let { JSON.decodeFromJsonElement(RequestView.serializer(), it) }
         val next = (o["nextRequest"] as? JsonObject)?.let { NextRequest(it["value"]?.takeIf { v -> v !is JsonNull }?.jsonPrimitive?.contentOrNull) }
         val cookieChanges = (o["cookieChanges"] as? JsonArray).orEmpty().map { JSON.decodeFromJsonElement(CookieChange.serializer(), it) }
         return ScriptOutcome(
-            ok = err == null, tests = tests, variables = vars, changes = diff(c.variables, vars), request = request ?: c.request, nextRequest = next,
+            ok = err == null, tests = tests, variables = vars, layers = layers, changes = changes, request = request ?: c.request, nextRequest = next,
             skipRequest = o["skipRequest"]?.jsonPrimitive?.booleanOrNull ?: false, cookieChanges = cookieChanges, console = console, error = err,
             unhandledErrors = (o["errors"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content },
         )
-    }
-
-    private fun diff(before: ScopedVariables, after: ScopedVariables): List<VariableChange> {
-        val out = ArrayList<VariableChange>()
-        fun one(scope: VariableScope, b: Map<String, JsonElement>, a: Map<String, JsonElement>) {
-            for ((k, v) in a) if (b[k] != v) out += VariableChange(scope, k, v, false)
-            for (k in b.keys) if (k !in a) out += VariableChange(scope, k, null, true)
-        }
-        one(VariableScope.GLOBAL, before.global, after.global); one(VariableScope.COLLECTION, before.collection, after.collection)
-        one(VariableScope.ENVIRONMENT, before.environment, after.environment); one(VariableScope.LOCAL, before.local, after.local)
-        one(VariableScope.ITERATION_DATA, before.iterationData, after.iterationData)
-        return out
     }
 
     /** Rewrites `script.js:LINE` so that line 1 is the first line of the user's script (the bootstrap precedes it). */

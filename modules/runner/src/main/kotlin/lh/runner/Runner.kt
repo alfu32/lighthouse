@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onEach
 import lh.auth.AuthRequest
 import lh.auth.OAuthException
+import lh.exec.Direction
 import lh.exec.ExecEvent
 import lh.exec.HttpResponse
 import lh.exec.ProtocolEngine
@@ -31,6 +32,7 @@ import lh.vars.ExternalVariableSource
 import lh.vars.MapSource
 import lh.vars.ProcessEnvSource
 import lh.vars.Redactor
+import lh.vars.PinnedDynamics
 import lh.vars.Scope
 import lh.vars.SecretProviders
 import lh.vars.VariableContext
@@ -129,35 +131,54 @@ class Runner(
             }
         }
 
+        /**
+         * Folder-scope writes made by scripts, per folder path, for the whole run. Request-scope writes live in [Overlays.request]
+         * for one execution of that request. A null value is a tombstone (the script unset a variable the file defines).
+         * Neither is ever written to a file.
+         */
+        val folderOverlays = HashMap<String, LinkedHashMap<String, String?>>()
+
+        private fun withOverlay(rows: List<KeyValue>, ov: Map<String, String?>): List<KeyValue> =
+            if (ov.isEmpty()) rows else rows.filter { it.key !in ov } + ov.mapNotNull { (k, v) -> v?.let { KeyValue(k, it, true, k in secretNames) } }
+
         /** The shared builder (the same one the desktop uses), so what a send sees is what the editors show. */
-        fun context(eff: EffectiveRequest): VariableContext = VariableStack.build(
+        fun context(eff: EffectiveRequest, ov: Overlays = Overlays(), dynamicVars: DynamicVariables = dynamic): VariableContext = VariableStack.build(
             globals = globals,
             collection = VariableStack.rows(collection, secretNames),
             environment = VariableStack.rows(env, secretNames),
-            folder = eff.folderVars,
-            request = eff.requestVars,
+            folder = withOverlay(eff.folderVars, ov.folder),
+            request = withOverlay(eff.requestVars, ov.request),
             runtime = runtime,
             iterationData = data,
             secretNames = secretNames,
             external = external,
-            dynamic = dynamic,
+            dynamic = dynamicVars,
         )
 
-        fun scopeView(eff: EffectiveRequest): Map<Scope, Map<String, String>> = mapOf(
+        fun scopeView(eff: EffectiveRequest, ov: Overlays = Overlays()): Map<Scope, Map<String, String>> = mapOf(
             Scope.GLOBAL to globals, Scope.COLLECTION to collection, Scope.ENVIRONMENT to env,
-            Scope.FOLDER to eff.folderVars.filter { it.enabled }.associate { it.key to it.value },
-            Scope.REQUEST to eff.requestVars.filter { it.enabled }.associate { it.key to it.value },
+            Scope.FOLDER to withOverlay(eff.folderVars, ov.folder).filter { it.enabled }.associate { it.key to it.value },
+            Scope.REQUEST to withOverlay(eff.requestVars, ov.request).filter { it.enabled }.associate { it.key to it.value },
             Scope.RUNTIME to runtime, Scope.ITERATION_DATA to data,
         ).mapValues { it.value.toMap() }
 
-        fun apply(updates: List<VarUpdate>) = updates.forEach { u ->
+        fun apply(updates: List<VarUpdate>, ov: Overlays = Overlays()) = updates.forEach { u ->
+            if (u.secret && u.value != null) secretNames += u.name
+            when (u.scope) {
+                Scope.FOLDER -> { ov.folder[u.name] = u.value; return@forEach }
+                Scope.REQUEST -> { ov.request[u.name] = u.value; return@forEach }
+                else -> {}
+            }
             val m = when (u.scope) { Scope.GLOBAL -> globals; Scope.COLLECTION -> collection; Scope.ENVIRONMENT -> env; Scope.RUNTIME -> runtime; else -> null } ?: return@forEach
             if (u.value == null) m.remove(u.name) else m[u.name] = u.value
         }
 
-        fun secretValues(): Set<String> =
-            secretNames.mapNotNull { n -> runtime[n] ?: env[n] ?: collection[n] ?: globals[n] }.toSet() + providers?.issuedValues().orEmpty()
+        fun secretValues(ov: Overlays = Overlays()): Set<String> =
+            secretNames.mapNotNull { n -> ov.request[n] ?: ov.folder[n] ?: runtime[n] ?: env[n] ?: collection[n] ?: globals[n] }.toSet() + providers?.issuedValues().orEmpty()
     }
+
+    /** The overlays one request execution reads and writes: [folder] is shared by every request of that folder for the run. */
+    private class Overlays(val folder: LinkedHashMap<String, String?> = LinkedHashMap(), val request: LinkedHashMap<String, String?> = LinkedHashMap())
 
     suspend fun run(plan: Plan, environment: Environment?, options: RunOptions = RunOptions(), listener: (RunEvent) -> Unit = {}): RunReport {
         val started = clock.millis()
@@ -222,7 +243,11 @@ class Runner(
         emit: suspend (ExecEvent) -> Unit,
     ): ItemControl {
         val eff = Inheritance.resolve(plan.collection, item.path)
-        fun redactor() = Redactor(state.secretValues())
+        // Script writes to folder/request scope (FR-JS-14) and the dynamic variables of THIS request execution: the pre-request
+        // script, the interpolated request, the post-response script and the tests all see the same `{{$guid}}`.
+        val overlays = Overlays(state.folderOverlays.getOrPut(item.path.substringBeforeLast('/', "")) { LinkedHashMap() })
+        val pinned = PinnedDynamics(state.dynamic)
+        fun redactor() = Redactor(state.secretValues(overlays))
         suspend fun log(level: String, text: String) = emit(ExecEvent.Log(level, redactor().redact(text)))
         suspend fun fail(msg: String): ItemControl { emit(ExecEvent.Failed(redactor().redact(msg))); emit(ExecEvent.Completed); return ItemControl() }
 
@@ -240,11 +265,26 @@ class Runner(
         suspend fun runScripts(phase: ScriptPhase, scripts: List<lh.storage.ScriptSource>, request: ScriptRequestView, response: ScriptResponseView?): ScriptOutcome? {
             if (scripts.isEmpty()) return ScriptOutcome.EMPTY
             val runRequest: (suspend (String) -> ScriptResponseView)? = if (nested >= MAX_NESTED_RUNS) null else { ref -> runNested(plan, ref, state, options, iteration, iterations, nested + 1) }
+            val scriptVars = ScriptVars(
+                secretNames = state.secretNames.toSet(),
+                origins = mapOf(
+                    Scope.GLOBAL to "global", Scope.COLLECTION to "collection", Scope.ENVIRONMENT to (options.environmentName ?: "environment"),
+                    Scope.FOLDER to item.path.substringBeforeLast('/', "").ifEmpty { "collection" }, Scope.REQUEST to item.path,
+                    Scope.RUNTIME to "runtime", Scope.ITERATION_DATA to "iteration data",
+                ),
+                nameOrigins = mapOf(Scope.FOLDER to eff.sourcedVars.filter { it.origin != "request" }.associate { it.value.key to it.origin }),
+                dynamic = pinned::value,
+                handlesExternal = { n -> state.external.any { it.handles(n) } },
+                lookupExternal = if (state.external.isEmpty()) null else { n -> state.external.firstOrNull { it.handles(n) }?.lookup(n) },
+            )
             val outcome = hooks.run(ScriptCall(
-                phase, item.name, item.path, request, response, state.scopeView(eff), scripts, iteration, iterations, options.timeoutMs,
-                environmentName = options.environmentName.orEmpty(), collectionRoot = plan.collection.root, runRequest = runRequest,
+                phase, item.name, item.path, request, response, state.scopeView(eff, overlays), scripts, iteration, iterations, options.timeoutMs,
+                environmentName = options.environmentName.orEmpty(), collectionRoot = plan.collection.root, runRequest = runRequest, vars = scriptVars,
             ))
-            state.apply(outcome.updates)
+            state.apply(outcome.updates, overlays)
+            if (outcome.updates.any { it.scope == Scope.FOLDER || it.scope == Scope.REQUEST }) {
+                emit(ExecEvent.Log("console", "folder/request scope changes are not persisted: they apply to this run only"))
+            }
             outcome.console.forEach { emit(ExecEvent.Log("console", redactor().redact(it))) }
             if (outcome.nextRequestSet) { nextSet = true; next = outcome.nextRequest }
             if (outcome.error != null) { emit(ExecEvent.Failed(redactor().redact("script error (${phase.name.lowercase().replace('_', '-')}): ${outcome.error}"))); return null }
@@ -271,7 +311,7 @@ class Runner(
         // ---- interpolate -------------------------------------------------------------------------------------
         // Eager evaluation (FR-ENV-13): every variable is expanded once here, after the pre-request script had its say, and every
         // field of this request is interpolated against the same frozen view (one `{{$guid}}` for the whole request).
-        val ctx = state.context(eff).freeze()
+        val ctx = state.context(eff, overlays, pinned).freeze()
         val unresolved = linkedSetOf<String>()
         fun i(s: String): String { val r = ctx.interpolate(s); unresolved += r.unresolved; unresolved += r.cyclic; return r.text }
 
@@ -324,7 +364,7 @@ class Runner(
             ))
             else -> {
                 // Every other protocol: interpolate the whole spec, then put the resolved address and headers (with auth) back.
-                val base = SpecInterpolation.interpolate(eff.request, ::i)
+                val base = SpecPaths.resolve(SpecInterpolation.interpolate(eff.request, ::i), plan.collection.root)
                 val wiredReq = if (wired) ProtocolInheritance.withWire(base, finalUrl, finalHeaders) else base
                 if (protocol == "sse") wiredReq.copy(sse = wiredReq.sse?.copy(method = method, body = resolvedBody)) else wiredReq
             }
@@ -335,18 +375,33 @@ class Runner(
         // ---- send --------------------------------------------------------------------------------------------
         var response: HttpResponse? = null
         var failed = false
+        var completed = false
+        val frames = StreamBody.Frames()
+        val sendStarted = System.nanoTime()
         try {
             engine.execute(resolved).collect { e ->
                 when (e) {
-                    is ExecEvent.Completed -> {}
+                    is ExecEvent.Completed -> completed = true
                     is ExecEvent.Response -> { response = e.response; emit(e) }
                     is ExecEvent.Failed -> { failed = true; emit(ExecEvent.Failed(redactor().redact(e.error), e.cause)) }
                     is ExecEvent.Log -> emit(ExecEvent.Log(e.level, redactor().redact(e.text)))
+                    // Streamed frames carry whatever the peer sent: mask secrets before they reach reports or the console.
+                    is ExecEvent.Message -> {
+                        if (e.direction == Direction.IN) frames.add(e.payload)
+                        emit(ExecEvent.Message(e.direction, StreamBody.redact(e.payload, redactor()), e.atMs))
+                    }
                     else -> emit(e)
                 }
             }
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) { failed = true; emit(ExecEvent.Failed(redactor().redact(e.message ?: e::class.simpleName.orEmpty()), e)) }
+        if (frames.dropped > 0) log("warn", "stream: ${frames.dropped} frame(s) beyond the in-memory limit were not kept for assertions and scripts")
+        // A streaming engine (subscription, SSE, ...) may finish without a summary Response: the stream itself is the result.
+        if (!failed && response == null && completed) {
+            val elapsed = (System.nanoTime() - sendStarted) / 1_000_000
+            response = HttpResponse(200, "OK (stream)", emptyList(), ByteArray(0), lh.exec.Timings(totalMs = elapsed))
+                .also { emit(ExecEvent.Response(it)) }
+        }
         val r = response
         if (failed || r == null) {
             if (!failed) emit(ExecEvent.Failed("no response received"))
@@ -356,7 +411,13 @@ class Runner(
 
         // ---- post-response, assertions, tests ------------------------------------------------------------------
         val sentView = ScriptRequestView(wireMethod, wireUrl, wireHeaders.map { it.key to it.value }, (wireBody as? Body.Text)?.content)
-        val respView = ScriptResponseView(r.status, r.statusText, r.headers, String(r.body, StandardCharsets.UTF_8), r.timings.totalMs)
+        // Engines that stream (WebSocket, SSE, subscriptions, ...) return an empty summary body: expose the received frames
+        // as a JSON array instead, so `pm.response.json()`, jsonpath/body assertions and `message-count` all see the stream.
+        val streamed = if (r.body.isEmpty() && frames.list.isNotEmpty()) frames.list else null
+        val respView = ScriptResponseView(
+            r.status, r.statusText, r.headers, streamed?.let(StreamBody::asJsonArray) ?: String(r.body, StandardCharsets.UTF_8), r.timings.totalMs,
+            messages = frames.list.map { String(it, StandardCharsets.UTF_8) },
+        )
         suspend fun emitTests(tests: List<ScriptTest>) = tests.forEach { emit(ExecEvent.TestResult(redactor().redact(it.name), it.passed, it.message?.let { m -> redactor().redact(m) })) }
 
         val post = runScripts(ScriptPhase.POST_RESPONSE, scriptsOf(eff.postScripts), sentView, respView)

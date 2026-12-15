@@ -43,6 +43,17 @@ class JsonReporter(private val pretty: Boolean = true) : Reporter {
                     i.tests.forEach { t -> add(buildJsonObject { put("name", t.name); put("passed", t.passed); put("message", t.message?.let(::JsonPrimitive) ?: JsonNull) }) }
                 })
                 put("logs", JsonArray(i.logs.map(::JsonPrimitive)))
+                if (i.messagesIn + i.messagesOut > 0) {
+                    put("messagesIn", i.messagesIn); put("messagesOut", i.messagesOut)
+                    put("messages", buildJsonArray {
+                        i.messages.forEach { m ->
+                            add(buildJsonObject {
+                                put("direction", m.direction); put("atMs", m.atMs); put("sizeBytes", m.sizeBytes)
+                                put("encoding", m.encoding); put("data", m.data); put("truncated", m.truncated)
+                            })
+                        }
+                    })
+                }
             }
         }))
     }

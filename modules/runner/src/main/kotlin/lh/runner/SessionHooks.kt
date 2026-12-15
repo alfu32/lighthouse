@@ -22,10 +22,11 @@ import lh.script.api.HttpBridge
 import lh.script.api.RequestRunner
 import lh.script.api.RequestView
 import lh.script.api.ResponseView
-import lh.script.api.ScopedVariables
 import lh.script.api.ScriptContext
 import lh.script.api.ScriptInfo
 import lh.script.api.ScriptSession
+import lh.script.api.ExternalResolver
+import lh.script.api.VariableLayers
 import lh.script.api.SessionOptions
 import lh.script.api.VariableScope
 import lh.vars.Scope
@@ -56,9 +57,10 @@ sealed interface CompatMode {
  * and bundled `require()` modules). Network access from scripts goes through [http] (the run's own protocol engine, so
  * `fetch`/`sendRequest` share cookies, proxy and TLS settings with the requests themselves).
  *
- * Variable scope mapping (the session has five scopes, the runner seven): `local` carries folder < request < runtime
- * variables (writes land in runtime); `iterationData`, `environment`, `collection`, `global` map one to one.
- * Script-set values are stringified (objects/arrays as JSON) because runner scopes are string maps.
+ * Variable scopes: the runner's seven scopes (global, collection, environment, folder, request, runtime, iteration data) reach the
+ * scripts one to one through the `variables` API (FR-JS-14); the legacy `local` scope of `pm.variables` / `bru.getVar` reads runtime,
+ * then request, then folder and writes to runtime. Script-set values are stringified (arrays as JSON, objects flattened to dotted
+ * names) because runner scopes are string maps.
  * Cookie changes made by scripts (`pm.cookies.jar()`) are not persisted.
  */
 class ScriptSessionHooks(
@@ -85,6 +87,7 @@ class ScriptSessionHooks(
             SessionOptions(
                 compat = shims, limits = ScriptLimits(timeoutMs = call.timeoutMs ?: defaultTimeoutMs), http = http, requestRunner = runner,
                 collectionRoot = call.collectionRoot, processEnv = processEnv,
+                externals = call.vars.lookupExternal?.let { lookup -> ExternalResolver { name -> lookup(name) } },
             ),
         )
 
@@ -94,7 +97,7 @@ class ScriptSessionHooks(
             headers = before.headers.map { HeaderEntry(it.first, it.second) },
             body = before.body?.let { BodyView(mode = "raw", raw = it) } ?: BodyView(),
         )
-        var variables = scopedVariables(call.scopes)
+        var layers = layersOf(call)
         val response = call.response?.let { r ->
             ResponseView(code = r.status, status = r.statusText, headers = r.headers.map { HeaderEntry(it.first, it.second) }, body = r.body, responseTime = r.timeMs)
         }
@@ -111,7 +114,7 @@ class ScriptSessionHooks(
 
         for (src in call.scripts) {
             val context = ScriptContext(
-                phase = phase, request = request, response = response, variables = variables,
+                phase = phase, request = request, response = response, layers = layers,
                 info = ScriptInfo(requestName = call.requestName, requestId = call.requestPath, iteration = call.iteration - 1, iterationCount = call.iterationCount),
                 environmentName = call.environmentName, scriptDir = scriptDir,
             )
@@ -121,8 +124,8 @@ class ScriptSessionHooks(
             for (t in o.tests) {
                 if (t.skipped) console += "test skipped: ${t.name}" else tests += ScriptTest(t.name, t.passed, t.error)
             }
-            o.changes.forEach { c -> mapScope(c.scope)?.let { updates += VarUpdate(it, c.key, if (c.deleted) null else c.value?.asText()) } }
-            variables = o.variables
+            o.changes.forEach { c -> mapScope(c.scope)?.let { updates += VarUpdate(it, c.key, if (c.deleted) null else c.value?.asText(), c.secret) } }
+            o.layers?.let { layers = it }
             o.request?.let { request = it }
             o.nextRequest?.let { nextSet = true; next = it.name }
             o.error?.let { e -> error = describe(e.name, e.message, e.stack, src.origin); break }
@@ -149,16 +152,37 @@ class ScriptSessionHooks(
         return if (where != null) "$head ($where)" else "$head [$origin]"
     }
 
-    private fun scopedVariables(s: Map<Scope, Map<String, String>>): ScopedVariables {
-        fun m(scope: Scope) = s[scope].orEmpty().mapValues { (_, v) -> JsonPrimitive(v) as JsonElement }
-        return ScopedVariables(
-            global = m(Scope.GLOBAL), collection = m(Scope.COLLECTION), environment = m(Scope.ENVIRONMENT),
-            local = m(Scope.FOLDER) + m(Scope.REQUEST) + m(Scope.RUNTIME), iterationData = m(Scope.ITERATION_DATA),
+    /** The seven-layer snapshot behind the scripts' `variables` API (FR-JS-14), from the runner's scope maps. */
+    private fun layersOf(call: ScriptCall): VariableLayers {
+        fun m(scope: Scope) = call.scopes[scope].orEmpty().mapValues { (_, v) -> JsonPrimitive(v) as JsonElement }
+        val v = call.vars
+        val named = listOf("global" to Scope.GLOBAL, "collection" to Scope.COLLECTION, "environment" to Scope.ENVIRONMENT, "folder" to Scope.FOLDER,
+            "request" to Scope.REQUEST, "runtime" to Scope.RUNTIME, "iteration" to Scope.ITERATION_DATA)
+        val secrets = named.mapNotNull { (n, sc) -> call.scopes[sc].orEmpty().keys.filter { it in v.secretNames }.takeIf { it.isNotEmpty() }?.let { n to it } }.toMap()
+        // References made by variable values: dynamic ones are pinned for this request execution, external ones (kp:, .env...) are
+        // listed (never resolved here) so the script can tell a deferred secret from a missing variable.
+        val defined = call.scopes.values.flatMapTo(HashSet()) { it.keys }
+        val refs = LinkedHashSet<String>()
+        call.scopes.values.forEach { values -> values.values.forEach { raw -> if (raw.contains("{{")) REF.findAll(raw).forEach { refs += it.groupValues[1] } } }
+        val dynamic = LinkedHashMap<String, String>()
+        val externals = ArrayList<String>()
+        for (r in refs) {
+            if (r in defined) continue
+            if (r.startsWith("$")) v.dynamic?.invoke(r)?.let { dynamic[r] = it } else if (v.handlesExternal(r)) externals += r
+        }
+        return VariableLayers(
+            global = m(Scope.GLOBAL), collection = m(Scope.COLLECTION), environment = m(Scope.ENVIRONMENT), folder = m(Scope.FOLDER),
+            request = m(Scope.REQUEST), runtime = m(Scope.RUNTIME), iteration = m(Scope.ITERATION_DATA),
+            secrets = secrets,
+            origins = named.mapNotNull { (n, sc) -> v.origins[sc]?.let { n to it } }.toMap(),
+            nameOrigins = named.mapNotNull { (n, sc) -> v.nameOrigins[sc]?.takeIf { it.isNotEmpty() }?.let { n to it } }.toMap(),
+            dynamic = dynamic, externals = externals,
         )
     }
 
     private fun mapScope(s: VariableScope): Scope? = when (s) {
         VariableScope.GLOBAL -> Scope.GLOBAL; VariableScope.COLLECTION -> Scope.COLLECTION; VariableScope.ENVIRONMENT -> Scope.ENVIRONMENT
+        VariableScope.FOLDER -> Scope.FOLDER; VariableScope.REQUEST -> Scope.REQUEST
         VariableScope.LOCAL -> Scope.RUNTIME; VariableScope.ITERATION_DATA -> null // read-only data row
     }
 
@@ -167,6 +191,7 @@ class ScriptSessionHooks(
     private fun ScriptResponseView.toBridge() = BridgeResponse(status, statusText, headers, body.toByteArray(Charsets.UTF_8), timeMs)
 
     private companion object {
+        val REF = Regex("""\{\{\s*([^{}]+?)\s*\}\}""")
         val PM_USE = Regex("""\b(pm|postman)\s*[.\[]""")
         val BRU_USE = Regex("""\b(bru|req|res)\s*[.\[]|^\s*test\s*\(""", RegexOption.MULTILINE)
     }

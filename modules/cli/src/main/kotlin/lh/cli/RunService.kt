@@ -29,6 +29,7 @@ import lh.runner.ScriptSessionHooks
 import lh.script.quickjs.QuickJsScriptEngine
 import lh.storage.CollectionNotFoundException
 import lh.storage.CollectionRepository
+import lh.storage.Diagnostic
 import lh.storage.EnvironmentRepository
 import lh.vars.EnvFile
 import lh.vars.EnvKeyProvider
@@ -67,6 +68,7 @@ data class RunConfig(
 /** `lh run` without Clikt: testable, no AWT/Swing anywhere (FR-RUN-06). Returns the process exit code. */
 object RunService {
     private const val SECRET_PREFIX = "LH_SECRET_"
+    private const val EXIT_CONFIG = 3
 
     fun execute(
         cfg: RunConfig, out: PrintStream = System.out, err: PrintStream = System.err,
@@ -74,7 +76,9 @@ object RunService {
     ): Int {
         val repo = CollectionRepository()
         val collection = try { repo.load(cfg.path) } catch (e: CollectionNotFoundException) { throw ConfigError(e.message ?: "collection not found: ${cfg.path}") }
-        collection.diagnostics.forEach { err.println("warning: ${it.path}: ${it.message}") }
+        collection.diagnostics.forEach { err.println("${if (it.severity == Diagnostic.Severity.ERROR) "error" else "warning"}: ${it.path}: ${it.message}") }
+        // A file that cannot be read is not run, and it must not look like a pass: the IDE tolerates it, a headless run (CI) does not.
+        val unreadable = collection.diagnostics.count { it.severity == Diagnostic.Severity.ERROR }
 
         val cipher = SecretCipher(EnvKeyProvider(environment))
         val envRepo = EnvironmentRepository(cipher = cipher)
@@ -138,6 +142,10 @@ object RunService {
                 throw ConfigError(e.message ?: "secret reference could not be resolved")
             }
             emit(report, cfg, out, err)
+            if (unreadable > 0) {
+                err.println("error: $unreadable file(s) in the collection could not be read and were not run (exit code $EXIT_CONFIG)")
+                return maxOf(report.exitCode, EXIT_CONFIG)
+            }
             return report.exitCode
         } finally {
             mocks?.close()

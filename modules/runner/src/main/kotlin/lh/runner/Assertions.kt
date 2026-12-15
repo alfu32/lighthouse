@@ -15,9 +15,25 @@ object EngineAssertions : AssertionEvaluator {
         val target = AssertionTarget(response.status, response.headers, response.body, response.timeMs)
         return assertions.filter { it.enabled }.map { a ->
             val label = listOfNotNull(a.type, a.path, a.op, a.value?.let { v -> if (v.length > 60) v.take(57) + "..." else v }).joinToString(" ")
+            if (a.type.equals("message-count", true)) return@map messageCount(a, label, response.messages.size)
             // The importers emit `time`; the engine's name for it is `response-time`.
             val r = AssertionEngine.evaluate(if (a.type.equals("time", true)) a.copy(type = "response-time") else a, target)
             ScriptTest(label, r.passed, if (r.passed) null else r.message)
         }
+    }
+
+    /** `message-count`: number of frames received on a streaming protocol, compared with [Assertion.op] (eq ne gt gte lt lte) to [Assertion.value]. */
+    private fun messageCount(a: lh.model.Assertion, label: String, actual: Int): ScriptTest {
+        val expected = a.value?.trim()?.toIntOrNull() ?: return ScriptTest(label, false, "message-count needs an integer value, got '${a.value}'")
+        val ok = when (a.op.lowercase()) {
+            "eq", "==", "equals" -> actual == expected
+            "ne", "!=", "notequals" -> actual != expected
+            "gt", ">" -> actual > expected
+            "gte", ">=" -> actual >= expected
+            "lt", "<" -> actual < expected
+            "lte", "<=" -> actual <= expected
+            else -> return ScriptTest(label, false, "message-count: unknown operator '${a.op}'")
+        }
+        return ScriptTest(label, ok, if (ok) null else "expected $actual received message(s) ${a.op} $expected")
     }
 }

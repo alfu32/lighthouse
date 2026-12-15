@@ -27,6 +27,7 @@ class HtmlReporter : Reporter {
             append("<td>${e(i.status?.let { "$it ${i.statusText.orEmpty()}".trim() } ?: "—")}</td><td>${i.durationMs} ms</td><td>")
             i.error?.let { append("<div class=\"err\">error: ${e(it)}</div>") }
             i.tests.forEach { t -> append("<div class=\"${if (t.passed) "pass" else "fail"}\">${if (t.passed) "✓" else "✗"} ${e(t.name)}${if (!t.passed && t.message != null) " — ${e(t.message)}" else ""}</div>") }
+            if (i.messages.isNotEmpty()) append("<details><summary>messages (${i.messagesIn} in, ${i.messagesOut} out)</summary><pre>${e(i.messages.joinToString("\n") { m -> "${if (m.incoming) "<-" else "->"} +${m.atMs}ms ${if (m.encoding == "text") m.data else "<${m.sizeBytes} bytes binary>"}" })}</pre></details>")
             if (i.logs.isNotEmpty()) append("<details><summary>console (${i.logs.size})</summary><pre>${e(i.logs.joinToString("\n"))}</pre></details>")
             append("</td></tr>")
         }

@@ -76,12 +76,56 @@ data class ScriptContext(
     val environmentName: String = "",
     /** Directory (collection-root relative, `/`-separated, leading slash) that relative `require()` resolves against. */
     val scriptDir: String = "/",
+    /**
+     * The seven-layer variable snapshot behind the `variables` API (FR-JS-14). When null it is derived from [variables]
+     * (`local` becomes the runtime layer, `iterationData` the iteration layer).
+     */
+    val layers: VariableLayers? = null,
 )
+
+/**
+ * What the `variables` API sees, one map per scope, lowest precedence first (matches `lh.vars.Scope`):
+ * global < collection < environment < folder < request < runtime < iteration. Values are JSON (strings from the runner;
+ * numbers/booleans/objects when a script stored them).
+ *
+ * @property secrets layer name -> names flagged secret
+ * @property origins layer name -> where the layer comes from (environment name, folder path, `collection`, request path)
+ * @property nameOrigins layer name -> variable name -> origin, for layers whose variables come from several places (folder)
+ * @property dynamic dynamic variables (`$guid`...) already pinned for this request execution (name -> value)
+ * @property externals names referenced by variables that an external source (`kp:`, `.env`, `process.env`) handles; they stay
+ *   `{{placeholders}}` in synchronous reads and are resolved by `variables.resolve()` / `variables.expandAsync()`
+ */
+@Serializable
+data class VariableLayers(
+    val global: Map<String, JsonElement> = emptyMap(),
+    val collection: Map<String, JsonElement> = emptyMap(),
+    val environment: Map<String, JsonElement> = emptyMap(),
+    val folder: Map<String, JsonElement> = emptyMap(),
+    val request: Map<String, JsonElement> = emptyMap(),
+    val runtime: Map<String, JsonElement> = emptyMap(),
+    val iteration: Map<String, JsonElement> = emptyMap(),
+    val secrets: Map<String, List<String>> = emptyMap(),
+    val origins: Map<String, String> = emptyMap(),
+    val nameOrigins: Map<String, Map<String, String>> = emptyMap(),
+    val dynamic: Map<String, String> = emptyMap(),
+    val externals: List<String> = emptyList(),
+) {
+    companion object {
+        /** Layer names as used in JSON and in the `{scope}` option of the JS API. */
+        val NAMES = listOf("global", "collection", "environment", "folder", "request", "runtime", "iteration")
+
+        fun from(v: ScopedVariables) = VariableLayers(
+            global = v.global, collection = v.collection, environment = v.environment, runtime = v.local, iteration = v.iterationData,
+        )
+    }
+}
 
 @Serializable data class TestOutcome(val name: String, val passed: Boolean, val skipped: Boolean = false, val error: String? = null)
 
-enum class VariableScope { GLOBAL, COLLECTION, ENVIRONMENT, LOCAL, ITERATION_DATA }
-data class VariableChange(val scope: VariableScope, val key: String, val value: JsonElement?, val deleted: Boolean)
+/** [LOCAL] is the runtime scope (`pm.variables`, `bru.setVar`, `variables.set` without a scope). */
+enum class VariableScope { GLOBAL, COLLECTION, ENVIRONMENT, FOLDER, REQUEST, LOCAL, ITERATION_DATA }
+/** [key] is the absolute (dotted) accessor; objects were flattened to their leaves. [secret] is set for `{secret: true}` writes. */
+data class VariableChange(val scope: VariableScope, val key: String, val value: JsonElement?, val deleted: Boolean, val secret: Boolean = false)
 
 @Serializable data class CookieChange(val op: String, val name: String? = null, val value: String? = null)
 data class NextRequest(val name: String?)
@@ -96,6 +140,8 @@ data class ScriptOutcome(
     val skippedUntrusted: Boolean = false,
     val tests: List<TestOutcome> = emptyList(),
     val variables: ScopedVariables = ScopedVariables(),
+    /** The final seven layers (typed, objects not flattened): feed them into the next script of the same phase. */
+    val layers: VariableLayers? = null,
     val changes: List<VariableChange> = emptyList(),
     val request: RequestView? = null,
     val nextRequest: NextRequest? = null,
@@ -123,6 +169,12 @@ class BridgeResponse(
     val responseTimeMs: Long = 0, val url: String = "",
 )
 
+/**
+ * Resolves references that live outside the variable scopes (`kp:` secrets, `.env`, `process.env`) for
+ * `variables.resolve()` / `variables.expandAsync()`. Must be side-effect free for names it does not handle.
+ */
+fun interface ExternalResolver { suspend fun resolve(name: String): String? }
+
 /** Backs `bru.runRequest(path)`. */
 fun interface RequestRunner { suspend fun run(path: String): BridgeResponse }
 
@@ -137,4 +189,6 @@ data class SessionOptions(
     /** Exposed read-only to scripts as `bru.getProcessEnv` / `lh.env.processEnv`. Empty by default (nothing leaks). */
     val processEnv: Map<String, String> = emptyMap(),
     val collectionPath: String = "",
+    /** Backs the asynchronous half of the `variables` API (`kp:` references etc.). Null: such references stay placeholders. */
+    val externals: ExternalResolver? = null,
 )

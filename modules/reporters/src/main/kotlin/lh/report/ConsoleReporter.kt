@@ -23,6 +23,14 @@ class ConsoleReporter(private val ansi: Boolean = false) : Reporter {
                 if (!t.passed && t.message != null) append(" — ${t.message}")
                 append('\n')
             }
+            if (i.messagesIn + i.messagesOut > 0) {
+                append("      ${i.messagesIn} message(s) received, ${i.messagesOut} sent\n")
+                i.messages.take(CONSOLE_MESSAGES).forEach { m ->
+                    val text = if (m.encoding == "text") m.data.replace("\n", "\\n").replace("\r", "") else "<${m.sizeBytes} bytes binary>"
+                    append("      ${if (m.incoming) "<-" else "->"} ${if (text.length > 100) text.take(97) + "..." else text}\n")
+                }
+                if (i.messages.size > CONSOLE_MESSAGES) append("      ... ${i.messages.size - CONSOLE_MESSAGES} more (see the json report)\n")
+            }
             i.logs.forEach { append("      > $it\n") }
         }
         append("\n")
@@ -31,4 +39,6 @@ class ConsoleReporter(private val ansi: Boolean = false) : Reporter {
         append("  Errors: ${report.erroredItems}  Time: ${report.durationMs} ms\n")
         append(if (report.passed) c("32", "PASS") else c("31", "FAIL")).append('\n')
     }
+
+    private companion object { const val CONSOLE_MESSAGES = 10 }
 }

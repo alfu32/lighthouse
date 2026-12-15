@@ -9,16 +9,16 @@ import kotlin.random.Random
  * Dynamic variables (`{{$guid}}`, `{{$timestamp}}`, ...) with Postman-compatible names (FR-ENV-04).
  * Randomness and time are injectable so runs are reproducible with `--seed` (NFR-10).
  */
-class DynamicVariables(
+open class DynamicVariables(
     private val random: Random = Random.Default,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     constructor(seed: Long, clock: Clock = Clock.systemUTC()) : this(Random(seed), clock)
 
     /** @return value for `$name`, or null if the dynamic variable is unknown. */
-    fun value(name: String): String? = generators[name]?.invoke(this)
+    open fun value(name: String): String? = generators[name]?.invoke(this)
 
-    fun names(): Set<String> = generators.keys
+    open fun names(): Set<String> = generators.keys
 
     private fun uuid(): String {
         val hi = (random.nextLong() and -0xf001L) or 0x4000L // version 4
@@ -78,4 +78,18 @@ class DynamicVariables(
             "\$randomDateRecent" to { d -> d.now().minusSeconds(d.random.nextLong(0, 86_400)).toString() },
         )
     }
+}
+
+/**
+ * Pins every dynamic value to the first one generated for its name, so that everything that shares this instance (the
+ * pre-request script, the interpolated request, the post-response script and the tests of ONE request execution) sees the
+ * same `{{$guid}}`. A new request execution creates a new instance (FR-ENV-13, FR-JS-14).
+ */
+class PinnedDynamics(private val inner: DynamicVariables) : DynamicVariables() {
+    private val pinned = HashMap<String, String?>()
+    override fun value(name: String): String? = synchronized(pinned) {
+        if (!pinned.containsKey(name)) pinned[name] = inner.value(name)
+        pinned[name]
+    }
+    override fun names(): Set<String> = inner.names()
 }

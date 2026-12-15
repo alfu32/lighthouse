@@ -18,6 +18,8 @@ data class ScriptResponseView(
     val headers: List<Pair<String, String>>,
     val body: String,
     val timeMs: Long,
+    /** Frames received on a streaming protocol, in order. Feeds the `message-count` assertion; empty for request/response protocols. */
+    val messages: List<String> = emptyList(),
 )
 
 /** Everything a script phase can see (FR-JS-01/02). Scope maps hold the values visible *before* the phase runs. */
@@ -37,10 +39,30 @@ data class ScriptCall(
     val collectionRoot: java.nio.file.Path? = null,
     /** Backs `bru.runRequest(path)`: runs another request of the collection (without its scripts) and returns the response. */
     val runRequest: (suspend (String) -> ScriptResponseView)? = null,
+    /** What the scripts' `variables` API needs beyond the scope maps (FR-JS-14). */
+    val vars: ScriptVars = ScriptVars(),
 )
 
-/** A variable mutation made by a script; [value] null means unset. */
-data class VarUpdate(val scope: Scope, val name: String, val value: String?)
+/**
+ * Context for the scripts' `variables` API: which names are secret, where each scope comes from (`variables.where()`), the
+ * dynamic-variable generator pinned for this request execution, and the (side-effect free) external-reference probe plus the
+ * asynchronous lookup behind `variables.resolve()` (`kp:` secrets, `.env`, `process.env`).
+ */
+class ScriptVars(
+    val secretNames: Set<String> = emptySet(),
+    val origins: Map<Scope, String> = emptyMap(),
+    /** Per-variable origins for scopes that merge several definitions (folder variables: the defining folder). */
+    val nameOrigins: Map<Scope, Map<String, String>> = emptyMap(),
+    val dynamic: ((String) -> String?)? = null,
+    val handlesExternal: (String) -> Boolean = { false },
+    val lookupExternal: (suspend (String) -> String?)? = null,
+)
+
+/**
+ * A variable mutation made by a script; [value] null means unset. [name] is the absolute (dotted) accessor, objects are
+ * flattened to their leaves. [scope] may be FOLDER or REQUEST: those last for this run only and are never written to files.
+ */
+data class VarUpdate(val scope: Scope, val name: String, val value: String?, val secret: Boolean = false)
 
 data class ScriptTest(val name: String, val passed: Boolean, val message: String? = null)
 

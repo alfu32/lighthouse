@@ -44,7 +44,12 @@ class JUnitReporter : Reporter {
 
     private fun caseCount(i: ItemResult) = if (i.error != null || i.tests.isEmpty()) 1 else i.tests.size
     private fun secs(ms: Long) = "%.3f".format(java.util.Locale.ROOT, ms / 1000.0)
-    private fun sysout(i: ItemResult) = if (i.logs.isEmpty()) "" else "<system-out>${esc(i.logs.joinToString("\n"))}</system-out>"
+    private fun sysout(i: ItemResult): String {
+        val lines = i.logs + i.messages.map { m ->
+            "[message ${m.direction} +${m.atMs}ms ${m.sizeBytes}B${if (m.encoding == "base64") " base64" else ""}] ${m.data.replace("\r", "").replace("\n", "\\n")}"
+        }
+        return if (lines.isEmpty()) "" else "<system-out>${esc(lines.joinToString("\n"))}</system-out>"
+    }
 
     companion object {
         /** XML 1.0 escape; strips characters illegal in XML. */

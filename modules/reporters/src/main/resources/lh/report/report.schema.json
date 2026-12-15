@@ -31,7 +31,21 @@
             "type": "array",
             "items": { "type": "object", "required": ["name", "passed"], "properties": { "name": { "type": "string" }, "passed": { "type": "boolean" }, "message": { "type": ["string", "null"] } } }
           },
-          "logs": { "type": "array", "items": { "type": "string" } }
+          "logs": { "type": "array", "items": { "type": "string" } },
+          "messagesIn": { "type": "integer", "description": "frames received (streaming protocols); present when any frame was exchanged" },
+          "messagesOut": { "type": "integer" },
+          "messages": {
+            "type": "array",
+            "description": "streamed frames in arrival order, capped at 1000 per request and 16 KiB per payload",
+            "items": {
+              "type": "object",
+              "required": ["direction", "atMs", "sizeBytes", "encoding", "data"],
+              "properties": {
+                "direction": { "enum": ["in", "out"] }, "atMs": { "type": "integer" }, "sizeBytes": { "type": "integer" },
+                "encoding": { "enum": ["text", "base64"] }, "data": { "type": "string" }, "truncated": { "type": "boolean" }
+              }
+            }
+          }
         }
       }
     }
