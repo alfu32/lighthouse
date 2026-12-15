@@ -53,6 +53,8 @@ object NativeSmoke {
         "env", "version", "runtime", "eval", "eval-bigstack", "interrupt", "callback", "promise",
         "memlimit", "stack", "engine-basic", "engine-hostfn", "engine-timeout", "engine-memory", "engine-stack",
         "soak-plain", "soak-host", "soak-host2",
+        // Same engine test class as Gradle runs, replayed in a child JVM. Suffixes: -notrace (no lh.trace wrapper), -c1 (C1 only), -xint (interpreter only).
+        "junit-engine", "junit-engine-notrace", "junit-engine-notrace-c1", "junit-engine-notrace-xint", "soak-host2-notrace",
     )
 
     fun p(msg: String) {
@@ -66,13 +68,13 @@ object NativeSmoke {
 
     @JvmStatic
     fun main(args: Array<String>) {
-        val sc = args.firstOrNull() ?: "env"
+        val sc = (args.firstOrNull() ?: "env")
         p("scenario=$sc os=${System.getProperty("os.name")} arch=${System.getProperty("os.arch")} java=${System.getProperty("java.version")}")
         try { run(sc); p("SCENARIO $sc PASSED"); exitProcess(0) }
         catch (t: Throwable) { p("SCENARIO $sc FAILED: $t"); t.printStackTrace(System.out); exitProcess(1) }
     }
 
-    private fun run(sc: String) = when (sc) {
+    private fun run(scenario: String) = when (val sc = scenario.substringBefore("-notrace").substringBefore("-c1").substringBefore("-xint").let { if (scenario.startsWith("soak-host2")) "soak-host2" else it }) {
         "env" -> env()
         "version" -> version()
         "runtime" -> rtctx(0) { _, _, _ -> p("runtime/context created and about to be freed") }
@@ -91,6 +93,7 @@ object NativeSmoke {
         "soak-plain" -> soak(pool = 1, runs = 3000, host = false)
         "soak-host" -> soak(pool = 1, runs = 1500, host = true)
         "soak-host2" -> soak(pool = 2, runs = 1500, host = true)
+        "junit-engine" -> junitEngine()
         else -> error("unknown scenario $sc")
     }
 
@@ -253,6 +256,20 @@ object NativeSmoke {
             }
             p("soak finished $runs runs")
         } finally { e.close() }
+    }
+
+    private fun junitEngine() {
+        val request = org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder.request()
+            .selectors(org.junit.platform.engine.discovery.DiscoverySelectors.selectClass(QuickJsScriptEngineTest::class.java)).build()
+        var failed = 0
+        val listener = object : org.junit.platform.launcher.TestExecutionListener {
+            override fun executionStarted(id: org.junit.platform.launcher.TestIdentifier) { if (id.isTest) p("TEST START ${id.displayName}") }
+            override fun executionFinished(id: org.junit.platform.launcher.TestIdentifier, r: org.junit.platform.engine.TestExecutionResult) {
+                if (id.isTest) { p("TEST END   ${id.displayName} ${r.status}"); if (r.status != org.junit.platform.engine.TestExecutionResult.Status.SUCCESSFUL) failed++ }
+            }
+        }
+        org.junit.platform.launcher.core.LauncherFactory.create().execute(request, listener)
+        check(failed == 0) { "$failed engine test(s) failed" }
     }
 
     private fun engine(src: String, limits: ScriptLimits = ScriptLimits(), host: Boolean = false, verify: (lh.script.ScriptResult) -> Unit) {

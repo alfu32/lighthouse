@@ -8,6 +8,7 @@ dependencies {
     api(projects.nativeBridge)
     api(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
+    testImplementation("org.junit.platform:junit-platform-launcher") // NativeSmoke replays test classes in a child JVM
 }
 
 // Bundle ONLY the QuickJS shared libraries (libqjs.so/.dylib/.dll) (ADR-003 audit). Executables (qjs/qjs.exe),

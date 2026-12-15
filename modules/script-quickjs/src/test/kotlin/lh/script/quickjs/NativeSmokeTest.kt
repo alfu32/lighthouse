@@ -24,10 +24,12 @@ class NativeSmokeTest {
         val bad = mutableListOf<String>()
         for (sc in NativeSmoke.scenarios) {
             val progress = File(dir, "progress-$sc.log").also { it.delete() }
-            val pb = ProcessBuilder(
-                java, "--enable-native-access=ALL-UNNAMED", "-XX:ErrorFile=${File(dir, "hs_err_${sc}_%p.log").path}",
-                "-Dlh.smoke.log=${progress.path}", "-Dlh.trace=${File(dir, "trace-$sc.bin").path}", "-cp", cp, "lh.script.quickjs.NativeSmoke", sc,
-            ).redirectErrorStream(true)
+            val cmd = mutableListOf(java, "--enable-native-access=ALL-UNNAMED", "-XX:ErrorFile=${File(dir, "hs_err_${sc}_%p.log").path}", "-Dlh.smoke.log=${progress.path}")
+            if (!sc.contains("-notrace")) cmd += "-Dlh.trace=${File(dir, "trace-$sc.bin").path}"
+            if (sc.endsWith("-c1")) cmd += "-XX:TieredStopAtLevel=1"
+            if (sc.endsWith("-xint")) cmd += "-Xint"
+            cmd += listOf("-cp", cp, "lh.script.quickjs.NativeSmoke", sc)
+            val pb = ProcessBuilder(cmd).redirectErrorStream(true)
             val proc = pb.start()
             val out = proc.inputStream.bufferedReader().readText()
             val finished = proc.waitFor(180, TimeUnit.SECONDS)
