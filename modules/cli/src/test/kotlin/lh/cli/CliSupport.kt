@@ -28,7 +28,8 @@ class RecordingServer : AutoCloseable {
         createContext("/") { ex ->
             val body = ex.requestBody.readBytes().toString(Charsets.UTF_8)
             seen += Seen(ex.requestMethod, ex.requestURI.path, ex.requestURI.rawQuery, ex.requestHeaders.entries.associate { it.key.lowercase() to it.value.first() }, body)
-            val b = """{"ok":true,"path":"${ex.requestURI.path}","name":"Widget","tags":["a","b"]}""".toByteArray()
+            val auth = ex.requestHeaders.getFirst("Authorization").orEmpty().replace("\\", "\\\\").replace("\"", "\\\"")
+            val b = """{"ok":true,"path":"${ex.requestURI.path}","name":"Widget","tags":["a","b"],"auth":"$auth"}""".toByteArray()
             ex.responseHeaders.add("Content-Type", "application/json"); ex.responseHeaders.add("Set-Cookie", "sid=abc; Path=/")
             ex.sendResponseHeaders(200, b.size.toLong()); ex.responseBody.use { it.write(b) }; ex.close()
         }

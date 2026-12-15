@@ -13,6 +13,7 @@ import java.nio.file.StandardWatchEventKinds.ENTRY_CREATE
 import java.nio.file.StandardWatchEventKinds.ENTRY_DELETE
 import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import java.nio.file.StandardWatchEventKinds.OVERFLOW
+import java.nio.file.WatchEvent
 import java.nio.file.WatchKey
 import java.nio.file.WatchService
 import java.util.concurrent.ConcurrentHashMap
@@ -57,6 +58,7 @@ class WorkspaceWatcher(
 
         val job = launch(Dispatchers.IO) {
             val pending = LinkedHashMap<Path, Pending>()
+            val rescans = ArrayDeque<Pair<Path, Long>>()
             try {
                 while (isActive) {
                     val key = ws.poll(if (pending.isEmpty()) 250 else 30, TimeUnit.MILLISECONDS)
@@ -67,10 +69,14 @@ class WorkspaceWatcher(
                             if (ev.kind() == OVERFLOW) continue
                             val child = dir.resolve(ev.context() as Path)
                             val kind = when (ev.kind()) { ENTRY_CREATE -> ChangeKind.CREATED; ENTRY_DELETE -> ChangeKind.DELETED; else -> ChangeKind.MODIFIED }
-                            if (kind == ChangeKind.CREATED && Files.isDirectory(child)) {
-                                if (!ignored(child)) {
+                            if (Files.isDirectory(child)) {
+                                // Directory events are never reported themselves (Windows/macOS emit MODIFY for a parent
+                                // when a child is added). A new directory is registered, and files already inside it are
+                                // reported; a second scan shortly after catches files created while registering.
+                                if (kind == ChangeKind.CREATED && !ignored(child)) {
                                     registerTree(ws, keys, child)
-                                    scanNew(child, pending, now)
+                                    scanNew(child, pending, now, known)
+                                    rescans.addLast(child to now + RESCAN_DELAY_NANOS)
                                 }
                                 continue
                             }
@@ -79,13 +85,29 @@ class WorkspaceWatcher(
                         }
                         if (!key.reset()) keys.remove(key)
                     }
+                    while (rescans.isNotEmpty() && rescans.first().second <= now) {
+                        val dir = rescans.removeFirst().first
+                        if (Files.isDirectory(dir)) { registerTree(ws, keys, dir); scanNew(dir, pending, now, known) }
+                    }
                     val due = pending.entries.filter { (now - it.value.last) / 1_000_000 >= debounceMs }
                     for ((path, p) in due) {
                         pending.remove(path)
                         var kind = p.resolvedKind(Files.exists(path)) ?: continue
                         if (kind == ChangeKind.CREATED && path in known) kind = ChangeKind.MODIFIED // rename-over-existing
-                        if (kind == ChangeKind.DELETED) known.remove(path) else known.add(path)
-                        if (kind != ChangeKind.DELETED && selfWrites?.isSelfWrite(path) == true) continue
+                        if (kind == ChangeKind.DELETED) {
+                            if (known.remove(path)) {
+                                send(ExternalChange(path, kind, tracker?.isDirty(path) == true))
+                            } else {
+                                // a deleted directory: report every known file that lived below it
+                                known.filter { it.startsWith(path) }.forEach { gone ->
+                                    known.remove(gone)
+                                    send(ExternalChange(gone, ChangeKind.DELETED, tracker?.isDirty(gone) == true))
+                                }
+                            }
+                            continue
+                        }
+                        known.add(path)
+                        if (selfWrites?.isSelfWrite(path) == true) continue
                         send(ExternalChange(path, kind, tracker?.isDirty(path) == true))
                     }
                 }
@@ -109,9 +131,16 @@ class WorkspaceWatcher(
         if (p == null) pending[path] = Pending(kind, now) else p.last = now
     }
 
-    private fun scanNew(dir: Path, pending: MutableMap<Path, Pending>, now: Long) {
-        Files.walk(dir).use { s -> s.filter { Files.isRegularFile(it) && !ignored(it) }.forEach { record(pending, it, ChangeKind.CREATED, now) } }
+    /** Records files found under [dir] that were not already reported (or seeded at start) as created. */
+    private fun scanNew(dir: Path, pending: MutableMap<Path, Pending>, now: Long, known: Set<Path>) {
+        Files.walk(dir).use { s ->
+            s.filter { Files.isRegularFile(it) && !ignored(it) && it !in known }.forEach { record(pending, it, ChangeKind.CREATED, now) }
+        }
     }
+
+    /** macOS (and any polling service) checks every 10 s by default; ask for the fastest polling where available. */
+    private fun modifiersFor(ws: WatchService): Array<WatchEvent.Modifier> =
+        if (ws.javaClass.name.contains("Polling")) HIGH_SENSITIVITY else emptyArray()
 
     private fun seed(start: Path, known: MutableSet<Path>) {
         Files.walk(start).use { s -> s.filter { Files.isRegularFile(it) && !ignored(it) }.forEach { known.add(it.toAbsolutePath().normalize()) } }
@@ -120,8 +149,20 @@ class WorkspaceWatcher(
     private fun registerTree(ws: WatchService, keys: MutableMap<WatchKey, Path>, start: Path) {
         Files.walk(start).use { s ->
             s.filter { Files.isDirectory(it) && (it == start || !ignored(it)) }.forEach { d ->
-                runCatching { keys[d.register(ws, ENTRY_CREATE, ENTRY_MODIFY, ENTRY_DELETE)] = d }
+                runCatching { keys[d.register(ws, EVENT_KINDS, *modifiersFor(ws))] = d }
             }
+        }
+    }
+
+    private companion object {
+        const val RESCAN_DELAY_NANOS = 300_000_000L
+        val EVENT_KINDS: Array<WatchEvent.Kind<*>> = arrayOf(ENTRY_CREATE, ENTRY_MODIFY, ENTRY_DELETE)
+
+        /** `com.sun.nio.file.SensitivityWatchEventModifier.HIGH`, looked up reflectively: absent on some JDKs. */
+        val HIGH_SENSITIVITY: Array<WatchEvent.Modifier> = try {
+            arrayOf(Class.forName("com.sun.nio.file.SensitivityWatchEventModifier").getField("HIGH").get(null) as WatchEvent.Modifier)
+        } catch (_: Throwable) {
+            emptyArray()
         }
     }
 

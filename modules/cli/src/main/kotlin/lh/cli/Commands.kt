@@ -51,6 +51,10 @@ class Run : CliktCommand() {
     private val openBrowser by option("--open-browser", help = "open the system browser for interactive OAuth").flag()
     private val insecure by option("--insecure", "-k", help = "do not verify TLS certificates").flag()
     private val compat by option("--compat", help = "script shims: auto (detect pm./bru. use), none, all, pm, bru").default("auto")
+    private val keepass by option("--keepass", help = "KeePass database (.kdbx) resolving {{kp:Group/Entry#Field}} (repeatable); unlock with LH_KEEPASS_PASSWORD, --keepass-password-file or --keepass-password-stdin").path(mustExist = true, canBeDir = false).multiple()
+    private val keepassKeyFile by option("--keepass-keyfile", help = "KeePass key file (or LH_KEEPASS_KEYFILE)").path()
+    private val keepassPasswordFile by option("--keepass-password-file", help = "file whose first line is the KeePass master password (chmod 600)").path()
+    private val keepassPasswordStdin by option("--keepass-password-stdin", help = "read the KeePass master password from the first line of stdin").flag()
     private val withMock by option("--with-mock", help = "start this *.mock.yaml before the run and stop it after (repeatable); its URL is {{mock.<name>.url}}").path(mustExist = true, canBeDir = false).multiple()
 
     override fun run() {
@@ -62,6 +66,7 @@ class Run : CliktCommand() {
             RunConfig(
                 path, env, iterations, data, delay, bail, timeout, reporter.ifEmpty { listOf("console") }, out, parsedVars,
                 folder, request, seed, trust, secretsFile, oauthCallbackUrl, openBrowser, insecure, compat, withMock,
+                KeePassOptions(keepass, keepassKeyFile, keepassPasswordFile, keepassPasswordStdin),
             ),
         )
         if (code != 0) throw ProgramResult(code)

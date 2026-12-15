@@ -7,6 +7,11 @@ import java.nio.file.Path
 import kotlin.test.*
 
 class WatcherTest {
+    /** macOS (and Windows) watchers poll or batch; give them room, but keep each wait bounded. */
+    private val slowFs = System.getProperty("os.name").orEmpty().lowercase().let { "mac" in it || "win" in it }
+    private val eventTimeoutMs = 10_000L
+    private val settleMs = if (slowFs) 3_000L else 600L
+
     private fun <T> withWatcher(
         root: Path, selfWrites: SelfWriteRegistry? = null, tracker: DocumentTracker? = null,
         body: suspend (events: Channel<ExternalChange>) -> T,
@@ -14,19 +19,19 @@ class WatcherTest {
         val w = WorkspaceWatcher(root, debounceMs = 100, selfWrites = selfWrites, tracker = tracker)
         val ready = CompletableDeferred<Unit>(); val events = Channel<ExternalChange>(Channel.UNLIMITED)
         val job = launch(Dispatchers.IO) { w.changes { ready.complete(Unit) }.collect { events.send(it) } }
-        try { withTimeout(5_000) { ready.await() }; body(events) } finally { job.cancelAndJoin() }
+        try { withTimeout(10_000) { ready.await() }; body(events) } finally { job.cancelAndJoin() }
     }
 
-    private suspend fun Channel<ExternalChange>.next(): ExternalChange = withTimeout(6_000) { receive() }
-    private suspend fun Channel<ExternalChange>.expectNone(ms: Long = 600) { delay(ms); assertTrue(tryReceive().isFailure, "unexpected event") }
+    private suspend fun Channel<ExternalChange>.next(): ExternalChange = withTimeout(eventTimeoutMs) { receive() }
+    private suspend fun Channel<ExternalChange>.expectNone(ms: Long = settleMs) { delay(ms); assertTrue(tryReceive().isFailure, "unexpected event") }
 
     @Test fun reportsCreateModifyDelete() {
         val root = tempDir(); val f = root.resolve("a.req.yaml")
         withWatcher(root) { ev ->
             Files.writeString(f, "one"); val c = ev.next()
             assertEquals(f.toAbsolutePath().normalize(), c.path); assertEquals(ChangeKind.CREATED, c.kind)
-            delay(300); Files.writeString(f, "two"); assertEquals(ChangeKind.MODIFIED, ev.next().kind)
-            delay(300); Files.delete(f); assertEquals(ChangeKind.DELETED, ev.next().kind)
+            delay(settleMs / 2); Files.writeString(f, "two"); assertEquals(ChangeKind.MODIFIED, ev.next().kind)
+            delay(settleMs / 2); Files.delete(f); assertEquals(ChangeKind.DELETED, ev.next().kind)
         }
     }
 
@@ -61,7 +66,7 @@ class WatcherTest {
         withWatcher(root) { ev ->
             Files.writeString(root.resolve(".git/HEAD"), "x"); Files.writeString(root.resolve("build/o.txt"), "x")
             Files.writeString(root.resolve(".x.req.yaml.123.lhtmp"), "x"); Files.writeString(root.resolve(".hidden"), "x")
-            delay(300); Files.writeString(real, "x")
+            delay(settleMs / 2); Files.writeString(real, "x")
             assertEquals(real.toAbsolutePath().normalize(), ev.next().path); ev.expectNone()
         }
     }
@@ -72,8 +77,8 @@ class WatcherTest {
         val tracker = DocumentTracker(); tracker.markDirty(f)
         withWatcher(root, tracker = tracker) { ev ->
             Files.writeString(f, "ext"); val c1 = ev.next(); assertEquals(f.toAbsolutePath().normalize(), c1.path); assertTrue(c1.conflictsWithUnsavedEdits)
-            delay(300); Files.writeString(g, "ext"); assertFalse(ev.next().conflictsWithUnsavedEdits)
-            tracker.markSaved(f); delay(300); Files.writeString(f, "again"); assertFalse(ev.next().conflictsWithUnsavedEdits)
+            delay(settleMs / 2); Files.writeString(g, "ext"); assertFalse(ev.next().conflictsWithUnsavedEdits)
+            tracker.markSaved(f); delay(settleMs / 2); Files.writeString(f, "again"); assertFalse(ev.next().conflictsWithUnsavedEdits)
         }
     }
 
@@ -81,9 +86,50 @@ class WatcherTest {
         val root = tempDir()
         withWatcher(root) { ev ->
             val d = root.resolve("new/deep"); Files.createDirectories(d); Files.writeString(d.resolve("x.req.yaml"), "x")
-            val c = ev.next(); assertEquals(d.resolve("x.req.yaml").toAbsolutePath().normalize(), c.path)
-            delay(300); Files.writeString(d.resolve("y.req.yaml"), "y")
+            val c = ev.next(); assertEquals(d.resolve("x.req.yaml").toAbsolutePath().normalize(), c.path, "the first event is the file, never a directory")
+            assertEquals(ChangeKind.CREATED, c.kind)
+            delay(settleMs); Files.writeString(d.resolve("y.req.yaml"), "y")
             assertEquals("y.req.yaml", ev.next().path.fileName.toString(), "new directory is watched too")
+        }
+    }
+
+    @Test fun directoryEventsAreNeverReportedAndExistingFilesAreEmittedOnce() {
+        val root = tempDir()
+        withWatcher(root) { ev ->
+            // files created immediately inside a freshly created directory race with its registration
+            val dir = root.resolve("fresh"); Files.createDirectories(dir)
+            val names = (1..5).map { "f$it.req.yaml" }
+            names.forEach { Files.writeString(dir.resolve(it), "x") }
+            val seen = mutableSetOf<String>()
+            while (seen.size < names.size) {
+                val c = ev.next()
+                assertTrue(Files.isRegularFile(c.path) || c.kind == ChangeKind.DELETED, "directory reported as a change: ${c.path}")
+                seen += c.path.fileName.toString()
+            }
+            assertEquals(names.toSet(), seen)
+            ev.expectNone() // and no duplicate events from the follow-up rescan
+        }
+    }
+
+    @Test fun movedInDirectoryWithFilesIsScanned() {
+        val root = tempDir(); val staging = tempDir("lh-staging")
+        Files.createDirectories(staging.resolve("pkg/sub")); Files.writeString(staging.resolve("pkg/a.req.yaml"), "a"); Files.writeString(staging.resolve("pkg/sub/b.req.yaml"), "b")
+        withWatcher(root) { ev ->
+            Files.move(staging.resolve("pkg"), root.resolve("pkg"))
+            val seen = mutableSetOf<String>()
+            repeat(2) { seen += ev.next().path.fileName.toString() }
+            assertEquals(setOf("a.req.yaml", "b.req.yaml"), seen)
+        }
+    }
+
+    @Test fun deletingADirectoryReportsItsFiles() {
+        val root = tempDir(); val d = root.resolve("gone"); Files.createDirectories(d.resolve("inner"))
+        Files.writeString(d.resolve("a.req.yaml"), "a"); Files.writeString(d.resolve("inner/b.req.yaml"), "b")
+        withWatcher(root) { ev ->
+            d.toFile().deleteRecursively()
+            val seen = mutableSetOf<String>()
+            repeat(2) { val c = ev.next(); assertEquals(ChangeKind.DELETED, c.kind); seen += c.path.fileName.toString() }
+            assertEquals(setOf("a.req.yaml", "b.req.yaml"), seen)
         }
     }
 

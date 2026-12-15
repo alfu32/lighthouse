@@ -31,6 +31,7 @@ import lh.vars.MapSource
 import lh.vars.ProcessEnvSource
 import lh.vars.Redactor
 import lh.vars.Scope
+import lh.vars.SecretProviders
 import lh.vars.VariableContext
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -58,7 +59,15 @@ data class RunOptions(
     /** Seed for dynamic variables (`$randomInt`, `$guid`, ...), NFR-10. */
     val seed: Long? = null,
     val maxStepsPerIteration: Int = 10_000,
+    /**
+     * External secret providers (`{{kp:...}}`). Their lookups join every request's variable context, every value they
+     * issue is redacted from logs/errors/tests, and an unresolvable provider reference aborts the run with [SecretResolutionException].
+     */
+    val secretProviders: SecretProviders? = null,
 )
+
+/** A `{{prefix:reference}}` handled by a secret provider could not be resolved (locked, ambiguous or missing). The message never contains secret values. */
+class SecretResolutionException(message: String) : RuntimeException(message)
 
 sealed interface RunEvent {
     data class IterationStarted(val iteration: Int, val count: Int) : RunEvent
@@ -96,6 +105,7 @@ class Runner(
 ) {
     /** Mutable run-level state: global/collection/environment scopes persist across iterations (Postman semantics). */
     private class State(val plan: Plan, environment: Environment?, options: RunOptions) {
+        val providers: SecretProviders? = options.secretProviders
         val globals = LinkedHashMap(options.globals)
         val collection = LinkedHashMap<String, String>().also { m -> plan.collection.config.vars.filter { it.enabled }.forEach { m[it.key] = it.value } }
         val env = LinkedHashMap<String, String>().also { m -> environment?.vars?.filter { it.enabled }?.forEach { m[it.key] = it.value } }
@@ -105,9 +115,11 @@ class Runner(
             s += options.secrets.keys
         }
         var runtime = LinkedHashMap<String, String>()
+        @Volatile var secretFailure: SecretResolutionException? = null
         var data: Map<String, String> = emptyMap()
         val dynamic: DynamicVariables = options.seed?.let { DynamicVariables(it) } ?: DynamicVariables()
         val external: List<ExternalVariableSource> = buildList {
+            options.secretProviders?.let { add(it.asExternalSource()) }
             if (plan.collection.config.allowProcessEnv) add(ProcessEnvSource())
             if (plan.collection.config.loadDotEnv) {
                 val f = plan.collection.root.resolve(".env")
@@ -136,7 +148,8 @@ class Runner(
             if (u.value == null) m.remove(u.name) else m[u.name] = u.value
         }
 
-        fun secretValues(): Set<String> = secretNames.mapNotNull { n -> runtime[n] ?: env[n] ?: collection[n] ?: globals[n] }.toSet()
+        fun secretValues(): Set<String> =
+            secretNames.mapNotNull { n -> runtime[n] ?: env[n] ?: collection[n] ?: globals[n] }.toSet() + providers?.issuedValues().orEmpty()
     }
 
     suspend fun run(plan: Plan, environment: Environment?, options: RunOptions = RunOptions(), listener: (RunEvent) -> Unit = {}): RunReport {
@@ -165,6 +178,7 @@ class Runner(
                 val result = ReportCollector.collect(item.name, events, item.path.substringBeforeLast('/', "").ifEmpty { null }, iteration)
                 results += result
                 listener(RunEvent.ItemFinished(result))
+                state.secretFailure?.let { throw it }
                 if (!result.passed && options.bail) { stop = true; break }
                 if (control.nextSet) {
                     if (control.next == null) break // setNextRequest(null) ends this iteration
@@ -262,7 +276,6 @@ class Runner(
             })
             is Body.File -> Body.File(UrlTools.absolute(plan.collection.root, i(b.path)))
         }
-        if (unresolved.isNotEmpty()) log("warn", "unresolved variable(s): ${unresolved.joinToString(", ")}")
 
         // ---- auth --------------------------------------------------------------------------------------------
         val ar = AuthRequest(method, url, resolvedHeaders.map { it.key to it.value }.toMutableList(), (resolvedBody as? Body.Text)?.content?.toByteArray())
@@ -271,6 +284,20 @@ class Runner(
         } catch (e: CancellationException) { throw e
         } catch (e: OAuthException) { return fail("auth failed: ${e.message}")
         } catch (e: Exception) { return fail("auth failed: ${e.message ?: e::class.simpleName}") }
+
+        state.providers?.let { providers ->
+            val bad = unresolved.filter { n -> n.contains(':') && providers.provider(n.substringBefore(':')) != null }
+            if (bad.isNotEmpty()) {
+                val reasons = providers.failures().associate { it.name to it.reason }
+                // The collector turns exceptions into a failed item, so remember the cause and rethrow from run().
+                val failure = SecretResolutionException(bad.joinToString("\n") { n ->
+                    "request '${item.name}': cannot resolve secret reference {{$n}}: ${reasons[n] ?: "entry or field not found"}"
+                })
+                state.secretFailure = failure
+                return fail(failure.message!!)
+            }
+        }
+        if (unresolved.isNotEmpty()) log("warn", "unresolved variable(s): ${unresolved.joinToString(", ")}")
 
         val spec = http.copy(
             method = method, url = ar.url, headers = ar.headers.map { KeyValue(it.first, it.second) }, query = emptyList(), pathParams = emptyList(),
@@ -303,7 +330,7 @@ class Runner(
         // ---- post-response, assertions, tests ------------------------------------------------------------------
         val sentView = ScriptRequestView(spec.method, spec.url, spec.headers.map { it.key to it.value }, (spec.body as? Body.Text)?.content)
         val respView = ScriptResponseView(r.status, r.statusText, r.headers, String(r.body, StandardCharsets.UTF_8), r.timings.totalMs)
-        suspend fun emitTests(tests: List<ScriptTest>) = tests.forEach { emit(ExecEvent.TestResult(it.name, it.passed, it.message?.let { m -> redactor().redact(m) })) }
+        suspend fun emitTests(tests: List<ScriptTest>) = tests.forEach { emit(ExecEvent.TestResult(redactor().redact(it.name), it.passed, it.message?.let { m -> redactor().redact(m) })) }
 
         val post = runScripts(ScriptPhase.POST_RESPONSE, scriptsOf(eff.postScripts), sentView, respView)
         if (post == null) { emit(ExecEvent.Completed); return ItemControl(nextSet = nextSet, next = next) }

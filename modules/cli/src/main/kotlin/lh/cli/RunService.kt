@@ -60,13 +60,18 @@ data class RunConfig(
     val compat: String = "auto",
     /** Mock definitions started before the run and stopped after it. */
     val withMock: List<Path> = emptyList(),
+    /** KeePass databases whose entries resolve `{{kp:Group/Entry#Field}}`. */
+    val keepass: KeePassOptions = KeePassOptions(),
 )
 
 /** `lh run` without Clikt: testable, no AWT/Swing anywhere (FR-RUN-06). Returns the process exit code. */
 object RunService {
     private const val SECRET_PREFIX = "LH_SECRET_"
 
-    fun execute(cfg: RunConfig, out: PrintStream = System.out, err: PrintStream = System.err, environment: Map<String, String> = System.getenv()): Int {
+    fun execute(
+        cfg: RunConfig, out: PrintStream = System.out, err: PrintStream = System.err,
+        environment: Map<String, String> = System.getenv(), stdin: java.io.InputStream = System.`in`,
+    ): Int {
         val repo = CollectionRepository()
         val collection = try { repo.load(cfg.path) } catch (e: CollectionNotFoundException) { throw ConfigError(e.message ?: "collection not found: ${cfg.path}") }
         collection.diagnostics.forEach { err.println("warning: ${it.path}: ${it.message}") }
@@ -97,7 +102,9 @@ object RunService {
         val engines = Engines.default(HttpEngineConfig(tls = TlsOptions(verify = !cfg.insecure), cookieStore = lh.http.InMemoryCookieStore()))
         var scriptEngine: QuickJsScriptEngine? = null
         var mocks: MockHost? = null
+        var keepass: KeePassSession? = null
         try {
+            keepass = KeePassSession.open(cfg.keepass, environment, stdin) { err.println("warning: $it") }
             val mockVars = LinkedHashMap<String, String>()
             if (cfg.withMock.isNotEmpty()) {
                 // Mock JS handlers are scripts too: they only run when the collection is trusted.
@@ -125,13 +132,16 @@ object RunService {
             )
             val options = RunOptions(
                 environmentName = environmentModel?.name, iterations = cfg.iterations, data = data, delayMs = cfg.delayMs, bail = cfg.bail,
-                timeoutMs = cfg.timeoutMs, vars = mockVars + cfg.vars, secrets = secrets, scriptsTrusted = trusted, seed = cfg.seed,
+                timeoutMs = cfg.timeoutMs, vars = mockVars + cfg.vars, secrets = secrets, scriptsTrusted = trusted, seed = cfg.seed, secretProviders = keepass?.providers,
             )
-            val report = runBlocking { Runner(engines, hooks, AuthApplier(oauth)).run(plan, environmentModel, options) }
+            val report = try { runBlocking { Runner(engines, hooks, AuthApplier(oauth)).run(plan, environmentModel, options) } } catch (e: lh.runner.SecretResolutionException) {
+                throw ConfigError(e.message ?: "secret reference could not be resolved")
+            }
             emit(report, cfg, out, err)
             return report.exitCode
         } finally {
             mocks?.close()
+            keepass?.close()
             scriptEngine?.close()
             engines.values.forEach { (it as? AutoCloseable)?.close() }
         }

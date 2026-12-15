@@ -3,6 +3,7 @@ dependencies {
     implementation(projects.runner)
     implementation(projects.importers)
     implementation(projects.mockEngine)
+    implementation(projects.secretsKeepass)
     implementation(projects.nativeBridge)
     implementation(libs.clikt)
     implementation(libs.kotlinx.serialization.json)

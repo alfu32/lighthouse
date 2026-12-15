@@ -2,7 +2,9 @@ package lh.storage
 
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.file.AccessDeniedException
 import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -46,12 +48,37 @@ class SelfWriteRegistry(private val ttl: Duration = Duration.ofSeconds(5)) {
 }
 
 /**
+ * Retry policy for the final rename. Windows refuses to replace a file that another thread or process has
+ * open without share-delete (e.g. an editor, indexer, antivirus or a reader thread), failing with
+ * [AccessDeniedException] or a sharing-violation [FileSystemException]; those are transient, so the rename is
+ * retried with a short exponential backoff until [budget] is exhausted. Elsewhere failures are immediate.
+ */
+data class MoveRetry(val enabled: Boolean, val budget: Duration = Duration.ofSeconds(2), val maxDelayMs: Long = 50) {
+    companion object {
+        val Disabled = MoveRetry(enabled = false)
+        fun platformDefault() = MoveRetry(enabled = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true))
+    }
+}
+
+/** Replaces [target] with [temp]: atomic where the file system supports it, plain replace otherwise. */
+fun defaultMove(temp: Path, target: Path) {
+    try {
+        Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } catch (_: AtomicMoveNotSupportedException) {
+        Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
+/**
  * Crash-safe file writer (FR-WS-03): write a sibling temp file, fsync, then atomically rename over the target.
  * A reader sees either the old complete file or the new complete file, never a partial one.
  */
 class AtomicFileWriter(
     private val hooks: WriteHooks = WriteHooks.None,
     private val selfWrites: SelfWriteRegistry? = null,
+    private val retry: MoveRetry = MoveRetry.platformDefault(),
+    /** The rename step; replaceable so the retry behaviour can be tested on any OS. */
+    private val mover: (temp: Path, target: Path) -> Unit = ::defaultMove,
 ) {
     fun write(target: Path, text: String) = write(target, text.toByteArray(Charsets.UTF_8))
 
@@ -70,11 +97,7 @@ class AtomicFileWriter(
                 hooks.at(WriteStage.TEMP_SYNCED, abs, temp)
             }
             hooks.at(WriteStage.BEFORE_MOVE, abs, temp)
-            try {
-                Files.move(temp, abs, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(temp, abs, StandardCopyOption.REPLACE_EXISTING)
-            }
+            moveWithRetry(temp, abs)
             selfWrites?.record(abs, bytes)
             syncDirectory(dir)
             hooks.at(WriteStage.AFTER_MOVE, abs, temp)
@@ -83,6 +106,22 @@ class AtomicFileWriter(
         } catch (t: Throwable) {
             runCatching { Files.deleteIfExists(temp) }
             throw t
+        }
+    }
+
+    private fun moveWithRetry(temp: Path, target: Path) {
+        val deadline = System.nanoTime() + retry.budget.toNanos()
+        var delayMs = 1L
+        while (true) {
+            try {
+                mover(temp, target)
+                return
+            } catch (e: FileSystemException) {
+                val transient = e is AccessDeniedException || e.javaClass == FileSystemException::class.java
+                if (!retry.enabled || !transient || System.nanoTime() >= deadline) throw e
+                try { Thread.sleep(delayMs) } catch (ie: InterruptedException) { Thread.currentThread().interrupt(); throw e }
+                delayMs = minOf(delayMs * 2, retry.maxDelayMs)
+            }
         }
     }
 
