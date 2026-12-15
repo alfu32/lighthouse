@@ -136,7 +136,9 @@ Run **on-screen** (managed in a Mock panel with live request log) or **offscreen
 | FR-MOCK-11 | Mock lifecycle usable from the runner: `lh run --with-mock api.mock.yaml` starts it before and stops it after. | P0 | R1 |
 | FR-MOCK-IDP | **Mock IdP**: OIDC discovery, JWKS, `authorize` (simple login page or auto-approve), `token` (all FR-OAUTH-01 grants), `userinfo`, `introspect`, `revoke`, `end_session`. Users from YAML or the Excel Users sheet. Configurable claims, token lifetimes, algs (RS256/ES256/HS256). | P0 | R2 |
 
-### 7.1 Excel-backed mock (FR-XLS) — R2 differentiator
+### 7.1 Excel-backed mock (FR-XLS) — DEFERRED (backlog; may become a separate tool)
+
+> Owner decision: not in R2. Requirements are kept for reference. Nothing here is planned, and the mock engine must not depend on it. The `UserDirectory` SPI used by the mock IdP keeps an Excel implementation possible later.
 
 Input: an `.xlsx` workbook used as both **data store and identity/permission model**.
 

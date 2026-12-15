@@ -2,7 +2,7 @@
 
 Same conventions as `tasks-r0-r1.md`. Estimates are rougher here and will be re-baselined at G1 and G2. IDs prefixed T2/T3.
 
-## R2 — Lantern (62 ad)
+## R2 — Lantern (53 ad; Excel mock deferred)
 
 ### E13 GraphQL (5 ad)
 | ID | Task | Est | Deps | Spec |
@@ -41,7 +41,7 @@ Same conventions as `tasks-r0-r1.md`. Estimates are rougher here and will be re-
 | T2.17.1 | `mock-idp`: discovery, JWKS, authorize (login page/auto-approve), token for all grants, userinfo, introspect, revoke, end_session; `UserDirectory` SPI (YAML, in-memory) | 4 | T1.9.1, T1.6.* | FR-MOCK-IDP, FR-OAUTH-12 |
 | T2.17.2 | Use mock-idp as default target of OAuth integration tests (replace Keycloak where possible) | 1 | T2.17.1 | FR-OAUTH |
 
-### E18 Excel-backed mock (9 ad)
+### E18 Excel-backed mock (9 ad) — DEFERRED / BACKLOG (owner decision; not part of R2, may become a separate tool)
 | ID | Task | Est | Deps | Spec |
 |---|---|---|---|---|
 | T2.18.1 | Workbook reader: sheet resolution by name, header validation, type mapping, error reporting | 2 | T0.7, T1.9.1 | FR-XLS-01,03,11 |
@@ -86,7 +86,7 @@ AC test: scenario from 02 §7.1 implemented as an automated end-to-end test (ali
 | T2.22.3 | Accessibility pass, i18n scaffolding, snippet templates override | 1 | T1.11.* | FR-UI-05,06, FR-GEN-S2 |
 | T2.22.4 | G2 gate review, perf/soak, docs | 1 | all | — |
 
-R2 sum at face value ≈ 5+8+5+6+5+9+8+6+5+5 = 62 ad.
+R2 sum at face value ≈ 5+8+5+6+5+8+6+5+5 = 53 ad (E18 Excel mock excluded).
 
 ## R3 — Harbor (52 ad)
 

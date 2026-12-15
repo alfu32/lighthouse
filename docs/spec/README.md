@@ -24,7 +24,7 @@ Status: **DRAFT v0.1 for review.** Next step after approval: task breakdown and 
 5. Open-source MIT-licensed code from the reference projects may be reused (policy and caveats in 01 §8).
 6. Headless ("offscreen") collection runs and mock servers, plus on-screen versions of both.
 7. OAuth 2.x / OIDC support; code generation from the collection's OAuth definitions.
-8. Excel-backed mock persistence with a Users sheet and an N:N user-to-worksheet Access sheet.
+8. Excel-backed mock persistence with a Users sheet and an N:N user-to-worksheet Access sheet. **Deferred by owner decision (later, possibly a separate tool).**
 9. Extra protocols: GraphQL, gRPC, WebSocket, Socket.IO, SSE, SOAP, MQTT, AI/LLM, MCP, raw TCP/UDP.
 
 ## Assumptions I made (challenge any of these)
@@ -40,7 +40,7 @@ Status: **DRAFT v0.1 for review.** Next step after approval: task breakdown and 
 
 | ID | Question | Default if unanswered |
 |---|---|---|
-| OQ-1 | Excel `Access` sheet layout: matrix (users × sheets) or long form (user, sheet, perms)? | Support both, auto-detect; document matrix as canonical |
+| OQ-1 | (DEFERRED with Excel mock) Excel `Access` sheet layout: matrix (users × sheets) or long form (user, sheet, perms)? | Support both, auto-detect; document matrix as canonical |
 | OQ-2 | Server codegen = resource server only, or also an authorization-server skeleton? | Resource server + AS config stubs |
 | OQ-3 | Are the non-Users/non-Access worksheets each a REST "resource" (CRUD by sheet name)? | Yes: `/{sheetName}` with row 1 as headers |
 | OQ-4 | Single universal JAR (all OS natives, large) or one JAR per OS? | Both from the same build: universal + per-OS |

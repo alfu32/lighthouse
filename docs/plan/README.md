@@ -10,7 +10,7 @@ Task files: [tasks-r0-r1.md](tasks-r0-r1.md) · [tasks-r2-r3.md](tasks-r2-r3.md)
 |---|---|---|---|
 | **G0** Foundations | R0 | Fat JAR with natives loads on Win/Linux/macOS CI; QuickJS script runs with time/memory limits from the JAR; extracted editor opens 20 MB JSON acceptably; file format v1 round-trips 50 sample collections; Excel write-through stress passes; ADRs 001–010 confirmed or amended | 15 ad |
 | **G1** Beacon (R1 GA) | R1 | All P0 R1 requirements green; success metrics in 01 §4 measured; GUI and CLI parity on conformance corpus; signed per-OS JARs published | 72 ad |
-| **G2** Lantern | R2 | Protocol engines (GraphQL, gRPC, WS, SSE, raw TCP/UDP), mock-IdP, Excel mock, OAuth codegen green in CI incl. generated-project builds | 62 ad |
+| **G2** Lantern | R2 | Protocol engines (GraphQL, gRPC, WS, SSE, raw TCP/UDP), mock-IdP, OAuth codegen green in CI incl. generated-project builds | 53 ad |
 | **G3** Harbor | R3 | Negotiation designer + protocol library, remaining protocols, plugins/API design as scoped | 52 ad |
 
 Total ≈ 201 ad ≈ 40–45 calendar weeks (matches 01 §11), with ~15% contingency not included in gate budgets.
@@ -64,7 +64,7 @@ Parallelizable streams once G0 passes: (A) engine/CLI, (B) desktop UI, (C) auth/
 
 ## 5. Open questions still affecting plan
 
-OQ-1 (Excel Access layout, default both), OQ-2 (server codegen scope, default resource-server + stubs), OQ-4 (JAR flavors, default both) — all land in R2, so they can be answered at G1. OQ-6 and OQ-8 are resolved (yes).
+OQ-1 (Excel Access layout: deferred with the Excel mock), OQ-2 (server codegen scope, default resource-server + stubs), OQ-4 (JAR flavors, default both) — all land in R2, so they can be answered at G1. OQ-6 and OQ-8 are resolved (yes).
 
 ## 6. Immediate next actions (Sprint 0, week 1)
 

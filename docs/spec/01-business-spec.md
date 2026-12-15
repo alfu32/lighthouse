@@ -38,7 +38,7 @@ Implications for priority:
 | **Dana, backend dev** | Fast request authoring, env switching, Git-friendly files | Create request → send → save → commit; import Postman collection |
 | **Sam, QA/SDET** | Data-driven runs, assertions, reports, CI | Build collection → CSV iterations → `lh run` in pipeline → JUnit |
 | **Priya, integration dev** | OAuth/OIDC against many IdPs, gRPC/MQTT | Configure auth code+PKCE → inspect tokens → generate client |
-| **Lee, frontend dev** | Realistic backend before it exists | Spin up Excel-backed mock with users and permissions |
+| **Lee, frontend dev** | Realistic backend before it exists | Spin up a mock with users and permissions (YAML-defined; Excel-backed variant deferred) |
 
 ## 4. Goals and success metrics
 
@@ -83,7 +83,7 @@ Legend: R1/R2/R3 = release; ✔ = Lighthouse delivers; — = not planned.
 | AI/LLM and MCP requests | ✔ | — | — | R3 |
 | Raw TCP/UDP (R2) + multistep negotiation designer + well-known protocol library (R3) | partial | — | — | R2/R3 (differentiator) |
 | Mock servers (local/offscreen) | cloud | plugin | — | R1 basic, R2 advanced |
-| **Excel-backed stateful mock** | — | — | — | R2 (differentiator) |
+| **Excel-backed stateful mock** | — | — | — | Deferred (backlog / possible separate tool) |
 | **Codegen from OAuth definitions** | — | — | — | R2 (differentiator) |
 | API design (OpenAPI editor, linting) | ✔ | ✔ | — | R3 |
 | Docs generation | ✔ | ✔ | — | R2 |
@@ -96,7 +96,7 @@ Legend: R1/R2/R3 = release; ✔ = Lighthouse delivers; — = not planned.
 |---|---|---|
 | **R0** (foundation) | Prove the risky parts | Native loader + QuickJS shim on 3 OSes, fat-JAR smoke test, file format v1, editor spike |
 | **R1** (MVP, "Beacon") | Daily-driver REST + CI | HTTP client, collections on disk, envs/secrets, scripting+tests, runner GUI+CLI, OAuth2/OIDC auth, importers, Git panel, snippets, basic mock server (GUI+headless) |
-| **R2** ("Lantern") | Protocols + differentiators | GraphQL, gRPC, WS, SSE, raw TCP/UDP requests with framing, advanced mock (OpenAPI, record/replay, faults), Excel mock, OAuth-driven codegen, docs generation, OpenAPI/HAR import |
+| **R2** ("Lantern") | Protocols + differentiators | GraphQL, gRPC, WS, SSE, raw TCP/UDP requests with framing, advanced mock (OpenAPI, record/replay, faults), OAuth-driven codegen, docs generation, OpenAPI/HAR import |
 | **R3** ("Harbor") | Long tail | Socket.IO, SOAP, MQTT, MCP/AI, TCP/UDP negotiation designer + codecs + well-known protocol library, API design, plugins, scheduled runs |
 
 ## 8. Licensing and reuse policy
@@ -133,7 +133,7 @@ Policy:
 | RK-4 | Universal fat JAR size and native-extract problems (noexec /tmp, AV false positives on Windows DLLs, read-only FS) | Med | Med | Configurable extract dir, hash-named cache, signed natives, fallback to per-OS JAR, loud diagnostics (`lh doctor`) |
 | RK-5 | Scope: ten protocols × GUI + CLI + mock | High | High | Strict release gating; protocol engines behind one SPI so GUI/CLI/mock get each protocol cheaply; R3 items are droppable |
 | RK-6 | License surprises in reused code | Low | High | License gate in CI; vendoring log; legal-review checklist per vendored source |
-| RK-7 | Excel as database: concurrency, corruption, performance | Med | Med | Single-writer, atomic replace, backup, file-lock detection, documented size limits |
+| RK-7 | (Deferred with the Excel mock) Excel as database: concurrency, corruption, performance | Med | Med | Single-writer, atomic replace, backup, file-lock detection, documented size limits |
 | RK-8 | Agents producing plausible but wrong protocol code | Med | Med | Golden/contract tests against real servers (Testcontainers), spec-level property tests |
 
 ## 11. Provisional schedule
