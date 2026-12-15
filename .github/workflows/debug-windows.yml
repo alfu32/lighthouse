@@ -38,7 +38,9 @@ jobs:
       - name: Warm up Gradle (compile everything, start the daemon) BEFORE enabling page heap
         if: matrix.mode == 'pageheap'
         shell: bash
-        run: ./gradlew :script-quickjs:testClasses --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain -q
+        run: |
+          export GRADLE_OPTS="-Dorg.gradle.native=false"
+          ./gradlew :script-quickjs:testClasses --no-watch-fs --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain -q
       - name: Enable full page heap (IFEO) for java.exe - affects only processes started from now on (the test executor), not the running Gradle daemon
         if: matrix.mode == 'pageheap'
         shell: pwsh
@@ -71,7 +73,8 @@ jobs:
           esac
           # page heap breaks Gradle's own native-platform.dll in the client JVM; run the client without Gradle native integration
           if [ "${{ matrix.mode }}" = "pageheap" ]; then export GRADLE_OPTS="-Dorg.gradle.native=false"; fi
-          ./gradlew :script-quickjs:test $ARGS --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
+          NOWATCH=""; if [ "${{ matrix.mode }}" = "pageheap" ]; then NOWATCH="--no-watch-fs"; fi
+          ./gradlew :script-quickjs:test $ARGS $NOWATCH --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
       - name: "mode=smoke: per-scenario child JVMs incl. soak scenarios; prints native call trace tail on crash"
         if: matrix.mode == 'smoke'
         shell: bash
