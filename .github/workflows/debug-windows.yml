@@ -13,7 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [calibrate, procdump-full]
+        mode: [control, procdump-full]
+        attempt: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -47,12 +48,12 @@ jobs:
         continue-on-error: true
         run: ./gradlew :script-quickjs:test --tests '*NativeSmokeTest*' -Psmoke.only=crash-native,crash-java --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
       - name: "gradle-jvm repro (soak-only | engine-class | full-trace | full-notrace)"
-        if: matrix.mode == 'procdump-full'
+        if: matrix.mode == 'procdump-full' || matrix.mode == 'control'
         shell: bash
         continue-on-error: true
         run: |
           case "${{ matrix.mode }}" in
-            procdump-full) ARGS="-Ptrace=true" ;;
+            procdump-full|control) ARGS="-Ptrace=true" ;;
           esac
           ./gradlew :script-quickjs:test $ARGS --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
       - name: "mode=smoke: per-scenario child JVMs incl. soak scenarios; prints native call trace tail on crash"
@@ -89,7 +90,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-qjs-debug-${{ matrix.mode }}
+          name: windows-qjs-debug-${{ matrix.mode }}-${{ matrix.attempt }}
           if-no-files-found: warn
           path: |
             C:\dumps\*.dmp
