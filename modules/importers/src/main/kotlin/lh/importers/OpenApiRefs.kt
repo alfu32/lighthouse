@@ -102,7 +102,7 @@ internal class RefBundler(private val options: OpenApiOptions, private val d: Di
             }
         } catch (e: Exception) { d.warn(source, "bad \$ref '$ref': ${e.message}"); return ref }
         if (target.path != null && !options.allowRefsOutside) {
-            val real = try { if (Files.exists(target.path)) target.path.toRealPath() else target.path.toAbsolutePath().normalize() } catch (e: Exception) { target.path.toAbsolutePath().normalize() }
+            val real = realOrNearest(target.path)
             if (rootReal == null || !real.startsWith(rootReal)) {
                 d.warn(source, "\$ref '$ref' points outside the spec's directory and is not read; pass --allow-refs-outside to allow it")
                 return ref
@@ -110,6 +110,19 @@ internal class RefBundler(private val options: OpenApiOptions, private val d: Di
         }
         val name = embed(target, ref) ?: return ref
         return "#/x-lh-external/$name" + (if (fragment.isEmpty()) "" else fragment.removePrefix("/").let { "/$it" })
+    }
+
+    /**
+     * The real path of [p]; for a file that does not exist, the real path of its nearest existing ancestor plus the rest.
+     * Without this a missing file under a symlinked directory (macOS: /var -> /private/var) would look like it is outside the root.
+     */
+    private fun realOrNearest(p: Path): Path {
+        val abs = p.toAbsolutePath().normalize()
+        var existing: Path? = abs
+        while (existing != null && !Files.exists(existing)) existing = existing.parent
+        if (existing == null) return abs
+        val real = runCatching { existing.toRealPath() }.getOrNull() ?: return abs
+        return if (existing == abs) real else real.resolve(existing.relativize(abs)).normalize()
     }
 
     private fun embed(target: Loc, ref: String): String? {

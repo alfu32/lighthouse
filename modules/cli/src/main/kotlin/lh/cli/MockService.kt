@@ -218,9 +218,14 @@ object MockService {
         for (e in targets) {
             val h = ProcessHandle.of(e.pid).orElse(null)
             if (h != null) {
+                // Children first-listed, then the process: on Windows a child can outlive its parent and keep the log file open.
+                val family = runCatching { h.descendants().toList() }.getOrDefault(emptyList()) + h
                 h.destroy()
                 val ended = runCatching { h.onExit().get(5, TimeUnit.SECONDS) }.isSuccess
                 if (!ended) h.destroyForcibly()
+                family.forEach { if (it.isAlive) it.destroyForcibly() }
+                // Return only when they are gone, so the caller can delete or reuse the mock's files and port at once.
+                family.forEach { runCatching { it.onExit().get(5, TimeUnit.SECONDS) } }
             }
             registry.remove(e.name, e.pid)
             out.println("stopped mock '${e.name}' (pid ${e.pid})")

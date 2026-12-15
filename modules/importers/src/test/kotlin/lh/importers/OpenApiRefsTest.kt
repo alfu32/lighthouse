@@ -91,6 +91,16 @@ class OpenApiRefsTest {
         assertTrue("\"name\": \"Rex\"" in b && "\"tag\": \"good\"" in b && "\"id\": 7" in b, b) // person.yaml and the same-document #/Tag resolved
     }
 
+    /** macOS temp directories sit behind a symlink (/var -> /private/var): a missing file there is "cannot read", not "outside". */
+    @Test fun `a missing file under a symlinked spec directory is reported as unreadable, not as outside`() {
+        val real = java.nio.file.Files.createDirectory(tmp.resolve("real-dir"))
+        val link = runCatching { java.nio.file.Files.createSymbolicLink(tmp.resolve("link-dir"), real) }.getOrNull() ?: return   // no symlink rights (Windows)
+        val text = "openapi: 3.0.3\ninfo: { title: T, version: '1' }\npaths:\n  /b:\n    post:\n      requestBody:\n        content:\n          application/json:\n            schema: { \$ref: 'nope.yaml#/X' }\n      responses: { '200': { description: ok } }\n"
+        val r = OpenApiImporter.importText(text, "api.yaml", OpenApiOptions(baseDir = link))
+        assertTrue(r.diagnostics.none { "outside the spec" in it.message }, r.diagnostics.toString())
+        assertTrue(r.diagnostics.any { "nope.yaml" in it.message && "cannot read" in it.message }, r.diagnostics.toString())
+    }
+
     @Test fun `missing and remote refs are reported, remote ones are not fetched by default`() {
         val hits = CopyOnWriteArrayList<String>()
         val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0).apply {
