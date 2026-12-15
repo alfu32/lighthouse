@@ -1,0 +1,47 @@
+package lh.script.quickjs
+
+import java.io.File
+import java.util.concurrent.TimeUnit
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * Runs every [NativeSmoke] scenario in its own JVM so a native crash (e.g. 0xC0000005) is attributed
+ * to one scenario instead of killing the Gradle test executor. Always on for Windows; elsewhere opt in
+ * with -Psmoke=true. hs_err_*.log and progress logs land in build/smoke (uploaded by CI).
+ */
+class NativeSmokeTest {
+    private val windows = System.getProperty("os.name").lowercase().startsWith("windows")
+
+    @Test fun everyScenarioRunsInItsOwnJvm() {
+        assumeTrue(QuickJsScriptEngine.isAvailable(), "libqjs not bundled for this platform")
+        assumeTrue(windows || System.getProperty("lh.smoke") == "true", "smoke scenarios run on Windows or with -Psmoke=true")
+        val dir = File(System.getProperty("lh.smoke.dir") ?: "build/smoke").apply { mkdirs() }
+        val cp = System.getProperty("lh.smoke.classpath") ?: System.getProperty("java.class.path")
+        val java = File(System.getProperty("java.home"), if (windows) "bin/java.exe" else "bin/java").path
+        val summary = mutableListOf<String>()
+        val bad = mutableListOf<String>()
+        for (sc in NativeSmoke.scenarios) {
+            val progress = File(dir, "progress-$sc.log").also { it.delete() }
+            val pb = ProcessBuilder(
+                java, "--enable-native-access=ALL-UNNAMED", "-XX:ErrorFile=${File(dir, "hs_err_${sc}_%p.log").path}",
+                "-Dlh.smoke.log=${progress.path}", "-cp", cp, "lh.script.quickjs.NativeSmoke", sc,
+            ).redirectErrorStream(true)
+            val proc = pb.start()
+            val out = proc.inputStream.bufferedReader().readText()
+            val finished = proc.waitFor(180, TimeUnit.SECONDS)
+            if (!finished) proc.destroyForcibly()
+            val exit = if (finished) proc.exitValue() else -999
+            out.lines().filter { it.isNotBlank() }.forEach { println("[$sc] $it") }
+            val verdict = if (exit == 0) "PASS" else "FAIL(exit=$exit / 0x${exit.toUInt().toString(16)})"
+            summary += "$sc: $verdict"
+            if (exit != 0) {
+                val last = progress.takeIf { it.exists() }?.readLines()?.lastOrNull() ?: "<no progress recorded>"
+                bad += "$sc exit=$exit lastProgress='$last'"
+            }
+        }
+        println("==== NATIVE SMOKE SUMMARY ====\n" + summary.joinToString("\n"))
+        assertTrue(bad.isEmpty(), "native smoke scenarios failed:\n" + bad.joinToString("\n"))
+    }
+}

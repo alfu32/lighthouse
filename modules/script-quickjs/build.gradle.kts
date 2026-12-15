@@ -74,4 +74,18 @@ val extractQuickJsNatives = tasks.register("extractQuickJsNatives") {
 }
 sourceSets.main { resources.srcDir(files(nativesDir).builtBy(extractQuickJsNatives)) }
 
-tasks.withType<Test> { jvmArgs("--enable-native-access=ALL-UNNAMED") }
+tasks.withType<Test> {
+    val smokeDir = layout.buildDirectory.dir("smoke").get().asFile
+    val hsErrDir = layout.buildDirectory.dir("hs_err").get().asFile
+    val smokeFlag = providers.gradleProperty("smoke").orElse("false")
+    val testClasspath = sourceSets["test"].runtimeClasspath
+    // Native crash attribution: hs_err logs and smoke progress files go to known, uploadable directories.
+    jvmArgs("--enable-native-access=ALL-UNNAMED", "-XX:ErrorFile=${hsErrDir.path}/hs_err_pid%p.log")
+    systemProperty("lh.smoke.dir", smokeDir.path)
+    systemProperty("lh.smoke", smokeFlag.get())
+    doFirst {
+        smokeDir.mkdirs(); hsErrDir.mkdirs()
+        systemProperty("lh.smoke.classpath", testClasspath.asPath)
+    }
+    testLogging { showStandardStreams = true; events("passed", "failed", "skipped") }
+}

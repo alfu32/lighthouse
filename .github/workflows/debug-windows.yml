@@ -1,0 +1,49 @@
+# Debug loop for the Windows access violation (0xC0000005) in script-quickjs. Lives on branch debug/windows-qjs only.
+name: debug-windows-qjs
+on:
+  workflow_dispatch:
+  push:
+    branches: [debug/windows-qjs]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Fetch QuickJS natives
+        shell: bash
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p "$RUNNER_TEMP/qjs"
+          gh release download 0.16.2 -R alfu32/quickjs -p quickjs-ffi-libraries.zip -D "$RUNNER_TEMP/qjs" --clobber
+          ls -l "$RUNNER_TEMP/qjs"
+      - name: Native smoke scenarios (one JVM per scenario, staged logging)
+        shell: bash
+        continue-on-error: true
+        run: ./gradlew :native-bridge:test :script-quickjs:test --tests '*NativeSmokeTest*' --tests '*NativeLoaderTest*' -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --info --console=plain
+      - name: Full native-bridge and script-quickjs tests
+        shell: bash
+        continue-on-error: true
+        run: ./gradlew :native-bridge:test :script-quickjs:test --continue -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --info --console=plain
+      - name: Show crash logs inline
+        if: always()
+        shell: bash
+        run: |
+          for f in $(find . -name 'hs_err_pid*.log' -o -name 'progress-*.log' | head -40); do echo "=== $f"; head -60 "$f"; done
+      - name: Upload crash logs and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-qjs-debug
+          if-no-files-found: warn
+          path: |
+            **/hs_err_pid*.log
+            modules/*/build/hs_err/**
+            modules/*/build/smoke/**
+            modules/*/build/reports/tests/**
+            modules/*/build/test-results/**
