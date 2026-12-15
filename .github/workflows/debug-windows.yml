@@ -35,12 +35,15 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/qjs"
           gh release download 0.16.2 -R alfu32/quickjs -p quickjs-ffi-libraries.zip -D "$RUNNER_TEMP/qjs" --clobber
-      - name: Enable full page heap (IFEO) for a private copy of java.exe used only by the Gradle test executor
+      - name: Warm up Gradle (compile everything, start the daemon) BEFORE enabling page heap
+        if: matrix.mode == 'pageheap'
+        shell: bash
+        run: ./gradlew :script-quickjs:testClasses --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain -q
+      - name: Enable full page heap (IFEO) for java.exe - affects only processes started from now on (the test executor), not the running Gradle daemon
         if: matrix.mode == 'pageheap'
         shell: pwsh
         run: |
-          Copy-Item "$env:JAVA_HOME\bin\java.exe" "$env:JAVA_HOME\bin\javatest.exe"
-          $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\javatest.exe'
+          $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\java.exe'
           New-Item -Path $k -Force | Out-Null
           Set-ItemProperty -Path $k -Name GlobalFlag -Value 0x02000000 -Type DWord
           Set-ItemProperty -Path $k -Name PageHeapFlags -Value 0x3 -Type DWord
@@ -64,7 +67,7 @@ jobs:
         run: |
           case "${{ matrix.mode }}" in
             procdump-full|control) ARGS="-Ptrace=true" ;;
-            pageheap) ARGS="-Ptrace=true -Ptest.java=$JAVA_HOME/bin/javatest.exe" ;;
+            pageheap) ARGS="-Ptrace=true" ;;
           esac
           ./gradlew :script-quickjs:test $ARGS --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
       - name: "mode=smoke: per-scenario child JVMs incl. soak scenarios; prints native call trace tail on crash"
