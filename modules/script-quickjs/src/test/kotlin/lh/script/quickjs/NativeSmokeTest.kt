@@ -26,7 +26,7 @@ class NativeSmokeTest {
             val progress = File(dir, "progress-$sc.log").also { it.delete() }
             val pb = ProcessBuilder(
                 java, "--enable-native-access=ALL-UNNAMED", "-XX:ErrorFile=${File(dir, "hs_err_${sc}_%p.log").path}",
-                "-Dlh.smoke.log=${progress.path}", "-cp", cp, "lh.script.quickjs.NativeSmoke", sc,
+                "-Dlh.smoke.log=${progress.path}", "-Dlh.trace=${File(dir, "trace-$sc.bin").path}", "-cp", cp, "lh.script.quickjs.NativeSmoke", sc,
             ).redirectErrorStream(true)
             val proc = pb.start()
             val out = proc.inputStream.bufferedReader().readText()
@@ -39,6 +39,8 @@ class NativeSmokeTest {
             if (exit != 0) {
                 val last = progress.takeIf { it.exists() }?.readLines()?.lastOrNull() ?: "<no progress recorded>"
                 bad += "$sc exit=$exit lastProgress='$last'"
+                println("[$sc] ---- native call trace, last 80 events before the process died ----")
+                Trace.tail(File(dir, "trace-$sc.bin").path, 80).forEach { println("[$sc] TRACE $it") }
             }
         }
         println("==== NATIVE SMOKE SUMMARY ====\n" + summary.joinToString("\n"))

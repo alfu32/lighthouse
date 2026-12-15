@@ -104,6 +104,7 @@ internal object Callbacks {
     /** `JSCFunctionData` upcall. Must never throw: an exception here would take the JVM down. */
     @JvmStatic
     fun cfunctionData(ctx: MemorySegment, thisVal: MemorySegment, argc: Int, argv: MemorySegment, magic: Int, funcData: MemorySegment): MemorySegment {
+        if (Trace.on()) Trace.t("UPCALL cfunctionData ctx=0x${ctx.address().toString(16)} magic=$magic argc=$argc")
         val a = Arena.ofAuto()
         val v = try {
             val st = runs[ctx.address()]
@@ -118,7 +119,7 @@ internal object Callbacks {
     /** `JSInterruptHandler` upcall: non-zero aborts the running script. */
     @JvmStatic
     fun interrupt(rt: MemorySegment, opaque: MemorySegment): Int =
-        try { if (workers[opaque.address()]?.shouldInterrupt() == true) 1 else 0 } catch (_: Throwable) { 1 }
+        try { if (Trace.on()) Trace.t("UPCALL interrupt"); if (workers[opaque.address()]?.shouldInterrupt() == true) 1 else 0 } catch (_: Throwable) { 1 }
 }
 
 /** One thread + one JSRuntime (QuickJS is single-threaded per runtime). A fresh JSContext per run. */
@@ -169,6 +170,7 @@ internal class Worker(private val scope: CoroutineScope) {
     private class Err(val message: String, val stack: String?)
 
     private fun execute(req: RunRequest): ScriptResult {
+        if (Trace.on()) Trace.t("RUN begin worker=$id name=${req.input.name}")
         current = req
         timedOut = false
         completions.clear()
@@ -190,6 +192,7 @@ internal class Worker(private val scope: CoroutineScope) {
         val ctx = Qjs.newContext(rt)
         if (ctx.address() == 0L) return ScriptResult(false, errorMessage = "could not create JS context (out of memory?)")
         val st = RunState(this, ctx, req.hostFns, runIds.incrementAndGet(), scope)
+        if (Trace.on()) Trace.t("RUN ctx=0x${ctx.address().toString(16)} runId=${st.runId}")
         Callbacks.runs[ctx.address()] = st
         val toFree = ArrayList<JV>()
         try {
@@ -213,6 +216,7 @@ internal class Worker(private val scope: CoroutineScope) {
             toFree += s
             return ok(st, if (s.isUndefined) null else Qjs.toKString(ctx, a, s))
         } finally {
+            if (Trace.on()) Trace.t("RUN cleanup ctx=0x${ctx.address().toString(16)}")
             st.releasePending(a)
             toFree.forEach { Qjs.free(ctx, a, it) }
             Callbacks.runs.remove(ctx.address())

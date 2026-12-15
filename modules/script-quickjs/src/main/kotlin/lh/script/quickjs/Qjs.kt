@@ -62,8 +62,15 @@ internal object Qjs {
 
     private val lookup: SymbolLookup get() = library.lookup
 
-    private fun h(name: String, fd: FunctionDescriptor): MethodHandle =
-        linker.downcallHandle(lookup.find(name).orElseThrow { IllegalStateException("libqjs symbol missing: $name") }, fd)
+    private val traceCall: MethodHandle by lazy {
+        MethodHandles.lookup().findStatic(Trace::class.java, "call", MethodType.methodType(Void.TYPE, String::class.java))
+    }
+
+    private fun h(name: String, fd: FunctionDescriptor): MethodHandle {
+        val mh = linker.downcallHandle(lookup.find(name).orElseThrow { IllegalStateException("libqjs symbol missing: $name") }, fd)
+        // With -Dlh.trace set, log the symbol name before every downcall (crash attribution; see Trace).
+        return if (Trace.on()) MethodHandles.foldArguments(mh, MethodHandles.insertArguments(traceCall, 0, name)) else mh
+    }
 
     private val NewRuntime by lazy { h("JS_NewRuntime", FunctionDescriptor.of(ADDRESS)) }
     private val FreeRuntime by lazy { h("JS_FreeRuntime", FunctionDescriptor.ofVoid(ADDRESS)) }

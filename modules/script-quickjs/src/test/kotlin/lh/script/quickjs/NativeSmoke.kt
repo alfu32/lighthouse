@@ -52,6 +52,7 @@ object NativeSmoke {
     val scenarios = listOf(
         "env", "version", "runtime", "eval", "eval-bigstack", "interrupt", "callback", "promise",
         "memlimit", "stack", "engine-basic", "engine-hostfn", "engine-timeout", "engine-memory", "engine-stack",
+        "soak-plain", "soak-host", "soak-host2",
     )
 
     fun p(msg: String) {
@@ -87,6 +88,9 @@ object NativeSmoke {
         "engine-timeout" -> engine("while(true){}", ScriptLimits(timeoutMs = 300)) { r -> check(!r.ok && r.errorMessage!!.contains("timed out")) { "unexpected ${r.errorMessage}" } }
         "engine-memory" -> engine("const a=[]; while(true) a.push(new Array(100000).fill(1));", ScriptLimits(heapBytes = 16L shl 20, timeoutMs = 20_000)) { r -> check(!r.ok && r.errorMessage!!.lowercase().contains("memory")) { "unexpected ${r.errorMessage}" } }
         "engine-stack" -> engine("function f(){return f()+1} f()") { r -> check(!r.ok && r.errorMessage!!.lowercase().contains("stack")) { "unexpected ${r.errorMessage}" } }
+        "soak-plain" -> soak(pool = 1, runs = 3000, host = false)
+        "soak-host" -> soak(pool = 1, runs = 1500, host = true)
+        "soak-host2" -> soak(pool = 2, runs = 1500, host = true)
         else -> error("unknown scenario $sc")
     }
 
@@ -231,6 +235,24 @@ object NativeSmoke {
         val v = stage("JS_Eval(infinite recursion, maxStack=1MB)") { Qjs.eval(ctx, a, "function f(){return f()+1} f()", "rec.js") }
         check(v.isException)
         val ex = Qjs.exception(ctx, a); p("exception=${Qjs.toKString(ctx, a, ex)}"); Qjs.free(ctx, a, ex)
+    }
+
+    /** Many sequential runs on a fresh engine; progress is logged every 100 runs so a crash shows how far it got. */
+    private fun soak(pool: Int, runs: Int, host: Boolean) {
+        val e = QuickJsScriptEngine(pool)
+        try {
+            if (host) e.registerHostFunction("id", HostFunction { it })
+            runBlocking {
+                for (i in 0 until runs) {
+                    if (Trace.on()) Trace.t("SOAK iteration $i")
+                    if (i % 100 == 0) p("soak iteration $i/$runs pool=$pool host=$host")
+                    val src = if (host) "(async () => { const o = {i: $i, d: new Array(50).fill('x')}; return (await id(o.i))[0] })()" else "[$i, 1+1][0]"
+                    val r = e.run(ScriptInput(src, "soak.js"))
+                    check(r.ok && r.resultJson == "$i") { "run $i: ok=${r.ok} json=${r.resultJson} err=${r.errorMessage}" }
+                }
+            }
+            p("soak finished $runs runs")
+        } finally { e.close() }
     }
 
     private fun engine(src: String, limits: ScriptLimits = ScriptLimits(), host: Boolean = false, verify: (lh.script.ScriptResult) -> Unit) {

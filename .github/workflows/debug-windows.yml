@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [alone, serial, parallel]
+        mode: [smoke]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -34,6 +34,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/qjs"
           gh release download 0.16.2 -R alfu32/quickjs -p quickjs-ffi-libraries.zip -D "$RUNNER_TEMP/qjs" --clobber
+      - name: "mode=smoke: per-scenario child JVMs incl. soak scenarios; prints native call trace tail on crash"
+        if: matrix.mode == 'smoke'
+        shell: bash
+        continue-on-error: true
+        run: ./gradlew :script-quickjs:test --tests '*NativeSmokeTest*' --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
       - name: "mode=alone: only script-quickjs tests, fresh native cache, nothing else running"
         if: matrix.mode == 'alone'
         shell: bash
@@ -70,4 +75,5 @@ jobs:
             **/hs_err_pid*.log
             modules/*/build/hs_err/**
             modules/*/build/smoke/**
+            modules/*/build/test-results/**
             modules/*/build/test-results/**
