@@ -52,7 +52,7 @@ class RequestPanel(
 ) : JPanel(BorderLayout()) {
 
     private var updating = false
-    private var varCtx: VariableContext = VariableContext()
+    private var varCtx: lh.vars.ResolvedVariables = VariableContext().freeze()
     private var hookSession: lh.app.vm.KeePassSession? = null
     private var hookJob: Job? = null
 
@@ -65,13 +65,13 @@ class RequestPanel(
 
     private val queryTable = KeyValueTable(keyHeader = "Query parameter")
     private val pathTable = KeyValueTable(keyHeader = "Path variable (:name)")
-    private val headersTable = KeyValueTable(keyHeader = "Header")
+    private val headersTable = KeyValueEditor(lh.app.vm.KvKind.HEADERS, keyHeader = "Header")
     private val inheritedHeaders = InheritedHeadersPanel(
         onOverride = { h -> editHttp { it.copy(headers = HeaderOverrides.override(it.headers, h.header.key, h.header.value)) } },
         onDisable = { h -> editHttp { it.copy(headers = HeaderOverrides.disable(it.headers, h.header.key)) } },
         onRestore = { h -> editHttp { it.copy(headers = HeaderOverrides.restore(it.headers, h.header.key)) } },
     )
-    private val varsTable = KeyValueTable(keyHeader = "Request variable")
+    private val varsTable = KeyValueEditor(lh.app.vm.KvKind.VARIABLES, keyHeader = "Request variable")
     private val inheritedQuery = InheritedHeadersPanel(
         noun = "query parameter",
         onOverride = { h -> editHttp { it.copy(query = HeaderOverrides.override(it.query, h.header.key, h.header.value, ignoreCase = false)) } },
@@ -275,31 +275,13 @@ class RequestPanel(
         installHook()
     }
 
-    /** (Re)installs `{{variable}}` highlighting and hover; `{{kp:…}}` shows resolved / locked / missing, never the value. */
+    /** (Re)installs `{{variable}}` highlighting and hover (shared with the settings editors); `{{kp:…}}` never shows the value. */
     private fun installHook() {
-        val session = hookSession
-        val hook = VariableHook(resolver = { name ->
-            if (name.startsWith("kp:", ignoreCase = true)) when (session?.refState(name)) {
-                lh.app.vm.RefState.RESOLVED -> VariableState.Resolved
-                lh.app.vm.RefState.LOCKED -> VariableState.Unknown
-                else -> VariableState.Unresolved
-            } else if (varCtx.lookup(name) != null) VariableState.Resolved else VariableState.Unresolved
-        })
-        val hover: (lh.editor.HoverRequest) -> HoverInfo? = { r ->
-            if (!r.isVariable) null
-            else if (r.symbol.startsWith("kp:", ignoreCase = true)) {
-                val ref = r.symbol.substringAfter(':')
-                when (session?.refState(r.symbol)) {
-                    null -> HoverInfo(r.symbol, "No KeePass database is bound to this workspace.\nOpen the KeePass view to choose one.")
-                    lh.app.vm.RefState.RESOLVED -> HoverInfo(r.symbol, "••••••••  (value hidden)\nKeePass: $ref")
-                    lh.app.vm.RefState.LOCKED -> HoverInfo(r.symbol, "KeePass database is locked.\nIt asks for the password when the request is sent.")
-                    lh.app.vm.RefState.MISSING -> HoverInfo(r.symbol, "Not found in ${session.database.fileName}\n(missing entry or field, or ambiguous: use uuid:<uuid>)")
-                }
-            } else varCtx.lookup(r.symbol)?.let { v ->
-                HoverInfo(r.symbol, (if (v.secret) "••••••••" else v.value) + "\nscope: ${v.scope.label}")
-            } ?: HoverInfo(r.symbol, "Unresolved variable")
-        }
+        val support = VariableSupport({ varCtx }, { hookSession })
+        val hook = support.hook
+        val hover = support.hover
         listOf(bodyEditor, preEditor, postEditor, testsEditor).forEach { it.setVariableHook(hook); it.onHoverInfoRequested = hover }
+        listOf(headersTable, varsTable).forEach { it.setVariableSupport(hook, hover) }
         updateKpDiagnostics()
     }
 
@@ -372,7 +354,8 @@ class RequestPanel(
     /** Variable context, inherited headers and unresolved-variable notice for the current draft. */
     private fun refreshContext() {
         val eff = controller.effective(tab)
-        varCtx = eff.variableContext(controller.activeEnvironment(tab))
+        // the shared builder (same inputs as a send), evaluated eagerly: environment, globals, runtime and script overlays included
+        varCtx = controller.frozenVariables(tab)
         syncHookSession()
         updateKpDiagnostics()
         val inheritsOauth = eff.auth is AuthSpec.OAuth2 && tab.draft.auth is AuthSpec.Inherit

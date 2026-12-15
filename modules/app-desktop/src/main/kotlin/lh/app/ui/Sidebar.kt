@@ -96,6 +96,8 @@ class CollectionsPanel(private val controller: AppController, private val action
                 if (e.clickCount == 2 && e.button == MouseEvent.BUTTON1) {
                     val n = nodeAt(e)
                     if (n is Node.Req) controller.openRequest(n.root, n.path, preview = false)
+                    // like Bruno and Postman: double-clicking the collection opens its settings (the tree still expands)
+                    if (n is Node.Col) openSettings(n)
                 }
             }
         })
@@ -176,11 +178,11 @@ class CollectionsPanel(private val controller: AppController, private val action
         }
     }
 
-    /** Opens the collection/folder settings window (inherited headers, body, auth, scripts, variables). */
+    /** Opens (or selects) the collection/folder settings tab: inherited headers, body, auth, scripts, variables. */
     fun openSettings(n: Any) {
         when (n) {
-            is Node.Col -> ScopeSettingsDialog.open(this, controller, n.root)
-            is Node.Folder -> ScopeSettingsDialog.open(this, controller, n.root, n.path)
+            is Node.Col -> controller.scopeTabs.open(n.root)
+            is Node.Folder -> controller.scopeTabs.open(n.root, n.path)
             else -> Unit
         }
     }

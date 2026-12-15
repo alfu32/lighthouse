@@ -78,13 +78,9 @@ class OAuthTabModel(private val controller: AppController, private val tab: Requ
     fun rawConfig(): Map<String, String>? {
         val eff = controller.effective(tab)
         val auth = eff.auth as? AuthSpec.OAuth2 ?: return null
-        val root = tab.collectionRoot
-        val envName = root?.let(controller.workspace::activeEnvironmentName)
-        val ctx = eff.variableContext(
-            controller.sessionVars.overlay(controller.activeEnvironment(tab), root?.toString().orEmpty(), envName),
-            controller.sessionVars.globals(),
-            listOfNotNull(controller.secrets.providers(root)?.asExternalSource()),
-        )
+        // the shared builder (environment, globals, runtime, script overlays, .env/process.env) plus the vault providers,
+        // evaluated once so every field of the OAuth config sees the same values
+        val ctx = controller.variableContext(tab, withSecrets = true).freeze()
         return auth.config.mapValues { ctx.interpolate(it.value).text }
     }
 

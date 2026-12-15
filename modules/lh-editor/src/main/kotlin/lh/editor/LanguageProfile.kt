@@ -170,6 +170,25 @@ object LanguageProfiles {
                 fold = FoldRules(lineComments = listOf("#")), lineComments = listOf("#"),
             ),
         )
+        // `name=value` / `name: value` lines (variables as .properties or .env text). `export X=1` is tolerated.
+        register(
+            LanguageProfile(
+                "properties", setOf("dotenv", "env", "ini"),
+                rules = listOf(
+                    TokenRule(Regex("""^\s*(?:export\s+)?([^\s=:#!][^=:]*?)\s*[=:]"""), TokenRole.Property, group = 1, priority = true),
+                    TokenRule(Regex("""^\s*export\b"""), TokenRole.Keyword, group = 0, priority = true),
+                ),
+                fold = FoldRules.None, lineComments = listOf("#", "!"), stringQuotes = emptySet(), highlightNumbers = false,
+            ),
+        )
+        // HTTP header lines: `Header-Name: value (may contain {{expressions}})`.
+        register(
+            LanguageProfile(
+                "headers", setOf("http-headers", "httpheaders"),
+                rules = listOf(TokenRule(Regex("""^\s*([^\s:#][^:]*?)\s*:"""), TokenRole.Property, group = 1, priority = true)),
+                fold = FoldRules.None, lineComments = listOf("#"), stringQuotes = emptySet(), highlightNumbers = false,
+            ),
+        )
         register(
             LanguageProfile(
                 "markdown", setOf("md", "mdx"),

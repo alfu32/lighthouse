@@ -27,9 +27,13 @@ object RequestPreparer {
         environment: Environment?,
         globals: Map<String, String> = emptyMap(),
         external: List<ExternalVariableSource> = emptyList(),
+        runtime: Map<String, String> = emptyMap(),
+        collectionOverride: List<KeyValue>? = null,
     ): Prepared {
         val http = requireNotNull(effective.request.http) { "request '${effective.request.name}' has no http section" }
-        val ctx = effective.variableContext(environment, globals, external)
+        // The same shared builder the runner uses, evaluated eagerly (FR-ENV-13): every variable is expanded once, here, and
+        // every field below is interpolated against the same frozen view.
+        val ctx = effective.variableContext(environment, globals, external, runtime = runtime, collectionOverride = collectionOverride).freeze()
         val unresolved = linkedSetOf<String>()
         val secrets = linkedSetOf<String>()
         val warnings = mutableListOf<String>()
@@ -46,9 +50,11 @@ object RequestPreparer {
         val pathParams = http.pathParams.resolved().associate { it.key to it.value }
         val url = applyPathParams(interp(effective.url), pathParams)
         val headers = effective.headers.resolved().toMutableList()
-        val query = http.query.resolved().toMutableList()
+        // like the runner: the request's own query merged over the folder/collection defaults, and the request's own body or
+        // (when it opts in) the inherited default one
+        val query = effective.query.resolved().toMutableList()
 
-        val body: Body = when (val b = http.body) {
+        val body: Body = when (val b = effective.body) {
             Body.None -> Body.None
             is Body.Text -> Body.Text(interp(b.contentType), interp(b.content))
             is Body.Form -> Body.Form(b.fields.resolved())

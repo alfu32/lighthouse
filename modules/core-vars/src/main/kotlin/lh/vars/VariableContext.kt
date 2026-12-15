@@ -8,7 +8,7 @@ import lh.model.KeyValue
  * Thread-safe; one instance per run (no global mutable state).
  */
 class VariableContext(
-    private val external: List<ExternalVariableSource> = emptyList(),
+    val external: List<ExternalVariableSource> = emptyList(),
     val dynamic: DynamicVariables = DynamicVariables(),
 ) {
     private val scopes: Map<Scope, MutableMap<String, Variable>> =
@@ -62,7 +62,20 @@ class VariableContext(
     fun secretValues(): Set<String> =
         scopes.values.flatMap { it.values }.filter { it.secret && it.value.isNotEmpty() }.map { it.value }.toSet()
 
+    /** Every defined variable name (all scopes). */
+    fun names(): Set<String> = scopes.values.flatMapTo(LinkedHashSet()) { it.keys }
+
+    /**
+     * One-shot, per-call interpolation (every call re-expands, dynamic variables are re-generated). For a request run use
+     * [freeze] and interpolate every field against the same [ResolvedVariables] instead.
+     */
     fun interpolate(text: String): InterpolationResult = Interpolator(this).interpolate(text)
+
+    /**
+     * The EAGER evaluation (FR-ENV-13): expands every variable value once, against this (final, precedence-resolved)
+     * context, memoized and in dependency order, with cycle detection. See [ResolvedVariables].
+     */
+    fun freeze(): ResolvedVariables = ResolvedVariables(this)
 
     /** Copy with the same definitions; mutations are independent (per-iteration isolation). */
     fun copy(): VariableContext {

@@ -43,7 +43,7 @@ import javax.swing.event.DocumentListener
 class EnvironmentsDialog(owner: Window?, private val controller: AppController, private val root: Path) : JDialog(owner, "Environments", ModalityType.APPLICATION_MODAL) {
     private val names = DefaultListModel<String>()
     private val list = JList(names).apply { selectionMode = ListSelectionModel.SINGLE_SELECTION }
-    private val table = KeyValueTable(showSecret = true, keyHeader = "Variable")
+    private val table = KeyValueEditor(lh.app.vm.KvKind.VARIABLES, showSecret = true, keyHeader = "Variable")
     private val note = JLabel(" ")
     private val pending = LinkedHashMap<String, List<KeyValue>>()
     private var loading = false

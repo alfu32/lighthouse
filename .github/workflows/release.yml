@@ -19,7 +19,7 @@ jobs:
           gh release download 0.16.2 -R alfu32/quickjs -p quickjs-ffi-libraries.zip -D "$RUNNER_TEMP/qjs" --clobber
       - name: Build, test, package
         run: |
-          ./gradlew build :cli:distZip -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
+          ./gradlew build :cli:distZip -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" -Plh.version="${GITHUB_REF_NAME#v}" --console=plain
           mkdir -p out && cp modules/cli/build/distributions/*.zip out/
           (cd out && sha256sum *.zip > SHA256SUMS)
       - uses: actions/upload-artifact@v4

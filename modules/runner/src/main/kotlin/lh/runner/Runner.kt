@@ -34,6 +34,7 @@ import lh.vars.Redactor
 import lh.vars.Scope
 import lh.vars.SecretProviders
 import lh.vars.VariableContext
+import lh.vars.VariableStack
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -128,14 +129,19 @@ class Runner(
             }
         }
 
-        fun context(eff: EffectiveRequest): VariableContext {
-            val c = VariableContext(external, dynamic)
-            fun put(scope: Scope, m: Map<String, String>) = m.forEach { (k, v) -> c.set(scope, k, v, k in secretNames) }
-            put(Scope.GLOBAL, globals); put(Scope.COLLECTION, collection); put(Scope.ENVIRONMENT, env)
-            c.setAll(Scope.FOLDER, eff.folderVars); c.setAll(Scope.REQUEST, eff.requestVars)
-            put(Scope.RUNTIME, runtime); put(Scope.ITERATION_DATA, data)
-            return c
-        }
+        /** The shared builder (the same one the desktop uses), so what a send sees is what the editors show. */
+        fun context(eff: EffectiveRequest): VariableContext = VariableStack.build(
+            globals = globals,
+            collection = VariableStack.rows(collection, secretNames),
+            environment = VariableStack.rows(env, secretNames),
+            folder = eff.folderVars,
+            request = eff.requestVars,
+            runtime = runtime,
+            iterationData = data,
+            secretNames = secretNames,
+            external = external,
+            dynamic = dynamic,
+        )
 
         fun scopeView(eff: EffectiveRequest): Map<Scope, Map<String, String>> = mapOf(
             Scope.GLOBAL to globals, Scope.COLLECTION to collection, Scope.ENVIRONMENT to env,
@@ -263,7 +269,9 @@ class Runner(
         pre.body?.let { b -> body = (body as? Body.Text)?.copy(content = b) ?: Body.Text("text/plain", b) }
 
         // ---- interpolate -------------------------------------------------------------------------------------
-        val ctx = state.context(eff)
+        // Eager evaluation (FR-ENV-13): every variable is expanded once here, after the pre-request script had its say, and every
+        // field of this request is interpolated against the same frozen view (one `{{$guid}}` for the whole request).
+        val ctx = state.context(eff).freeze()
         val unresolved = linkedSetOf<String>()
         fun i(s: String): String { val r = ctx.interpolate(s); unresolved += r.unresolved; unresolved += r.cyclic; return r.text }
 

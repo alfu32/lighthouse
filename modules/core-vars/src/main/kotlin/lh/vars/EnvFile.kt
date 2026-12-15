@@ -54,4 +54,5 @@ object EnvFile {
 /** Serves `{{NAME}}` from an in-memory map (e.g. a parsed `.env` file). */
 class MapSource(private val values: Map<String, String>) : ExternalVariableSource {
     override fun lookup(name: String): String? = values[name]
+    override fun handles(name: String): Boolean = name in values
 }

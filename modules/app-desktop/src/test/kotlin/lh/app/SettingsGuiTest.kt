@@ -4,7 +4,9 @@ import lh.app.ui.InheritedHeadersPanel
 import lh.app.ui.InheritedScriptsPanel
 import lh.app.ui.InheritedVarsPanel
 import lh.app.ui.RequestPanel
-import lh.app.ui.ScopeSettingsDialog
+import lh.app.ui.KeyValueEditor
+import lh.app.ui.MainFrame
+import lh.app.ui.ScopeSettingsPanel
 import lh.app.ui.Themes
 import lh.app.vm.ThemeMode
 import lh.model.KeyValue
@@ -21,7 +23,6 @@ import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** Opt-in Swing test (`./gradlew :app-desktop:guiTest` under xvfb-run): the settings window and the inherited view in the request editor. */
@@ -33,52 +34,107 @@ class SettingsGuiTest {
     private fun settle() { Thread.sleep(300); edt { } }
     private fun gui() = assumeTrue(System.getProperty("lh.gui.test") == "true" && !GraphicsEnvironment.isHeadless(), "needs a display and -Dlh.gui.test=true")
 
+    private fun strip(frame: MainFrame) = all(frame.contentPane).filterIsInstance<JTabbedPane>().first { it.name == "editor-tabs" }
+    private fun headerText(strip: JTabbedPane, i: Int) = all(strip.getTabComponentAt(i)).filterIsInstance<JLabel>().joinToString(" ") { it.text.orEmpty() }
+
     @Test
-    fun settingsWindowEditsAndSavesAFolder() {
+    fun settingsOpenAsATabNextToTheRequests() {
         gui()
         val home = tempDir(); System.setProperty("lh.home", home.toString())
         val controller = newController(home)
-        val (root, _) = buildInheritanceDemo(controller, tempDir("col-").resolve("c"))
-        edt { Themes.apply(ThemeMode.LIGHT) }
-        lateinit var dialog: ScopeSettingsDialog
-        edt { dialog = ScopeSettingsDialog.open(null, controller, root, "orders") }
+        val (root, requestPath) = buildInheritanceDemo(controller, tempDir("col-").resolve("c"))
+        lateinit var frame: MainFrame
+        edt { Themes.apply(ThemeMode.LIGHT); frame = MainFrame(controller); frame.setSize(1300, 800); frame.isVisible = true }
         try {
             settle()
-            assertSame(dialog, run { var d: ScopeSettingsDialog? = null; edt { d = ScopeSettingsDialog.open(null, controller, root, "orders") }; d }, "one window per folder")
-            val tabs = all(dialog.contentPane).filterIsInstance<JTabbedPane>().first { t -> (0 until t.tabCount).any { t.getTitleAt(it).startsWith("Headers") } }
-            assertEquals(listOf("Headers (3)", "Query", "Body", "Auth", "Scripts (1)", "Variables (2)", "Docs"), (0 until tabs.tabCount).map { tabs.getTitleAt(it) })
-            val save = all(dialog.contentPane).filterIsInstance<JButton>().first { it.text == "Save" }
-            assertFalse(save.isEnabled, "nothing to save yet")
+            val strip = strip(frame)
+            assertEquals(0, strip.tabCount)
 
-            dialog.panel.model.update { it.copy(headers = it.headers + KeyValue("X-New", "1")) }
+            edt { controller.scopeTabs.open(root, "orders") }
             settle()
-            assertTrue(save.isEnabled)
-            assertTrue(all(dialog.contentPane).filterIsInstance<JLabel>().any { it.text?.contains("unsaved") == true })
-            assertEquals("Headers (4)", tabs.getTitleAt(0))
-            edt { save.doClick() }
-            settle()
-            assertFalse(save.isEnabled)
-            assertEquals(4, controller.workspace.repo.loadFolderMeta(root, "orders").headers.size)
+            assertEquals(1, strip.tabCount, "the folder settings are a tab, not a window")
+            val panel = strip.selectedComponent as ScopeSettingsPanel
+            assertEquals("orders", panel.model.folderPath)
+            assertTrue(headerText(strip, 0).contains("Settings:") && headerText(strip, 0).contains("Orders"), headerText(strip, 0))
+            assertTrue(all(strip.getTabComponentAt(0)).filterIsInstance<JLabel>().any { it.icon != null }, "a gear icon tells it from a request tab")
 
-            // body picker: "not set" (inherit) is distinct from an explicit None that stops inheritance
-            val bodyBox = all(dialog.contentPane).filterIsInstance<javax.swing.JComboBox<*>>().first { it.getItemAt(0) == "Not set (inherit)" }
-            assertEquals(0, bodyBox.selectedIndex)
-            edt { bodyBox.selectedIndex = 1 }
-            assertEquals(lh.model.Body.None, dialog.panel.model.draft.body)
-            edt { bodyBox.selectedIndex = 2 }
-            assertEquals(lh.model.Body.Text("application/json", ""), dialog.panel.model.draft.body)
-            edt { bodyBox.selectedIndex = 0 }
+            edt { controller.scopeTabs.open(root, "orders") }
             settle()
-            assertEquals(null, dialog.panel.model.draft.body)
+            assertEquals(1, strip.tabCount, "asking again re-focuses the open tab")
 
-            val revert = all(dialog.contentPane).filterIsInstance<JButton>().first { it.text == "Revert" }
-            dialog.panel.model.update { it.copy(headers = emptyList()) }
+            // a request tab joins the strip and takes focus; the settings tab comes back when asked, and clicking the request again brings it forward
+            edt { controller.openRequest(root, requestPath, preview = false) }
             settle()
-            edt { revert.doClick() }
+            assertEquals(2, strip.tabCount)
+            assertTrue(strip.selectedComponent !is ScopeSettingsPanel)
+            edt { controller.scopeTabs.open(root, "orders") }
             settle()
-            assertEquals(4, dialog.panel.model.draft.headers.size)
-        } finally { edt { dialog.tryClose() } }
-        assertTrue(ScopeSettingsDialog.openWindows().none { it === dialog })
+            assertTrue(strip.selectedComponent is ScopeSettingsPanel)
+            edt { controller.openRequest(root, requestPath, preview = false) }
+            settle()
+            assertTrue(strip.selectedComponent !is ScopeSettingsPanel, "re-selecting the already-active request leaves the settings tab")
+
+            // dirty marker, Ctrl+S (saveActive) and tabs titled by what they define
+            edt { controller.scopeTabs.open(root, "orders") }
+            settle()
+            assertFalse(panel.model.dirty)
+            panel.model.update { it.copy(headers = it.headers + KeyValue("X-New", "1")) }
+            settle()
+            val settingsIndex = (0 until strip.tabCount).first { strip.getComponentAt(it) === panel }
+            assertTrue(headerText(strip, settingsIndex).contains("●"), "the tab shows it has unsaved changes")
+            edt { frame.saveActive() }
+            settle()
+            assertFalse(panel.model.dirty)
+            assertFalse(headerText(strip, settingsIndex).contains("●"))
+            assertTrue(controller.workspace.repo.loadFolderMeta(root, "orders").headers.any { it.key == "X-New" })
+
+            // the strip's own settings button opens the collection's tab
+            val gear = all(strip.getClientProperty("JTabbedPane.trailingComponent") as Component).filterIsInstance<JButton>().first { it.name == "open-collection-settings" }
+            edt { controller.workspace.setActive(root); gear.doClick() }
+            settle()
+            assertEquals(3, strip.tabCount)
+            assertTrue((strip.selectedComponent as ScopeSettingsPanel).model.isCollection)
+
+            // closing a clean settings tab through its × button
+            val before = controller.scopeTabs.tabs.value.size
+            val close = all(strip.getTabComponentAt(strip.selectedIndex)).filterIsInstance<JButton>().first { it.text == "×" }
+            edt { close.doClick() }
+            settle()
+            assertEquals(before - 1, controller.scopeTabs.tabs.value.size)
+            assertEquals(2, strip.tabCount)
+        } finally { edt { frame.dispose() } }
+    }
+
+    @Test
+    fun theHeadersEditorSwitchesBetweenTableAndText() {
+        gui()
+        val home = tempDir(); System.setProperty("lh.home", home.toString())
+        lh.app.vm.KeyValueEditorPrefs.reset()
+        val controller = newController(home)
+        val (root, _) = buildInheritanceDemo(controller, tempDir("col-").resolve("c"))
+        lateinit var frame: MainFrame
+        edt { Themes.apply(ThemeMode.LIGHT); frame = MainFrame(controller); frame.setSize(1300, 800); frame.isVisible = true }
+        try {
+            settle()
+            edt { controller.scopeTabs.open(root, "orders") }
+            settle()
+            val panel = strip(frame).selectedComponent as ScopeSettingsPanel
+            val headers = all(panel).filterIsInstance<KeyValueEditor>().first { it.kind == lh.app.vm.KvKind.HEADERS }
+            assertFalse(headers.textMode)
+            val textButton = all(headers).filterIsInstance<javax.swing.JToggleButton>().first { it.name == "kv-text-button" }
+            edt { textButton.doClick() }
+            settle()
+            assertTrue(headers.textMode)
+            assertTrue(controller.settings.value.headersTextMode, "the choice is remembered per user")
+            assertTrue(headers.textEditor.getText().contains("X-Team: orders"), headers.textEditor.getText())
+
+            // typing a new line applies it to the model at once
+            val typed = headers.textEditor.getText().trimEnd() + "\nX-From-Text: {{tenant}}\n"
+            edt { headers.textEditor.setText(typed); headers.textEditor.onTextChanged!!.invoke(typed) }
+            settle()
+            assertTrue(panel.model.draft.headers.any { it.key == "X-From-Text" && it.value == "{{tenant}}" })
+            assertTrue(panel.model.dirty)
+        } finally { edt { frame.dispose() }; lh.app.vm.KeyValueEditorPrefs.reset() }
     }
 
     @Test

@@ -19,6 +19,10 @@ object AppDirs {
 @Serializable
 data class SessionTab(val collection: String, val path: String)
 
+/** An open collection/folder settings tab ([folder] empty = the collection itself). */
+@Serializable
+data class SessionScopeTab(val collection: String, val folder: String = "")
+
 /** Contents of `~/.lighthouse/settings.yaml` (FR-UI-07). Every field has a default so older files keep loading. */
 @Serializable
 data class AppSettings(
@@ -44,6 +48,14 @@ data class AppSettings(
     val clipboardClearSeconds: Int = 20,
     /** Collections whose scripts the user allowed to run (03 §10). Paths of collection roots. */
     val trustedCollections: List<String> = emptyList(),
+    /** Collection/folder settings tabs that were open (restored with [tabs]). */
+    val scopeTabs: List<SessionScopeTab> = emptyList(),
+    /** Raw-text editing of headers instead of the table (remembered per user). */
+    val headersTextMode: Boolean = false,
+    /** Raw-text editing of variables instead of the table. */
+    val varsTextMode: Boolean = false,
+    /** `properties` or `yaml`: the text syntax used for variables in text mode. */
+    val varsTextFormat: String = "properties",
 )
 
 class SettingsStore(

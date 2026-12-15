@@ -37,7 +37,13 @@ import lh.storage.CollectionConfig
 import lh.storage.Inheritance
 import lh.storage.RecentWorkspaces
 import lh.storage.EffectiveRequest
+import lh.vars.EnvFile
 import lh.vars.EnvKeyProvider
+import lh.vars.ExternalVariableSource
+import lh.vars.MapSource
+import lh.vars.ResolvedVariables
+import lh.vars.VariableContext
+import lh.vars.VariableStack
 import lh.vars.KeystoreKeyProvider
 import lh.vars.ProcessEnvSource
 import lh.vars.SecretCipher
@@ -71,6 +77,9 @@ class AppController(
     val workspace = WorkspaceModel(envRepo = lh.storage.EnvironmentRepository(cipher = cipher), recents = recents)
     val importService = ImportService(workspace.repo, workspace.envRepo)
 
+    /** Collection/folder settings open as editor tabs next to the request tabs. */
+    val scopeTabs = ScopeTabs(workspace)
+
     private val _settings = MutableStateFlow(settingsStore.load())
     val settings: StateFlow<AppSettings> = _settings
 
@@ -85,6 +94,8 @@ class AppController(
     /** Things the main window must react to (ask for the KeePass password, ...). */
     sealed interface UiEvent {
         data class UnlockRequired(val root: Path, val resend: RequestTabModel?) : UiEvent
+        /** A request tab was opened or activated: the window selects it even when it already was the active request tab. */
+        data class RevealTab(val tab: RequestTabModel) : UiEvent
     }
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 16)
     val events: SharedFlow<UiEvent> = _events
@@ -136,6 +147,7 @@ class AppController(
         _tabs.value.firstOrNull { it.collectionRoot == rootN && it.path == path }?.let {
             if (!preview) it.pin()
             _activeTab.value = it
+            _events.tryEmit(UiEvent.RevealTab(it))
             return it
         }
         val item = workspace.request(rootN, path) ?: return null
@@ -143,6 +155,7 @@ class AppController(
         val previewTab = if (preview) _tabs.value.firstOrNull { it.state.value.preview && !it.state.value.dirty } else null
         _tabs.update { list -> if (previewTab != null) list.map { if (it === previewTab) tab else it } else list + tab }
         _activeTab.value = tab
+        _events.tryEmit(UiEvent.RevealTab(tab))
         return tab
     }
 
@@ -157,6 +170,7 @@ class AppController(
 
     fun activate(tab: RequestTabModel) {
         _activeTab.value = tab
+        _events.tryEmit(UiEvent.RevealTab(tab))
         tab.collectionRoot?.let(workspace::setActive)
     }
 
@@ -170,6 +184,7 @@ class AppController(
     }
 
     fun closeTabsFor(root: Path, pathPrefix: String? = null) {
+        scopeTabs.closeFor(root, pathPrefix)
         _tabs.value.filter { it.collectionRoot == root.toAbsolutePath().normalize() && (pathPrefix == null || it.path == pathPrefix || it.path?.startsWith("$pathPrefix/") == true) }
             .forEach(::closeTab)
     }
@@ -177,6 +192,7 @@ class AppController(
     /** A request file or folder was renamed/moved from [old] to [new]: open tabs follow it. */
     fun onMoved(root: Path, old: String, new: String, newName: String? = null) {
         val r = root.toAbsolutePath().normalize()
+        scopeTabs.onMoved(r, old, new)
         _tabs.value.filter { it.collectionRoot == r }.forEach { t ->
             val p = t.path ?: return@forEach
             when {
@@ -211,11 +227,80 @@ class AppController(
 
     fun activeEnvironment(tab: RequestTabModel): Environment? = tab.collectionRoot?.let(workspace::loadActiveEnvironment)
 
+    /** Name of the environment selected for the collection at [root] (null: none). */
+    fun activeEnvironmentName(root: Path?): String? = root?.let(workspace::activeEnvironmentName)
+
+    // ---- variable scopes (ONE definition of "which variables exist here", FR-ENV-01/13) ------------------------------
+
+    /**
+     * Non-vault external sources of the collection: `{{process.env.X}}` when the collection opts in and a `.env` file when it
+     * opts in (same rules as the runner). With [withSecrets] the vault providers are added; previews and editors leave them out
+     * because secrets are only resolved when a request is actually sent.
+     */
+    private fun externalSources(root: Path?, withSecrets: Boolean): List<ExternalVariableSource> = buildList {
+        val config = root?.let(workspace::collection)?.loaded?.config
+        if (withSecrets) secrets.providers(root)?.let { add(it.asExternalSource()) }
+        if (config?.allowProcessEnv == true) add(ProcessEnvSource())
+        if (config?.loadDotEnv == true && root != null) {
+            val f = root.resolve(".env")
+            if (Files.isRegularFile(f)) runCatching { EnvFile.parse(Files.readString(f)) }.getOrNull()?.let { add(MapSource(it)) }
+        }
+    }
+
+    /**
+     * The variable stack of [tab]'s request, built by the same shared builder the runner uses: globals, the collection (with
+     * what scripts changed), the ACTIVE ENVIRONMENT (with script overlays), the folder chain, the request, runtime variables.
+     * Freeze it (`.freeze()`) to evaluate: [frozenVariables].
+     */
+    fun variableContext(tab: RequestTabModel, withSecrets: Boolean = false): VariableContext {
+        val root = tab.collectionRoot
+        val rootKey = root?.toString().orEmpty()
+        val config = root?.let(workspace::collection)?.loaded?.config ?: CollectionConfig(name = "")
+        return effective(tab).variableContext(
+            environment = sessionVars.overlay(activeEnvironment(tab), rootKey, activeEnvironmentName(root)),
+            globals = sessionVars.globals(),
+            external = externalSources(root, withSecrets),
+            runtime = sessionVars.runtime(),
+            collectionOverride = sessionVars.overlay(config, rootKey).vars,
+        )
+    }
+
+    /** [variableContext] evaluated eagerly: what the editors highlight against and what the notice line is computed from. */
+    fun frozenVariables(tab: RequestTabModel): ResolvedVariables = variableContext(tab).freeze()
+
+    /**
+     * The variables visible to a value written at COLLECTION level ([folderPath] null) or at FOLDER level: globals, the
+     * collection, the active environment, and the folder chain down to [folderPath] (a folder sees its own and its parents'
+     * variables, never those of its requests). The settings editors highlight against this, so an environment variable is
+     * "resolved" there too.
+     */
+    fun scopeVariableContext(root: Path, folderPath: String?): VariableContext {
+        val rootKey = root.toString()
+        val oc = workspace.collection(root)
+        val config = oc?.loaded?.config ?: CollectionConfig(name = "")
+        val chain = if (oc != null && !folderPath.isNullOrEmpty()) oc.loaded.folderChain("$folderPath/_").map { it.meta.vars } else emptyList()
+        return VariableStack.build(
+            globals = sessionVars.globals(),
+            collection = sessionVars.overlay(config, rootKey).vars,
+            environment = sessionVars.overlay(workspace.loadActiveEnvironment(root), rootKey, activeEnvironmentName(root))?.vars.orEmpty(),
+            folder = chain.flatten(),
+            runtime = sessionVars.runtime(),
+            external = externalSources(root, withSecrets = false),
+        )
+    }
+
+    fun frozenScopeVariables(root: Path, folderPath: String?): ResolvedVariables = scopeVariableContext(root, folderPath).freeze()
+
     fun prepare(tab: RequestTabModel): Prepared {
         val eff = effective(tab)
-        val allowEnv = tab.collectionRoot?.let(workspace::collection)?.loaded?.config?.allowProcessEnv == true
-        val p = RequestPreparer.prepare(eff, sessionVars.overlay(activeEnvironment(tab), tab.collectionRoot?.toString().orEmpty(), tab.collectionRoot?.let(workspace::activeEnvironmentName)),
-            globals = sessionVars.globals(), external = if (allowEnv) listOf(ProcessEnvSource()) else emptyList())
+        val root = tab.collectionRoot
+        val config = root?.let(workspace::collection)?.loaded?.config ?: CollectionConfig(name = "")
+        val rootKey = root?.toString().orEmpty()
+        val p = RequestPreparer.prepare(
+            eff, sessionVars.overlay(activeEnvironment(tab), rootKey, activeEnvironmentName(root)),
+            globals = sessionVars.globals(), external = externalSources(root, withSecrets = false),
+            runtime = sessionVars.runtime(), collectionOverride = sessionVars.overlay(config, rootKey).vars,
+        )
         // `{{kp:...}}` is resolved by the runner at send time and highlighted in the editors; it is not a missing variable.
         return if (secrets.session(tab.collectionRoot) == null) p else p.copy(unresolved = p.unresolved.filterNot { it.startsWith("kp:", ignoreCase = true) }.toSet())
     }
@@ -343,7 +428,8 @@ class AppController(
         val tabs = _tabs.value.mapNotNull { t -> val p = t.path; val r = t.collectionRoot; if (p != null && r != null) SessionTab(r.toString(), p) else null }
         val active = _activeTab.value?.let { a -> tabs.indexOfFirst { it.collection == a.collectionRoot?.toString() && it.path == a.path } } ?: -1
         val envs = workspace.activeEnvironments.value.mapKeys { it.key.toString() }
-        updateSettings { s.copy(collections = roots, tabs = tabs, activeTab = active, environments = envs) }
+        val scopes = scopeTabs.toSession()
+        updateSettings { s.copy(collections = roots, tabs = tabs, activeTab = active, environments = envs, scopeTabs = scopes) }
     }
 
     /** Re-opens collections, tabs and environments from the last session; missing items are skipped. */
@@ -356,6 +442,7 @@ class AppController(
         }
         s.tabs.forEach { t -> openRequest(Path.of(t.collection), t.path, preview = false) }
         _tabs.value.getOrNull(s.activeTab)?.let { _activeTab.value = it }
+        s.scopeTabs.forEach { t -> runCatching { scopeTabs.open(Path.of(t.collection), t.folder, reveal = false) } }
     }
 
     override fun close() {

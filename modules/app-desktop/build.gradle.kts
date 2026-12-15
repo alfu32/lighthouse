@@ -51,7 +51,7 @@ tasks.register<Test>("guiTest") {
 
 tasks.withType<Test> { jvmArgs("--enable-native-access=ALL-UNNAMED") }
 
-// Renders the folder settings window and the request editor's inherited view.
+// Renders the folder settings tab, the request editor's inherited view and the raw-text variable/header editors.
 //   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:settingsShots
 tasks.register<JavaExec>("settingsShots") {
     group = "verification"
@@ -61,5 +61,5 @@ tasks.register<JavaExec>("settingsShots") {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     val dir = layout.projectDirectory.dir("docs").asFile.absolutePath
     val theme = providers.gradleProperty("shot.theme").orElse("light")
-    args("$dir/folder-settings.png", "$dir/inherited.png", theme.get())
+    args("$dir/settings-tab.png", "$dir/inherited.png", "$dir/text-vars-yaml.png", "$dir/text-headers.png", theme.get())
 }

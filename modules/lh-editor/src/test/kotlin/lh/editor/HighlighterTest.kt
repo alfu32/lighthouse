@@ -90,4 +90,19 @@ class HighlighterTest {
             t.zipWithNext().forEach { (a, b) -> assertTrue(a.endExclusive <= b.start, "$lang overlap $a $b") }
         }
     }
+
+    @Test fun propertiesKeysAreProperties() {
+        val line = "base.url = https://x/{{host}}"
+        val t = hl("properties", line)
+        assertEquals(p.property, colorAt(t, line.indexOf("base")))
+        assertEquals(p.variable, colorAt(t, line.indexOf("host")))
+        assertEquals("properties", LanguageProfiles.normalize("dotenv"))
+    }
+
+    @Test fun headerNamesAreProperties() {
+        val line = "Content-Type: application/json"
+        val t = hl("headers", line)
+        assertEquals(p.property, colorAt(t, line.indexOf("Content")))
+        assertEquals("headers", LanguageProfiles.normalize("http-headers"))
+    }
 }

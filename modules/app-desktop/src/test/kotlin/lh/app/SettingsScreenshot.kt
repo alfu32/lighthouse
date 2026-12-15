@@ -1,7 +1,8 @@
 package lh.app
 
 import lh.app.ui.MainFrame
-import lh.app.ui.ScopeSettingsDialog
+import lh.app.ui.KeyValueEditor
+import lh.app.ui.ScopeSettingsPanel
 import lh.app.ui.Themes
 import lh.app.vm.AppController
 import lh.app.vm.HistoryStore
@@ -70,11 +71,16 @@ private fun capture(r: Rectangle, out: Path) {
     println("wrote $out ${img.width}x${img.height}")
 }
 
-/** Manual tool: renders the folder settings window and the request editor's inherited view. Args: folder-settings.png inherited.png [dark|light]. */
+/**
+ * Manual tool: renders the folder settings TAB, the request editor's inherited view and the raw-text editors.
+ * Args: settings-tab.png inherited.png text-vars-yaml.png text-headers.png [dark|light].
+ */
 fun main(args: Array<String>) {
-    val settingsOut = Path.of(args.getOrElse(0) { "folder-settings.png" })
+    val settingsOut = Path.of(args.getOrElse(0) { "settings-tab.png" })
     val inheritedOut = Path.of(args.getOrElse(1) { "inherited.png" })
-    val dark = args.getOrElse(2) { "light" } == "dark"
+    val varsYamlOut = Path.of(args.getOrElse(2) { "text-vars-yaml.png" })
+    val headersTextOut = Path.of(args.getOrElse(3) { "text-headers.png" })
+    val dark = args.getOrElse(4) { "light" } == "dark"
     val home = Files.createTempDirectory("lh-settings-shot-")
     System.setProperty("lh.home", home.toString())
     val controller = AppController(
@@ -103,17 +109,37 @@ fun main(args: Array<String>) {
     Thread.sleep(800); edt { frame.repaint() }; Thread.sleep(400)
     capture(Rectangle(frame.x, frame.y, frame.width, frame.height), inheritedOut)
 
-    // settings window of the Admin folder
-    lateinit var dialog: ScopeSettingsDialog
-    edt { dialog = ScopeSettingsDialog.open(frame, controller, root, "orders/admin"); dialog.setLocation(150, 80); dialog.size = java.awt.Dimension(920, 600) }
+    // settings TAB of the Admin folder, in the same strip as the request
+    edt { controller.scopeTabs.open(root, "orders/admin") }
     Thread.sleep(1000)
-    edt {
-        comps(dialog.contentPane).filterIsInstance<JTabbedPane>().first { t -> (0 until t.tabCount).any { t.getTitleAt(it).startsWith("Headers") } }
-            .let { t -> t.selectedIndex = (0 until t.tabCount).first { t.getTitleAt(it).startsWith("Headers") } }
+    fun panel() = comps(frame.contentPane).filterIsInstance<ScopeSettingsPanel>().first()
+    fun settingsTab(title: String) = edt {
+        comps(panel()).filterIsInstance<JTabbedPane>().first { t -> (0 until t.tabCount).any { t.getTitleAt(it).startsWith(title) } }
+            .let { t -> t.selectedIndex = (0 until t.tabCount).first { t.getTitleAt(it).startsWith(title) } }
     }
-    dialog.panel.model.update { it.copy(headers = it.headers + KeyValue("X-Audit-Reason", "{{auditReason}}")) }
-    dialog.panel.model.save()
-    Thread.sleep(800); edt { dialog.repaint() }; Thread.sleep(400)
-    capture(Rectangle(dialog.x, dialog.y, dialog.width, dialog.height), settingsOut)
+    fun editor(kind: lh.app.vm.KvKind) = comps(panel()).filterIsInstance<KeyValueEditor>().first { it.kind == kind }
+    settingsTab("Headers")
+    panel().model.update { it.copy(headers = it.headers + KeyValue("X-Audit-Reason", "{{auditReason}}")) }
+    panel().model.save()
+    panel().model.update { it.copy(headers = it.headers + KeyValue("X-Trace-Id", "{{$" + "guid}}")) }   // left unsaved: shows the dirty dot
+    Thread.sleep(800); edt { frame.repaint() }; Thread.sleep(400)
+    capture(Rectangle(frame.x, frame.y, frame.width, frame.height), settingsOut)
+
+    // the same headers as raw text
+    edt { editor(lh.app.vm.KvKind.HEADERS).showMode(true) }
+    Thread.sleep(800); edt { frame.repaint() }; Thread.sleep(400)
+    capture(Rectangle(frame.x, frame.y, frame.width, frame.height), headersTextOut)
+
+    // variables as YAML: nested scopes are written, and referenced, in absolute form
+    panel().model.update { it.copy(vars = listOf(
+        KeyValue("service.name", "orders"), KeyValue("service.url", "{{baseUrl}}/{{service.name}}"),
+        KeyValue("auth.token.header", "Authorization"), KeyValue("auth.token.value", "Bearer {{collectionToken}}", secret = true),
+        KeyValue("auth.token.legacy", "x", enabled = false), KeyValue("pageSize", "25"),
+    )) }
+    settingsTab("Variables")
+    lh.app.vm.KeyValueEditorPrefs.setVarsFormat(lh.app.vm.TextFormat.YAML)
+    edt { editor(lh.app.vm.KvKind.VARIABLES).showMode(true) }
+    Thread.sleep(800); edt { frame.repaint() }; Thread.sleep(400)
+    capture(Rectangle(frame.x, frame.y, frame.width, frame.height), varsYamlOut)
     exitProcess(0)
 }

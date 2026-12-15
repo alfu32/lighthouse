@@ -7,6 +7,7 @@ import lh.app.vm.Command
 import lh.app.vm.CommandPaletteModel
 import lh.app.vm.RequestTabModel
 import lh.app.vm.ResponseState
+import lh.app.vm.ScopeSettingsModel
 import lh.app.vm.SampleCollection
 import lh.app.vm.ThemeMode
 import lh.storage.CollectionNotFoundException
@@ -73,6 +74,9 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
     private val statusRight = JLabel(" ")
     private val envBox = JComboBox<String>()
     private val workbenches = LinkedHashMap<RequestTabModel, Workbench>()
+    /** Collection/folder settings tabs, in the same strip as the requests. */
+    private val scopePanels = LinkedHashMap<ScopeSettingsModel, ScopeSettingsPanel>()
+    private var pendingReveal: ScopeSettingsModel? = null
     private var syncing = false
     private var statusTimer: Timer? = null
     private var activeResponseJob: Job? = null
@@ -103,7 +107,19 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
         center.add(welcome, "welcome")
         center.add(tabPane, "tabs")
         tabPane.tabLayoutPolicy = JTabbedPane.SCROLL_TAB_LAYOUT
+        tabPane.name = "editor-tabs"
         tabPane.putClientProperty("JTabbedPane.tabClosable", false)
+        // FlatLaf stretches the trailing component over the free space of the strip: a transparent panel keeps the button small
+        tabPane.putClientProperty("JTabbedPane.trailingComponent", JPanel(FlowLayout(FlowLayout.RIGHT, 2, 0)).apply {
+            isOpaque = false
+            add(JButton(GearIcon()).apply {
+                name = "open-collection-settings"
+                putClientProperty("JButton.buttonType", "toolBar"); isFocusable = false
+                toolTipText = "Collection settings (headers, body, auth, scripts and variables for every request)"
+                addActionListener { openCollectionSettings() }
+            })
+        })
+        lh.app.vm.KeyValueEditorPrefs.install(controller)
 
         mainSplit = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebarTabs, center).apply { dividerLocation = s.sidebarWidth; border = null }
         contentPane.add(topBar(), BorderLayout.NORTH)
@@ -118,8 +134,13 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
 
         tabPane.addChangeListener {
             if (syncing) return@addChangeListener
-            (tabPane.selectedComponent as? Workbench)?.let { controller.activate(it.model) }
+            when (val c = tabPane.selectedComponent) {
+                is Workbench -> controller.activate(c.model)
+                is ScopeSettingsPanel -> controller.workspace.setActive(c.model.root)
+            }
         }
+        controller.scopeTabs.tabs.collectOnEdt(controller.scope) { syncScopeTabs(it) }
+        controller.scopeTabs.reveal.collectOnEdt(controller.scope) { m -> scopePanels[m]?.let { selectTab(it) } ?: run { pendingReveal = m } }
         controller.tabs.collectOnEdt(controller.scope) { syncTabs(it) }
         controller.activeTab.collectOnEdt(controller.scope) { onActiveChanged(it) }
         controller.workspace.activeRoot.collectOnEdt(controller.scope) { refreshEnvBox(); refreshStatusRight(); gitModel.setRoot(it) }
@@ -150,6 +171,8 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
                     val session = controller.secrets.session(ev.root) ?: return@collect
                     if (UnlockDialog.ask(this@MainFrame, controller, session)) ev.resend?.let { controller.send(it) }
                 }
+                // a request was opened or clicked again while a settings tab was in front: bring its tab forward
+                if (ev is AppController.UiEvent.RevealTab) workbenches[ev.tab]?.let { selectTab(it) }
             }
         }
         addWindowListener(object : WindowAdapter() { override fun windowClosing(e: WindowEvent) { exit() } })
@@ -236,13 +259,14 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
             add(item("Import…", "ctrl shift I") { importDialog() })
             addSeparator()
             add(item("Save", "ctrl S") { saveActive() })
-            add(item("Close tab", "ctrl W") { controller.activeTab.value?.let(::closeTab) })
+            add(item("Close tab", "ctrl W") { closeSelected() })
             addSeparator()
             add(item("Exit") { exit() })
         })
         add(JMenu("Request").apply {
             add(item("Send", "ctrl ENTER") { sendActive() })
             add(item("Manage environments…") { manageEnvironments() })
+            add(item("Collection settings…") { openCollectionSettings() })
         })
         add(JMenu("View").apply {
             add(JMenu("Theme").apply {
@@ -278,24 +302,54 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
     private fun syncTabs(list: List<RequestTabModel>) {
         syncing = true
         try {
+            // a closed or replaced (preview) request tab leaves its slot: the replacement takes that slot, other new tabs go last
+            var freedSlot = -1
             for (i in tabPane.tabCount - 1 downTo 0) {
-                val wb = tabPane.getComponentAt(i) as Workbench
-                if (wb.model !in list) { tabPane.removeTabAt(i); workbenches.remove(wb.model) }
+                val wb = tabPane.getComponentAt(i) as? Workbench ?: continue
+                if (wb.model !in list) { tabPane.removeTabAt(i); workbenches.remove(wb.model); freedSlot = i }
             }
-            list.forEachIndexed { idx, m ->
-                var wb = workbenches[m]
-                if (wb == null) {
-                    wb = Workbench(m, RequestPanel(controller, m) { saveTab(m) }, ResponsePanel(controller, m), controller.settings.value.responseBelow)
-                    workbenches[m] = wb
-                    tabPane.insertTab(m.state.value.title, null, wb, null, idx.coerceAtMost(tabPane.tabCount))
-                    tabPane.setTabComponentAt(tabPane.indexOfComponent(wb), TabHeader(m))
-                }
+            var added = false
+            list.forEach { m ->
+                if (workbenches[m] != null) return@forEach
+                val wb = Workbench(m, RequestPanel(controller, m) { saveTab(m) }, ResponsePanel(controller, m), controller.settings.value.responseBelow)
+                workbenches[m] = wb
+                val at = if (freedSlot in 0..tabPane.tabCount) freedSlot.also { freedSlot = -1 } else tabPane.tabCount
+                tabPane.insertTab(m.state.value.title, null, wb, null, at)
+                tabPane.setTabComponentAt(tabPane.indexOfComponent(wb), TabHeader(m))
+                added = true
             }
-            (center.layout as CardLayout).show(center, if (list.isEmpty()) "welcome" else "tabs")
-            controller.activeTab.value?.let { a -> workbenches[a]?.let { tabPane.selectedComponent = it } }
+            refreshCard()
+            // keep a settings tab in front unless a request tab was just opened; otherwise show the active request
+            if (added || tabPane.selectedComponent !is ScopeSettingsPanel) controller.activeTab.value?.let { a -> workbenches[a]?.let { tabPane.selectedComponent = it } }
         } finally { syncing = false }
         refreshStatusRight()
     }
+
+    private fun syncScopeTabs(list: List<ScopeSettingsModel>) {
+        syncing = true
+        try {
+            for (i in tabPane.tabCount - 1 downTo 0) {
+                val p = tabPane.getComponentAt(i) as? ScopeSettingsPanel ?: continue
+                if (p.model !in list) { tabPane.removeTabAt(i); scopePanels.remove(p.model) }
+            }
+            list.forEach { m ->
+                if (scopePanels[m] != null) return@forEach
+                val panel = ScopeSettingsPanel(controller, m)
+                scopePanels[m] = panel
+                tabPane.addTab("Settings: ${m.title}", panel)
+                tabPane.setTabComponentAt(tabPane.indexOfComponent(panel), ScopeTabHeader(m))
+                if (pendingReveal == m) { pendingReveal = null; tabPane.selectedComponent = panel }
+            }
+            refreshCard()
+        } finally { syncing = false }
+        // closing the selected settings tab hands the selection to a neighbour: keep the controller's active request in step
+        (tabPane.selectedComponent as? Workbench)?.let { controller.activate(it.model) }
+        refreshStatusRight()
+    }
+
+    private fun refreshCard() { (center.layout as CardLayout).show(center, if (tabPane.tabCount == 0) "welcome" else "tabs") }
+
+    private fun selectTab(c: Component) { if (tabPane.indexOfComponent(c) >= 0) tabPane.selectedComponent = c }
 
     private fun onActiveChanged(tab: RequestTabModel?) {
         syncing = true
@@ -339,7 +393,64 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
         }
     }
 
+    /** Header of a settings tab: gear icon, "Settings: name", a dot while unsaved, and a close button. */
+    private inner class ScopeTabHeader(private val m: ScopeSettingsModel) : JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)) {
+        private val label = JLabel(" ", GearIcon(), JLabel.LEADING).apply { iconTextGap = 5 }
+        private var shownPath: String? = null
+        private var title = m.title
+        init {
+            isOpaque = false
+            name = "scope-tab-header"
+            add(label)
+            add(JButton("×").apply {
+                putClientProperty("JButton.buttonType", "borderless"); isFocusable = false; toolTipText = "Close (Ctrl+W)"
+                margin = java.awt.Insets(0, 2, 0, 2)
+                addActionListener { closeScopeTab(m) }
+            })
+            m.state.collectOnEdt(controller.scope) { s ->
+                if (shownPath != m.folderPath) { shownPath = m.folderPath; title = m.title }   // reads the folder file: only when the path changed
+                label.text = "<html><i>Settings:</i> " + title.replace("<", "&lt;") + (if (s.dirty) " ●" else "") + "</html>"
+                val i = tabPane.indexOfComponent(scopePanels[m])
+                if (i >= 0) tabPane.setToolTipTextAt(i, (if (m.isCollection) "lighthouse.yaml" else m.folderPath + "/_folder.yaml") + " · " + m.root)
+            }
+            addMouseListener(object : java.awt.event.MouseAdapter() {
+                override fun mousePressed(e: java.awt.event.MouseEvent) { scopePanels[m]?.let(::selectTab) }
+            })
+        }
+    }
+
     // ---- actions --------------------------------------------------------------------------
+
+    /** Opens the settings tab of the active collection. */
+    private fun openCollectionSettings() {
+        val root = controller.workspace.activeRoot.value
+        if (root == null) { status("Open a collection first"); return }
+        controller.scopeTabs.open(root)
+    }
+
+    /** Ctrl+W: closes whichever tab is in front, a request or a settings tab. */
+    private fun closeSelected() {
+        when (val c = tabPane.selectedComponent) {
+            is ScopeSettingsPanel -> closeScopeTab(c.model)
+            else -> controller.activeTab.value?.let(::closeTab)
+        }
+    }
+
+    private fun saveScope(m: ScopeSettingsModel): Boolean {
+        if (m.save()) { status("Saved settings of ${m.title}"); return true }
+        showError("Save failed", m.state.value.error ?: "unknown error")
+        return false
+    }
+
+    private fun closeScopeTab(m: ScopeSettingsModel) {
+        if (m.dirty) {
+            val choice = JOptionPane.showOptionDialog(this, "Save changes to the settings of ${m.title}?", "Unsaved changes", JOptionPane.YES_NO_CANCEL_OPTION,
+                JOptionPane.WARNING_MESSAGE, null, arrayOf("Save", "Discard", "Cancel"), "Save")
+            when (choice) { 0 -> if (!saveScope(m)) return; 1 -> Unit; else -> return }
+        }
+        controller.scopeTabs.close(m)
+        controller.persistSession()
+    }
 
     /** Switches the main area between the request workbench and the tool views (built on first use). */
     fun showView(id: String) {
@@ -361,7 +472,7 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
             KeyEvent.VK_ENTER -> sendActive()
             KeyEvent.VK_S -> saveActive()
             KeyEvent.VK_N -> newRequest()
-            KeyEvent.VK_W -> controller.activeTab.value?.let(::closeTab)
+            KeyEvent.VK_W -> closeSelected()
             KeyEvent.VK_O -> openCollectionDialog()
             KeyEvent.VK_I -> if (e.isShiftDown) importDialog() else return false
             else -> return false
@@ -378,9 +489,17 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
 
     override fun showError(title: String, message: String) { JOptionPane.showMessageDialog(this, message, title, JOptionPane.ERROR_MESSAGE) }
 
-    private fun sendActive() { controller.activeTab.value?.let { workbenches[it]?.request?.sendOrCancel() } }
+    private fun sendActive() {
+        if (tabPane.selectedComponent is ScopeSettingsPanel) { status("Select a request to send it"); return }
+        controller.activeTab.value?.let { workbenches[it]?.request?.sendOrCancel() }
+    }
 
-    override fun saveActive() { controller.activeTab.value?.let(::saveTab) }
+    override fun saveActive() {
+        when (val c = tabPane.selectedComponent) {
+            is ScopeSettingsPanel -> saveScope(c.model)
+            else -> controller.activeTab.value?.let(::saveTab)
+        }
+    }
 
     private fun saveTab(tab: RequestTabModel): Boolean {
         try {
@@ -477,7 +596,15 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
         add(Command("send", "Send request", "Request", "Ctrl+Enter") { sendActive() })
         add(Command("save", "Save request", "File", "Ctrl+S") { saveActive() })
         add(Command("new", "New request", "File", "Ctrl+N") { newRequest() })
-        add(Command("close", "Close tab", "File", "Ctrl+W") { controller.activeTab.value?.let(::closeTab) })
+        add(Command("close", "Close tab", "File", "Ctrl+W") { closeSelected() })
+        controller.workspace.activeRoot.value?.let { r ->
+            add(Command("settings-col", "Open collection settings", "Settings") { controller.scopeTabs.open(r) })
+        }
+        controller.activeTab.value?.let { t ->
+            val folder = t.path?.substringBeforeLast('/', "").orEmpty()
+            val root = t.collectionRoot
+            if (folder.isNotEmpty() && root != null) add(Command("settings-folder", "Open settings of folder $folder", "Settings") { controller.scopeTabs.open(root, folder) })
+        }
         add(Command("open", "Open collection…", "File", "Ctrl+O") { openCollectionDialog() })
         add(Command("newcol", "New collection…", "File") { newCollectionDialog() })
         add(Command("import", "Import…", "File", "Ctrl+Shift+I") { importDialog() })
@@ -543,11 +670,11 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
         val root = controller.workspace.activeRoot.value
         val oc = root?.let(controller.workspace::collection)
         val env = root?.let(controller.workspace::activeEnvironmentName)
-        statusRight.text = if (oc == null) "No collection open" else "${oc.name}  ·  env: ${env ?: "none"}  ·  ${controller.tabs.value.size} tab(s)"
+        statusRight.text = if (oc == null) "No collection open" else "${oc.name}  ·  env: ${env ?: "none"}  ·  ${controller.tabs.value.size + controller.scopeTabs.tabs.value.size} tab(s)"
     }
 
     private fun exit() {
-        val dirty = controller.tabs.value.filter { it.state.value.dirty && (it.path != null || hasContent(it)) }
+        val dirty = controller.tabs.value.filter { it.state.value.dirty && (it.path != null || hasContent(it)) } + controller.scopeTabs.dirtyTabs()
         if (dirty.isNotEmpty() && JOptionPane.showConfirmDialog(this, "${dirty.size} tab(s) have unsaved changes. Quit and discard them?", "Quit", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return
         val dirtyKp = controller.workspace.collections.value.mapNotNull { controller.secrets.session(it.root) }.filter { it.state.value.dirty }
         if (dirtyKp.isNotEmpty()) {

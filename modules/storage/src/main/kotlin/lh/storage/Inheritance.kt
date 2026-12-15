@@ -9,6 +9,7 @@ import lh.vars.DynamicVariables
 import lh.vars.ExternalVariableSource
 import lh.vars.Scope
 import lh.vars.VariableContext
+import lh.vars.VariableStack
 
 /** A script together with where it was declared (for error messages and console prefixes). */
 data class ScriptSource(val origin: String, val code: String)
@@ -70,19 +71,31 @@ data class EffectiveRequest(
             else base.trimEnd('/') + "/" + u.trimStart('/')
         }
 
-    /** Builds the variable stack for this request (FR-ENV-01). */
+    /**
+     * Builds the variable stack for this request (FR-ENV-01) through the shared [VariableStack] builder: the same code the
+     * runner uses. [collectionOverride] replaces the collection scope when scripts changed it during a run.
+     */
     fun variableContext(
         environment: Environment? = null,
         globals: Map<String, String> = emptyMap(),
         external: List<ExternalVariableSource> = emptyList(),
         dynamic: DynamicVariables = DynamicVariables(),
-    ): VariableContext = VariableContext(external, dynamic).apply {
-        setAll(Scope.GLOBAL, globals)
-        setAll(Scope.COLLECTION, collectionVars)
-        environment?.let { loadEnvironment(it) }
-        setAll(Scope.FOLDER, folderVars)
-        setAll(Scope.REQUEST, requestVars)
-    }
+        runtime: Map<String, String> = emptyMap(),
+        iterationData: Map<String, String> = emptyMap(),
+        collectionOverride: List<KeyValue>? = null,
+        secretNames: Set<String> = emptySet(),
+    ): VariableContext = VariableStack.build(
+        globals = globals,
+        collection = collectionOverride ?: collectionVars,
+        environment = environment?.vars.orEmpty(),
+        folder = folderVars,
+        request = requestVars,
+        runtime = runtime,
+        iterationData = iterationData,
+        secretNames = secretNames,
+        external = external,
+        dynamic = dynamic,
+    )
 }
 
 object Inheritance {

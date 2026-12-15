@@ -20,5 +20,7 @@ application {
     applicationDefaultJvmArgs = listOf("--enable-native-access=ALL-UNNAMED")
     applicationName = "lh"
 }
-tasks.jar { manifest { attributes("Main-Class" to "lh.cli.MainKt", "Enable-Native-Access" to "ALL-UNNAMED") } }
+// `lh version` reads Implementation-Version; the release workflow passes -Plh.version=<tag without the leading v>.
+val lhVersion = providers.gradleProperty("lh.version").orElse("0.1.0-dev")
+tasks.jar { manifest { attributes("Main-Class" to "lh.cli.MainKt", "Enable-Native-Access" to "ALL-UNNAMED", "Implementation-Version" to lhVersion.get()) } }
 tasks.withType<Test> { jvmArgs("--enable-native-access=ALL-UNNAMED") }

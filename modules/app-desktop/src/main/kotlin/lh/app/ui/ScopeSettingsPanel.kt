@@ -3,38 +3,30 @@ package lh.app.ui
 import lh.app.vm.AppController
 import lh.app.vm.ScopeSettings
 import lh.app.vm.ScopeSettingsModel
+import lh.editor.HoverInfo
+import lh.editor.HoverRequest
+import lh.editor.VariableHook
 import lh.model.Body
 import java.awt.BorderLayout
 import java.awt.Color
-import java.awt.Component
-import java.awt.Dimension
 import java.awt.FlowLayout
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.awt.Insets
-import java.awt.Window
-import java.awt.event.KeyEvent
-import java.awt.event.WindowAdapter
-import java.awt.event.WindowEvent
-import java.nio.file.Path
-import javax.swing.AbstractAction
 import javax.swing.BorderFactory
 import javax.swing.JButton
-import javax.swing.JComponent
-import javax.swing.JDialog
 import javax.swing.JLabel
-import javax.swing.JOptionPane
 import javax.swing.JPanel
 import javax.swing.JTabbedPane
 import javax.swing.JTextField
-import javax.swing.KeyStroke
-import javax.swing.WindowConstants
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 
 /**
  * Editor for the settings a collection or a folder hands down to its requests (FR-WS-05): headers, default body, auth,
- * scripts, variables and docs. Thin: edits go through [ScopeSettingsModel.update]; Save writes `lighthouse.yaml` or `_folder.yaml`.
+ * scripts, variables and docs. It is the content of a settings *tab* in the editor strip (see [lh.app.vm.ScopeTabs]).
+ * Thin: edits go through [ScopeSettingsModel.update]; Save writes `lighthouse.yaml` or `_folder.yaml`. Ctrl+S is handled by
+ * the main window for whichever tab is selected.
  */
 class ScopeSettingsPanel(private val controller: AppController, val model: ScopeSettingsModel) : JPanel(BorderLayout()) {
     private var updating = false
@@ -48,16 +40,18 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
     val revertButton = JButton("Revert")
 
     private val baseUrl = JTextField().apply { putClientProperty("JTextField.placeholderText", "https://api.example.com/v1 — prepended to relative request URLs") }
-    private val headers = KeyValueTable(keyHeader = "Header")
+    private val headers = KeyValueEditor(lh.app.vm.KvKind.HEADERS, keyHeader = "Header")
     private val query = KeyValueTable(keyHeader = "Query parameter")
     private val body = BodyEditorPanel(unsetLabel = "Not set (inherit)")
     private val auth: AuthEditorPanel
     private val preEditor = Themes.newEditor("javascript")
     private val postEditor = Themes.newEditor("javascript")
     private val testsEditor = Themes.newEditor("javascript")
-    private val vars = KeyValueTable(showSecret = true, keyHeader = "Variable")
+    private val vars = KeyValueEditor(lh.app.vm.KvKind.VARIABLES, showSecret = true, keyHeader = "Variable")
     private val docs = Themes.newEditor("markdown")
     val tabs = JTabbedPane()
+    private val scopeVars = lh.app.vm.ScopeVariables(controller, model)
+    private var frozenVars: lh.vars.ResolvedVariables = scopeVars.context().freeze()
 
     init {
         val isCollection = model.isCollection
@@ -80,7 +74,21 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
         add(JPanel(BorderLayout()).apply { border = BorderFactory.createEmptyBorder(6, 0, 0, 0); add(errorLabel, BorderLayout.CENTER) }, BorderLayout.SOUTH)
 
         wire()
+        installVariables()
         model.state.collectOnEdt(controller.scope) { s -> render(s) }
+    }
+
+    /**
+     * `{{variable}}` highlighting/hover in this tab's editors, through the shared [VariableSupport]. The variables are those the
+     * scope sees (globals, the ACTIVE environment, enclosing scopes) plus this tab's own unsaved draft, so a variable that was just
+     * typed already counts as defined. Re-evaluated when the draft or the environment changes.
+     */
+    private fun installVariables() {
+        val support = VariableSupport({ frozenVars }, { controller.secrets.session(model.root) })
+        setVariableSupport(support.hook, support.hover)
+        fun refresh() { frozenVars = scopeVars.context().freeze(); repaint() }
+        model.state.collectOnEdt(controller.scope) { refresh() }
+        controller.workspace.activeEnvironments.collectOnEdt(controller.scope) { refresh() }
     }
 
     private fun buildHeader(): JPanel = JPanel(BorderLayout()).apply {
@@ -124,9 +132,13 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
 
         saveButton.addActionListener { save() }
         revertButton.addActionListener { model.revert() }
-        val key = "lh.settings.save"
-        getInputMap(WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_S, java.awt.Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx), key)
-        actionMap.put(key, object : AbstractAction() { override fun actionPerformed(e: java.awt.event.ActionEvent?) { save() } })
+    }
+
+    /** `{{variable}}` highlighting and hover for the editors of this tab (the owner knows which variables are visible at this level). */
+    fun setVariableSupport(hook: VariableHook?, hover: ((HoverRequest) -> HoverInfo?)?) {
+        headers.setVariableSupport(hook, hover)
+        vars.setVariableSupport(hook, hover)
+        listOf(preEditor, postEditor, testsEditor).forEach { it.setVariableHook(hook); it.onHoverInfoRequested = hover }
     }
 
     /** Saves and reports; returns true on success. */
@@ -171,64 +183,5 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
             tabs.setTitleAt(idx("Variables"), mark("Variables", d.vars.size))
             tabs.setTitleAt(idx("Docs"), if (d.docs.isNotBlank()) "Docs ●" else "Docs")
         } finally { updating = false }
-    }
-}
-
-/**
- * Non-modal window around [ScopeSettingsPanel]. One window per collection/folder: asking again brings the open one to the front.
- * Closing with unsaved edits asks Save / Discard / Cancel.
- */
-class ScopeSettingsDialog private constructor(owner: Window?, controller: AppController, model: ScopeSettingsModel) :
-    JDialog(owner, "Settings · ${model.title}", ModalityType.MODELESS) {
-    val panel = ScopeSettingsPanel(controller, model)
-    private val key = Key(model.root, model.folderPath)
-
-    private data class Key(val root: Path, val folder: String)
-
-    init {
-        defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
-        contentPane.add(panel)
-        size = Dimension(900, 640)
-        setLocationRelativeTo(owner)
-        addWindowListener(object : WindowAdapter() {
-            override fun windowClosing(e: WindowEvent) { tryClose() }
-        })
-        getRootPane().registerKeyboardAction({ tryClose() }, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW)
-    }
-
-    /** Closes unless the user cancels. Returns true when closed. */
-    fun tryClose(): Boolean {
-        if (panel.model.dirty) {
-            val choice = JOptionPane.showOptionDialog(
-                this, "Save changes to the settings of ${panel.model.title}?", "Unsaved changes", JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE,
-                null, arrayOf("Save", "Discard", "Cancel"), "Save",
-            )
-            when (choice) {
-                0 -> if (!panel.save()) return false
-                1 -> Unit
-                else -> return false
-            }
-        }
-        open.remove(key)
-        dispose()
-        return true
-    }
-
-    companion object {
-        private val open = HashMap<Key, ScopeSettingsDialog>()
-
-        /** Opens (or focuses) the settings window of a collection root ([folderPath] empty) or a folder. */
-        fun open(owner: Component?, controller: AppController, root: Path, folderPath: String = ""): ScopeSettingsDialog {
-            val k = Key(root.toAbsolutePath().normalize(), folderPath)
-            open[k]?.let { it.toFront(); it.requestFocus(); return it }
-            val model = ScopeSettingsModel(controller.workspace, k.root, folderPath)
-            val dialog = ScopeSettingsDialog(owner?.let { javax.swing.SwingUtilities.getWindowAncestor(it) ?: it as? Window }, controller, model)
-            open[k] = dialog
-            dialog.isVisible = true
-            return dialog
-        }
-
-        /** Open windows, for tests. */
-        fun openWindows(): List<ScopeSettingsDialog> = open.values.toList()
     }
 }

@@ -75,7 +75,16 @@ class SecretProviders {
     }
 
     /** Plug into `VariableContext(external = listOf(providers.asExternalSource()))`. */
-    fun asExternalSource(): ExternalVariableSource = ExternalVariableSource { lookup(it) }
+    fun asExternalSource(): ExternalVariableSource = object : ExternalVariableSource {
+        override fun lookup(name: String): String? = this@SecretProviders.lookup(name)
+        override fun handles(name: String): Boolean = handlesName(name)
+    }
+
+    /** True when a registered provider owns [name] (`kp:...`). Never resolves anything, so it never unlocks a vault. */
+    fun handlesName(name: String): Boolean {
+        val colon = name.indexOf(':')
+        return colon > 0 && byPrefix.containsKey(name.substring(0, colon).lowercase())
+    }
 
     /** Every secret value issued so far (for redaction). */
     fun issuedValues(): Set<String> = issued.map { it.second }.filter { it.isNotEmpty() }.toSet()

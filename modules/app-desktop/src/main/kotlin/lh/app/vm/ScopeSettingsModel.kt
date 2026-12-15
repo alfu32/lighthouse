@@ -38,9 +38,16 @@ data class ScopeSettings(
 class ScopeSettingsModel(
     private val workspace: WorkspaceModel,
     val root: Path,
-    val folderPath: String = "",
+    folderPath: String = "",
 ) {
-    data class State(val draft: ScopeSettings, val saved: ScopeSettings, val error: String? = null) {
+    /** Folder path inside the collection; empty for the collection itself. Follows renames and moves ([relocate]). */
+    @Volatile var folderPath: String = folderPath
+        private set
+
+    /** The folder was renamed or moved: save to its new location; unsaved edits stay. */
+    fun relocate(newPath: String) { folderPath = newPath; _state.update { it.copy(location = newPath) } }
+
+    data class State(val draft: ScopeSettings, val saved: ScopeSettings, val error: String? = null, val location: String = "") {
         val dirty: Boolean get() = draft != saved
     }
 
@@ -51,7 +58,7 @@ class ScopeSettingsModel(
         get() = if (isCollection) workspace.collection(root)?.name ?: "Collection"
         else runCatching { workspace.repo.loadFolderMeta(root, folderPath).name }.getOrNull() ?: folderPath.substringAfterLast('/')
 
-    private val _state = MutableStateFlow(loadFromDisk().let { State(it, it) })
+    private val _state = MutableStateFlow(loadFromDisk().let { State(it, it, location = this.folderPath) })
     val state: StateFlow<State> = _state
 
     val draft: ScopeSettings get() = _state.value.draft
@@ -65,7 +72,7 @@ class ScopeSettingsModel(
     fun revert() { _state.update { it.copy(draft = it.saved, error = null) } }
 
     /** Re-reads the file (e.g. after a git pull); unsaved edits are dropped. */
-    fun reload() { loadFromDisk().let { s -> _state.value = State(s, s) } }
+    fun reload() { loadFromDisk().let { s -> _state.value = State(s, s, location = folderPath) } }
 
     /** Writes the draft atomically. Returns false and sets [State.error] on failure; the draft is kept. */
     fun save(): Boolean {
