@@ -1,0 +1,36 @@
+id: dns
+name: DNS query
+rfc: RFC 1035, RFC 3596 (AAAA), RFC 7766 (TCP)
+defaultPort: 53
+status: full
+summary: One recursive query (A, AAAA, TXT, CNAME, MX, NS, PTR, SRV) over UDP or TCP; decodes the answer records.
+coverage: Query encoding and full response decoding (name compression included) into dns.response; dns.answer holds the first record of the asked type. UDP retransmits twice. No EDNS0, no DNSSEC, no automatic TCP retry on truncation (use transport tcp).
+session:
+  transport: udp
+  export: [dns.answer, dns.rcode]
+  params:
+    - {name: name, required: true, description: Name to resolve}
+    - {name: type, default: A, type: enum, options: [A, AAAA, TXT, CNAME, MX, NS, PTR, SRV]}
+  states:
+    - name: query
+      steps:
+        - {op: match, value: ',A=1,NS=2,CNAME=5,PTR=12,MX=15,TXT=16,AAAA=28,SRV=33,', regex: ',${type}=(\d+),', captures: [{var: qtype, group: "1"}]}
+        - {op: compute, var: dns.id, value: '@{random(2)}'}
+        - {op: compute, var: question, value: '@{unhex("${dns.id}")}\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00@{dnsname("${name}")}@{u16(${qtype|raw})}\x00\x01'}
+        - {op: branch, cases: [{when: '${transport} != udp', goto: tcp}]}
+        - {op: send, encoding: hex, payload: '${question}'}
+        - {op: expect, hex: '${dns.id}', timeoutMs: 2000, retransmit: 2, captures: [{var: dns.response, as: dns}], goto: answer}
+    - name: tcp
+      steps:
+        - {op: send, encoding: template, payload: '@{u16(len($next))}@{unhex("${question}")}'}
+        - {op: expect, framing: 'length:0,2,be,0', hex: '${dns.id}', offset: "2", captures: [{var: dns.response, offset: "2", as: dns}], goto: answer}
+    - name: answer
+      steps:
+        - op: match
+          value: '${dns.response}'
+          regex: 'rcode=(\w+)'
+          captures:
+            - {var: dns.rcode, group: "1"}
+            - {var: dns.answers, regex: 'answers=(\d+)'}
+            - {var: dns.answer, regex: '(?m)^\S+ \d+ ${type} ([^\n]*)$'}
+        - {op: assert, name: 'DNS rcode is NOERROR', when: '${dns.rcode} == NOERROR'}

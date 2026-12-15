@@ -1,3 +1,6 @@
+{{#hasCurlNote}}
+# {{{curlNote}}}
+{{/hasCurlNote}}
 curl --request {{method}} \
 {{^noRedirects}}
   --location \
@@ -8,6 +11,9 @@ curl --request {{method}} \
 {{#hasTimeout}}
   --max-time {{timeoutSec}} \
 {{/hasTimeout}}
+{{#curlAuth}}
+  {{{arg}}} \
+{{/curlAuth}}
 {{#headers}}
   --header '{{#sh}}{{name}}: {{value}}{{/sh}}' \
 {{/headers}}

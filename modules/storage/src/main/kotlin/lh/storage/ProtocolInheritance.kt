@@ -16,6 +16,12 @@ object ProtocolInheritance {
         "websocket" -> r.websocket != null
         "sse" -> r.sse != null
         "net" -> r.net != null
+        "session" -> r.session != null
+        "socketio" -> r.socketio != null
+        "soap" -> r.soap != null
+        "mqtt" -> r.mqtt != null
+        "mcp" -> r.mcp != null
+        "ai" -> r.ai != null
         else -> false
     }
 
@@ -27,14 +33,21 @@ object ProtocolInheritance {
         "websocket" -> r.websocket?.url
         "sse" -> r.sse?.url
         "net" -> r.net?.let { "${it.host}:${it.port}" }
+        "session" -> r.session?.let { "${it.host}:${it.port}" }
+        "socketio" -> r.socketio?.url
+        "soap" -> r.soap?.url
+        "mqtt" -> r.mqtt?.url
+        "mcp" -> r.mcp?.url
+        // AI: the API root. An empty one means the provider's public endpoint, spelled out so auth helpers see a real URL.
+        "ai" -> r.ai?.let { a -> a.baseUrl.ifBlank { when (a.provider.lowercase()) { "anthropic", "claude", "" -> "https://api.anthropic.com"; "raw" -> ""; else -> "https://api.openai.com/v1" } } }
         else -> null
     }
 
     /** The collection `baseUrl` completes relative HTTP, GraphQL and SSE URLs; WebSocket, gRPC and raw sockets always name their endpoint. */
-    fun usesBaseUrl(protocol: String): Boolean = protocol == "http" || protocol == "graphql" || protocol == "sse"
+    fun usesBaseUrl(protocol: String): Boolean = protocol == "http" || protocol == "graphql" || protocol == "sse" || protocol == "soap" || protocol == "mcp"
 
     /** True when inherited headers/auth can be applied (everything but raw sockets). */
-    fun supportsHeaders(protocol: String): Boolean = protocol != "net"
+    fun supportsHeaders(protocol: String): Boolean = protocol != "net" && protocol != "session"
 
     /** The request's own headers (gRPC: metadata) in the protocol's spec. */
     fun ownHeaders(r: Request): List<KeyValue> = when (r.protocol) {
@@ -43,6 +56,11 @@ object ProtocolInheritance {
         "grpc" -> r.grpc?.metadata
         "websocket" -> r.websocket?.headers
         "sse" -> r.sse?.headers
+        "socketio" -> r.socketio?.headers
+        "soap" -> r.soap?.headers
+        "mqtt" -> r.mqtt?.headers
+        "mcp" -> r.mcp?.headers
+        "ai" -> r.ai?.headers
         else -> null
     }.orEmpty()
 
@@ -50,7 +68,7 @@ object ProtocolInheritance {
     fun method(r: Request): String = when (r.protocol) {
         "http" -> r.http?.method ?: "GET"
         "sse" -> r.sse?.method ?: "GET"
-        "websocket" -> "GET"
+        "websocket", "socketio", "mqtt" -> "GET"
         else -> "POST"
     }
 
@@ -61,6 +79,11 @@ object ProtocolInheritance {
         "grpc" -> r.copy(grpc = r.grpc?.copy(target = url, metadata = headers))
         "websocket" -> r.copy(websocket = r.websocket?.copy(url = url, headers = headers))
         "sse" -> r.copy(sse = r.sse?.copy(url = url, headers = headers))
+        "socketio" -> r.copy(socketio = r.socketio?.copy(url = url, headers = headers))
+        "soap" -> r.copy(soap = r.soap?.copy(url = url, headers = headers))
+        "mqtt" -> r.copy(mqtt = r.mqtt?.copy(url = url, headers = headers))
+        "mcp" -> r.copy(mcp = r.mcp?.copy(url = url, headers = headers))
+        "ai" -> r.copy(ai = r.ai?.copy(baseUrl = url, headers = headers))
         else -> r
     }
 }

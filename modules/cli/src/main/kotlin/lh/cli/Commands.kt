@@ -6,6 +6,7 @@ import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.core.UsageError
 import com.github.ajalt.clikt.core.parse
 import com.github.ajalt.clikt.core.subcommands
+import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import com.github.ajalt.clikt.parameters.arguments.argument
 import com.github.ajalt.clikt.parameters.arguments.multiple as multipleArgs
 import com.github.ajalt.clikt.parameters.options.default
@@ -39,7 +40,7 @@ class Run : CliktCommand() {
     private val delay by option("--delay", help = "delay between requests in ms").long().default(0)
     private val bail by option("--bail", help = "stop after the first failing request").flag()
     private val timeout by option("--timeout", help = "per-request timeout in ms").long()
-    private val reporter by option("--reporter", "-r", help = "console, json, junit or html (repeatable)").choice("console", "json", "junit", "html").multiple()
+    private val reporter by option("--reporter", "-r", help = "console, json, junit, html, tap or github (repeatable, or comma separated)").split(",").multiple()
     private val out by option("--out", "-o", help = "directory for non-console reports").path()
     private val vars by option("--var", help = "variable name=value (repeatable)").multiple()
     private val folder by option("--folder", help = "run only this folder (path or name)")
@@ -49,7 +50,10 @@ class Run : CliktCommand() {
     private val secretsFile by option("--secrets-file", help = "KEY=VALUE file with CI secrets (also LH_SECRET_<NAME> env vars)").path(mustExist = true, canBeDir = false)
     private val oauthCallbackUrl by option("--oauth-callback-url", help = "redirected URL for the authorization code flow without a browser")
     private val openBrowser by option("--open-browser", help = "open the system browser for interactive OAuth").flag()
-    private val insecure by option("--insecure", "-k", help = "do not verify TLS certificates").flag()
+    private val insecure by option("--insecure", "-k", help = "do not verify TLS certificates (or LH_TLS_INSECURE=1); reports carry a warning").flag()
+    private val cacert by option("--cacert", help = "extra trusted certificate file or directory: PEM, DER, PKCS#7, PKCS#12, JKS (repeatable; or LH_CACERT)").path().multiple()
+    private val noSystemTrustStore by option("--no-system-trust-store", help = "do not use the operating system's certificate store").flag()
+    private val requireTlsVerify by option("--require-tls-verify", help = "refuse to run (exit 3) when certificate verification is disabled for any request").flag()
     private val compat by option("--compat", help = "script shims: auto (detect pm./bru. use), none, all, pm, bru").default("auto")
     private val keepass by option("--keepass", help = "KeePass database (.kdbx) resolving {{kp:Group/Entry#Field}} (repeatable); unlock with LH_KEEPASS_PASSWORD, --keepass-password-file or --keepass-password-stdin").path(mustExist = true, canBeDir = false).multiple()
     private val keepassKeyFile by option("--keepass-keyfile", help = "KeePass key file (or LH_KEEPASS_KEYFILE)").path()
@@ -57,7 +61,12 @@ class Run : CliktCommand() {
     private val keepassPasswordStdin by option("--keepass-password-stdin", help = "read the KeePass master password from the first line of stdin").flag()
     private val withMock by option("--with-mock", help = "start this *.mock.yaml before the run and stop it after (repeatable); its URL is {{mock.<name>.url}}").path(mustExist = true, canBeDir = false).multiple()
 
+    private val withIdp by option("--with-idp", help = "start a mock OAuth/OIDC provider from this config before the run and stop it after; endpoints are {{idp.issuer}}, {{idp.token_url}}, {{idp.authorization_url}}, ...").path(mustExist = true, canBeDir = false)
+    private val parallel by option("--parallel", help = "run top-level folders concurrently with N workers; each folder gets isolated variables (default 1)").int().default(1)
+
     override fun run() {
+        val reporter = reporter.flatten().map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        reporter.firstOrNull { it !in setOf("console", "json", "junit", "html", "tap", "github") }?.let { throw UsageError("unknown reporter '$it' (console, json, junit, html, tap, github)") }
         val parsedVars = vars.associate { kv ->
             if (!kv.contains('=')) throw UsageError("--var expects name=value, got '$kv'")
             kv.substringBefore('=') to kv.substringAfter('=')
@@ -67,6 +76,8 @@ class Run : CliktCommand() {
                 path, env, iterations, data, delay, bail, timeout, reporter.ifEmpty { listOf("console") }, out, parsedVars,
                 folder, request, seed, trust, secretsFile, oauthCallbackUrl, openBrowser, insecure, compat, withMock,
                 KeePassOptions(keepass, keepassKeyFile, keepassPasswordFile, keepassPasswordStdin),
+                withIdp = withIdp, parallel = parallel,
+                cacerts = cacert, noSystemTrustStore = noSystemTrustStore, requireTlsVerify = requireTlsVerify,
             ),
         )
         if (code != 0) throw ProgramResult(code)
@@ -80,6 +91,7 @@ class Doctor : CliktCommand() {
             echo("native doctor could not run: ${e.message}", err = true); throw ProgramResult(ExitCodes.RUNTIME_OR_USAGE)
         }
         echo(report.render())
+        TlsService.doctorLines(System.getenv()).forEach { echo(it) }
         if (!report.ok) throw ProgramResult(ExitCodes.RUNTIME_OR_USAGE)
     }
 }
@@ -94,7 +106,7 @@ object Versions {
 }
 
 class Import : CliktCommand() {
-    override fun help(context: Context) = "Import a Postman, Insomnia, Bruno or cURL file into a new Lighthouse collection"
+    override fun help(context: Context) = "Import a Postman, Insomnia, Bruno, OpenAPI 3, WSDL or cURL file into a new Lighthouse collection"
     private val file by argument("file").path(mustExist = true, canBeDir = true)
     private val out by option("--out", "-o", help = "target collection folder").path().default(Path.of("imported-collection"))
 
@@ -117,26 +129,28 @@ private fun <T> untilInterrupted(block: (stop: CountDownLatch, done: CountDownLa
 }
 
 class Mock : CliktCommand(name = "mock") {
-    override fun help(context: Context) = "Run and manage mock servers (*.mock.yaml): run, start, stop, status, logs"
+    override fun help(context: Context) = "Run and manage mock servers (*.mock.yaml, saved examples, OpenAPI) and the mock OAuth/OIDC provider"
     override fun run() = Unit
 }
 
 class MockRun : CliktCommand(name = "run") {
     override fun help(context: Context) = "Serve a mock in the foreground until Ctrl+C; every request is logged to stdout"
-    private val file by argument("file", help = "mock definition (*.mock.yaml)").path(mustExist = true, canBeDir = false)
+    private val file by argument("file", help = "mock definition (*.mock.yaml); with --from-examples a collection folder or an OpenAPI/Postman/Insomnia document").path(mustExist = true, canBeDir = true)
     private val noWatch by option("--no-watch", help = "do not hot-reload when the file changes").flag()
     private val daemon by option("--daemon", help = "register in ~/.lighthouse/run/mocks.json (used by `mock start`)").flag()
+    private val overrides by MockOverrides()
 
     override fun run() {
-        val code = untilInterrupted { stop, done -> MockService.serve(file, System.out, System.err, stop, daemon, !noWatch, done = done) }
+        val code = untilInterrupted { stop, done -> MockService.serve(file, System.out, System.err, stop, daemon, !noWatch, done = done, options = overrides.toOptions()) }
         if (code != 0) throw ProgramResult(code)
     }
 }
 
 class MockStart : CliktCommand(name = "start") {
     override fun help(context: Context) = "Start a mock in the background (a detached JVM of this application) and register it"
-    private val file by argument("file", help = "mock definition (*.mock.yaml)").path(mustExist = true, canBeDir = false)
-    override fun run() { MockService.start(file, System.out) }
+    private val file by argument("file", help = "mock definition (*.mock.yaml); with --from-examples a collection folder or an OpenAPI/Postman/Insomnia document").path(mustExist = true, canBeDir = true)
+    private val overrides by MockOverrides()
+    override fun run() { MockService.start(file, System.out, options = overrides.toOptions()) }
 }
 
 class MockStop : CliktCommand(name = "stop") {
@@ -164,7 +178,7 @@ class MockLogs : CliktCommand(name = "logs") {
     }
 }
 
-fun rootCommand(): CliktCommand = Lh().subcommands(Run(), Doctor(), Version(), Import(), Mock().subcommands(MockRun(), MockStart(), MockStop(), MockStatusCommand(), MockLogs()))
+fun rootCommand(): CliktCommand = Lh().subcommands(Run(), Doctor(), Version(), Import(), Mock().subcommands(MockRun(), MockStart(), MockStop(), MockStatusCommand(), MockLogs(), MockIdpCommand(), MockGenerate()), genCommand(), tlsCommand(), netCommand())
 
 /** Parses [args] and returns the process exit code with the exit-code contract applied. */
 fun runCli(args: Array<String>): Int = try {

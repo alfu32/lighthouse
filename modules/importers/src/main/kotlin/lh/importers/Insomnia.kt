@@ -117,7 +117,8 @@ private class InsomniaReader(val d: Diagnostics) {
             "oauth2" -> AuthSpec.OAuth2(OAuthKeys.normalize(
                 o.entries.filter { it.key != "type" && it.key != "disabled" }.associate { it.key to iv(it.value.text(), where) },
             ))
-            else -> { d.warn(where, "auth type '$type' is not supported; the request will inherit auth instead"); AuthSpec.Inherit }
+            else -> AuthMapping.fromInsomnia(type, o.entries.filter { it.key != "type" && it.key != "disabled" }.associate { it.key to iv(it.value.text(), where) }, where, d)
+                ?: run { d.warn(where, "auth type '$type' is not supported; the request will inherit auth instead"); AuthSpec.Inherit }
         }
     }
 

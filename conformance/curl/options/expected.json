@@ -27,7 +27,8 @@
                 "maxRedirects": 5,
                 "timeoutMs": 2500,
                 "verifyTls": false,
-                "proxy": "http://proxy.local:3128"
+                "proxy": "http://proxy.local:3128",
+                "tls": null
               },
               "inheritBody": false
             },
@@ -36,6 +37,12 @@
             "websocket": null,
             "sse": null,
             "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": null,
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
             "auth": {
               "type": "inherit"
             },

@@ -3,6 +3,12 @@ dependencies {
     implementation(projects.runner)
     implementation(projects.importers)
     implementation(projects.mockEngine)
+    implementation(projects.mockIdp)
+    implementation(projects.codegen)
+    implementation(projects.coreAuth)
+    implementation(projects.storage)
+    implementation(projects.coreVars)
+    implementation(projects.coreModel)
     implementation(projects.secretsKeepass)
     implementation(projects.nativeBridge)
     // Protocol engines are discovered through ServiceLoader (lh.exec.ProtocolEngine); the runner only sees the interface.
@@ -11,6 +17,12 @@ dependencies {
     runtimeOnly(projects.protoWs)
     runtimeOnly(projects.protoSse)
     runtimeOnly(projects.protoNet)
+    implementation(projects.netSession)   // session engine + the well-known protocol library (`lh net ...`)
+    runtimeOnly(projects.protoSocketio)
+    runtimeOnly(projects.protoSoap)
+    runtimeOnly(projects.protoMqtt)
+    runtimeOnly(projects.protoMcp)
+    runtimeOnly(projects.protoAi)
     implementation(libs.clikt)
     implementation(libs.kotlinx.serialization.json)
 }
@@ -24,3 +36,18 @@ application {
 val lhVersion = providers.gradleProperty("lh.version").orElse("0.1.0-dev")
 tasks.jar { manifest { attributes("Main-Class" to "lh.cli.MainKt", "Enable-Native-Access" to "ALL-UNNAMED", "Implementation-Version" to lhVersion.get()) } }
 tasks.withType<Test> { jvmArgs("--enable-native-access=ALL-UNNAMED") }
+
+// docs/cli.md is generated from the command definitions; CliDocsTest fails when the committed file is stale.
+val cliDocFile = rootProject.layout.projectDirectory.file("docs/cli.md")
+tasks.register<JavaExec>("generateCliDocs") {
+    group = "documentation"
+    description = "Regenerates docs/cli.md from the lh command tree"
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("lh.cli.CliDocs")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    args(cliDocFile.asFile.absolutePath)
+}
+tasks.test {
+    inputs.file(cliDocFile).optional()
+    systemProperty("lh.docs.cli", cliDocFile.asFile.absolutePath)
+}

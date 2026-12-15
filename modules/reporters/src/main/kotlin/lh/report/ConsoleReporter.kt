@@ -37,6 +37,7 @@ class ConsoleReporter(private val ansi: Boolean = false) : Reporter {
         append("Requests: ${report.items.size}  Tests: ${report.totalTests}  ")
         append(if (report.failedTests == 0) c("32", "failed: 0") else c("31", "failed: ${report.failedTests}"))
         append("  Errors: ${report.erroredItems}  Time: ${report.durationMs} ms\n")
+        report.tlsWarning?.let { append(c("33", it)).append('\n') }
         append(if (report.passed) c("32", "PASS") else c("31", "FAIL")).append('\n')
     }
 

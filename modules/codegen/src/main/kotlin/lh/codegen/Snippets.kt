@@ -94,6 +94,10 @@ class Snippets(userGeneratorsDir: Path? = null) {
         val headers = ArrayList<Pair<String, String>>()
         http.headers.filter { it.enabled }.forEach { headers += resolve(it.key, o) to value(it, o) }
         fun hasHeader(n: String) = headers.any { it.first.equals(n, true) }
+        val curlAuth = ArrayList<String>()
+        var authNote: String? = null
+        var curlNote: String? = null
+        fun sh(v: String) = v.replace("'", "'\\''")
         when (auth) {
             is AuthSpec.Basic -> {
                 val u = resolve(auth.username, o); val p = resolve(auth.password, o)
@@ -110,6 +114,32 @@ class Snippets(userGeneratorsDir: Path? = null) {
                 val tok = auth.config["access_token"]?.let { credential(it, o, "access_token") } ?: "<access_token>"
                 if (auth.config["token_placement"]?.equals("query", true) == true) query += enc(auth.config["token_query_param"] ?: "access_token") to enc(tok)
                 else headers += "Authorization" to "${auth.config["token_header_prefix"] ?: "Bearer"} $tok"
+            }
+            // Schemes that are computed per request (challenge-response or signatures): curl has options for three of them;
+            // every other target gets a comment, never a silently unauthenticated snippet.
+            is AuthSpec.Digest -> {
+                curlAuth += "--digest --user '${sh(credential(auth.username, o, "username") + ":" + credential(auth.password, o, "password"))}'"
+                authNote = "HTTP Digest authentication (user ${resolve(auth.username, o)}): enable your HTTP client's digest support; the header answers a server challenge and cannot be precomputed."
+            }
+            is AuthSpec.Ntlm -> {
+                val user = (if (auth.domain.isEmpty()) "" else resolve(auth.domain, o) + "\\") + credential(auth.username, o, "username")
+                curlAuth += "--ntlm --user '${sh(user + ":" + credential(auth.password, o, "password"))}'"
+                authNote = "NTLM authentication (user ${resolve(auth.username, o)}): enable your HTTP client's NTLM support; the handshake cannot be precomputed."
+            }
+            is AuthSpec.AwsV4 -> {
+                curlAuth += "--aws-sigv4 '${sh("aws:amz:${resolve(auth.region, o)}:${resolve(auth.service, o)}")}' --user '${sh(credential(auth.accessKey, o, "access-key") + ":" + credential(auth.secretKey, o, "secret-key"))}'"
+                if (auth.sessionToken.isNotEmpty()) headers += "X-Amz-Security-Token" to credential(auth.sessionToken, o, "session-token")
+                if (auth.unsignedPayload) headers += "X-Amz-Content-Sha256" to "UNSIGNED-PAYLOAD"
+                authNote = "AWS Signature v4 (region ${resolve(auth.region, o)}, service ${resolve(auth.service, o)}): sign each request with an AWS SDK signer; the signature depends on the time and the body."
+                if (auth.placement.equals("query", true)) curlNote = "AWS Signature v4 query (presigned URL) placement is not available in curl: this signs with headers instead."
+            }
+            is AuthSpec.OAuth1 -> {
+                authNote = "OAuth 1.0a (${resolve(auth.signatureMethod, o)}, consumer key ${resolve(auth.consumerKey, o)}): the signature covers the URL, parameters, a timestamp and a nonce, so it must be computed per request with an OAuth 1.0 library."
+                curlNote = authNote
+            }
+            is AuthSpec.Hawk -> {
+                authNote = "Hawk authentication (id ${resolve(auth.id, o)}, ${resolve(auth.algorithm, o)}): the MAC covers the URL, a timestamp and a nonce, so it must be computed per request with a Hawk library."
+                curlNote = authNote
             }
             else -> {}
         }
@@ -139,6 +169,11 @@ class Snippets(userGeneratorsDir: Path? = null) {
         }
         if (bodyType != null && !hasHeader("Content-Type")) headers += "Content-Type" to bodyType
 
+        ctx["curlAuth"] = curlAuth.map { mapOf("arg" to it) }
+        ctx["hasAuthNote"] = authNote != null
+        ctx["authNote"] = authNote
+        ctx["hasCurlNote"] = curlNote != null
+        ctx["curlNote"] = curlNote
         ctx["method"] = method
         ctx["methodLower"] = method.lowercase()
         ctx["methodPascal"] = method.lowercase().replaceFirstChar(Char::uppercase)

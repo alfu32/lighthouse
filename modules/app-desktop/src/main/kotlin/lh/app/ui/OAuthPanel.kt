@@ -87,7 +87,9 @@ class OAuthForm(private val read: () -> AuthSpec, private val write: (AuthSpec) 
         text("password", "Password", setOf("password"), secret = true)
         text("refresh_token", "Refresh token", setOf("refresh_token"))
         text("assertion", "JWT assertion", setOf("jwt_bearer"))
-        combo("client_auth_method", "Client authentication", listOf("(automatic)", "client_secret_basic", "client_secret_post", "client_secret_jwt", "none"), null)
+        combo("client_auth_method", "Client authentication", listOf("(automatic)", "client_secret_basic", "client_secret_post", "client_secret_jwt", "private_key_jwt", "none"), null)
+        text("private_key", "Signing key (private_key_jwt)", null, "PKCS#8 PEM or private JWK; best kept in a secret variable: {{kp:…}} or {{clientKey}}", secret = true)
+        text("client_assertion_kid", "Assertion key ID (kid)", null, "optional; for private_key_jwt / client_secret_jwt")
         combo("token_placement", "Send token in", listOf("header", "query"), null)
         add(Box(), GridBagConstraints().apply { gridy = y; weighty = 1.0 })
         applyVisibility()
@@ -173,6 +175,8 @@ class OAuthTokenPanel(private val controller: AppController, val model: OAuthTab
     private var lastViews: Any? = null
     private var lastTrace: String? = null
     private val trace = Themes.newEditor("plain", readOnly = true)
+    /** Trust card when the token or discovery call failed on the server's certificate. */
+    val tlsHost = TlsFailureHost(controller)
 
     init {
         border = BorderFactory.createEmptyBorder(6, 6, 6, 6)
@@ -182,6 +186,7 @@ class OAuthTokenPanel(private val controller: AppController, val model: OAuthTab
         }, BorderLayout.NORTH)
         tokens.preferredSize = Dimension(400, 220)
         add(tokens, BorderLayout.CENTER)
+        add(tlsHost, BorderLayout.SOUTH)
         getBtn.addActionListener { model.getToken() }
         newBtn.addActionListener { model.newToken() }
         refreshBtn.addActionListener { model.refresh() }
@@ -199,6 +204,7 @@ class OAuthTokenPanel(private val controller: AppController, val model: OAuthTab
             is OAuthStatus.Ok -> { status.text = st.message; status.foreground = Themes.statusColor(200) }
             is OAuthStatus.Error -> { status.text = "<html>${st.message.replace("<", "&lt;").take(400)}</html>"; status.foreground = Themes.statusColor(500) }
         }
+        tlsHost.show((s.status as? OAuthStatus.Error)?.tls, model.requestTab) { model.getToken() }
         prompt.isVisible = s.prompt != null; prompt.text = s.prompt.orEmpty()
         val working = s.status is OAuthStatus.Working
         cancelBtn.isEnabled = working

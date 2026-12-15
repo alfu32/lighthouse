@@ -23,8 +23,8 @@ class GrpcSchemaService {
     }
 
     /** Fetches the schema from a running server. Opens (and closes) its own channel. */
-    suspend fun loadReflection(spec: GrpcSpec): GrpcSchema = withContext(Dispatchers.IO) {
-        val ch = GrpcChannels.open(spec)
+    suspend fun loadReflection(spec: GrpcSpec, tls: lh.model.TlsPolicy? = null): GrpcSchema = withContext(Dispatchers.IO) {
+        val ch = GrpcChannels.open(spec, tls)
         try {
             Reflection.fetch(ch, GrpcChannels.metadata(spec.metadata), spec.service.takeIf { it.isNotBlank() })
         } finally {
@@ -37,8 +37,8 @@ class GrpcSchemaService {
         Reflection.fetch(channel, GrpcChannels.metadata(spec.metadata), spec.service.takeIf { it.isNotBlank() })
 
     /** Picks the source from [spec]: proto files when present and reflection not forced, else reflection. */
-    suspend fun load(spec: GrpcSpec): GrpcSchema =
-        if (spec.useReflection || spec.protoFiles.isEmpty()) loadReflection(spec)
+    suspend fun load(spec: GrpcSpec, tls: lh.model.TlsPolicy? = null): GrpcSchema =
+        if (spec.useReflection || spec.protoFiles.isEmpty()) loadReflection(spec, tls)
         else withContext(Dispatchers.IO) { loadProtos(spec.protoFiles, spec.importPaths) }
 
     fun listMethods(schema: GrpcSchema): List<GrpcMethodInfo> = schema.methods()

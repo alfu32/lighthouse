@@ -43,6 +43,11 @@ interface MockHttpServer : AutoCloseable {
 
 fun interface MockHttpServerFactory { fun create(host: String, port: Int, handler: WireHandler): MockHttpServer }
 
+/** The hand-written server behind TLS. */
+class TlsHttpServerFactory(private val context: javax.net.ssl.SSLContext) : MockHttpServerFactory {
+    override fun create(host: String, port: Int, handler: WireHandler): MockHttpServer = RawHttpServer(host, port, handler, tls = context)
+}
+
 object RawHttpServerFactory : MockHttpServerFactory {
     override fun create(host: String, port: Int, handler: WireHandler): MockHttpServer = RawHttpServer(host, port, handler)
 }
@@ -58,8 +63,10 @@ class RawHttpServer(
     private val handler: WireHandler,
     private val idleTimeoutMs: Int = 30_000,
     private val maxBodyBytes: Int = 32 shl 20,
+    /** When set the listener speaks TLS (HTTPS) with this context. */
+    private val tls: javax.net.ssl.SSLContext? = null,
 ) : MockHttpServer {
-    private val server = ServerSocket()
+    private val server: ServerSocket = tls?.serverSocketFactory?.createServerSocket() ?: ServerSocket()
     private val conns = ConcurrentHashMap.newKeySet<Socket>()
     @Volatile private var closed = false
 
@@ -95,6 +102,10 @@ class RawHttpServer(
 
     private fun serve(sock: Socket) {
         runCatching { sock.tcpNoDelay = true; sock.soTimeout = idleTimeoutMs }
+        if (sock is javax.net.ssl.SSLSocket) {
+            // a client that rejects the certificate (or speaks plain HTTP) just ends this connection
+            try { sock.startHandshake() } catch (_: IOException) { return }
+        }
         val input = BufferedInputStream(sock.getInputStream(), 16 * 1024)
         val out = BufferedOutputStream(sock.getOutputStream(), 16 * 1024)
         val remote = (sock.remoteSocketAddress as? InetSocketAddress)?.address?.hostAddress ?: "unknown"

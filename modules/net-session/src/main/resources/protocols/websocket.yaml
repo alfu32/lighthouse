@@ -1,0 +1,47 @@
+id: websocket
+name: WebSocket handshake (raw)
+rfc: RFC 6455
+defaultPort: 80
+status: handshake
+summary: HTTP Upgrade with Sec-WebSocket-Key, verifies Sec-WebSocket-Accept, then one masked Ping/Pong and a Close frame.
+coverage: Opening handshake, a Ping/Pong round trip and the closing handshake. No data messages, extensions or fragmentation (the websocket protocol does those).
+session:
+  framing: 'delimiter:\r\n'
+  params:
+    - {name: path, default: /}
+    - {name: origin, default: "", description: Origin header; empty omits it}
+    - {name: subprotocol, default: "", description: Sec-WebSocket-Protocol; empty omits it}
+    - {name: ping, default: "true", type: bool, description: Send a Ping and expect the Pong}
+  states:
+    - name: handshake
+      steps:
+        - {op: compute, var: ws.key, as: text, value: '@{base64(random(16))}'}
+        - {op: compute, var: ws.expected, as: text, value: '@{base64(sha1("${ws.key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))}'}
+        - {op: set, var: extra, value: ""}
+        - {op: branch, cases: [{when: 'not ${origin}', goto: handshake-2}]}
+        - {op: set, var: extra, value: "Origin: ${origin}\r\n", goto: handshake-2}
+    - name: handshake-2
+      steps:
+        - {op: branch, cases: [{when: 'not ${subprotocol}', goto: upgrade}]}
+        - {op: set, var: extra, value: "${extra}Sec-WebSocket-Protocol: ${subprotocol}\r\n", goto: upgrade}
+    - name: upgrade
+      steps:
+        - {op: send, payload: 'GET ${path} HTTP/1.1\r\nHost: ${host}:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${ws.key}\r\nSec-WebSocket-Version: 13\r\n${extra}\r\n'}
+        - {op: expect, regex: '^HTTP/1\.1 (\d{3})', captures: [{var: ws.status, group: "1"}]}
+        - op: expect
+          regex: '^$'
+          skip: '^.'
+          collect: ws.headers
+          captures:
+            - {var: ws.accept, from: ws.headers, regex: '(?im)^sec-websocket-accept:\s*(\S+)'}
+            - {var: ws.protocol, from: ws.headers, regex: '(?im)^sec-websocket-protocol:\s*(\S+)'}
+        - {op: assert, name: status is 101 Switching Protocols, when: '${ws.status} == 101', required: true}
+        - {op: assert, name: Sec-WebSocket-Accept matches the key, when: '${ws.accept} == ${ws.expected}', required: true}
+        - {op: branch, cases: [{when: '${ping} != true', goto: close}]}
+        - {op: compute, var: mask, value: '@{random(4)}'}
+        - {op: send, name: ping, encoding: template, payload: '\x89\x82@{unhex("${mask}")}@{xorbytes("lh", slice(unhex("${mask}"),0,2))}'}
+        - {op: expect, name: pong, framing: 'fixed:4', hex: '8a 02 6c 68', goto: close}
+    - name: close
+      steps:
+        - {op: send, name: close, encoding: hex, payload: '88 80 00 00 00 00'}
+        - {op: expect, framing: 'fixed:2', hex: '88', closeOk: true}

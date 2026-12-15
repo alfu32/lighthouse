@@ -67,6 +67,7 @@ class AppController(
     oauthStore: TokenStore? = null,
     browser: BrowserLauncher = SystemBrowserLauncher,
     clipboard: ClipboardPort = MemoryClipboard(),
+    tlsBackend: TlsBackend? = null,
 ) : AutoCloseable {
 
     val engine: ProtocolEngine = engine
@@ -76,6 +77,9 @@ class AppController(
     val recents = RecentWorkspaces(recentsFile)
     val workspace = WorkspaceModel(envRepo = lh.storage.EnvironmentRepository(cipher = cipher), recents = recents)
     val importService = ImportService(workspace.repo, workspace.envRepo)
+
+    /** Certificate handling (FR-TLS): layers, trusted-certificate lists and the trust card of failed requests. */
+    val tls = TlsService(tlsBackend ?: CoreTlsBackend(workspace.repo), workspace)
 
     /** Collection/folder settings open as editor tabs next to the request tabs. */
     val scopeTabs = ScopeTabs(workspace)
@@ -107,7 +111,7 @@ class AppController(
     val clipboardGuard = ClipboardGuard(clipboard, _settings.value.clipboardClearSeconds * 1000L)
     val sessionVars = SessionVars()
     val scripts = if (scriptFactory != null) ScriptRuntime({ this.engine }, scriptFactory) else ScriptRuntime({ this.engine })
-    val oauth = OAuthService(this.engine, oauthStore ?: OAuthService.defaultStore(), browser)
+    val oauth = OAuthService(this.engine, oauthStore ?: OAuthService.defaultStore(), browser).also { o -> o.tlsPolicy = { key -> tls.collectionPolicy(workspace.collections.value.firstOrNull { oauthKey(it.root) == key }?.root) } }
 
     /** Engines by protocol id: the injected/default `http` engine plus every other registered engine. */
     val engines: Map<String, ProtocolEngine> by lazy {
@@ -292,6 +296,8 @@ class AppController(
     fun frozenScopeVariables(root: Path, folderPath: String?): ResolvedVariables = scopeVariableContext(root, folderPath).freeze()
 
     fun prepare(tab: RequestTabModel): Prepared {
+        // Other protocols are resolved by the runner at send time; the preview only reports unresolved variables.
+        if (tab.draft.protocol != "http") return lh.app.proto.ProtoRuns.preview(this, tab)
         val eff = effective(tab)
         val root = tab.collectionRoot
         val config = root?.let(workspace::collection)?.loaded?.config ?: CollectionConfig(name = "")
@@ -331,9 +337,12 @@ class AppController(
             return scope.launch { }
         }
         tab.setResponse(ResponseState.Sending(System.currentTimeMillis()))
+        tab.clearLive()
         val job = scope.launch {
             var response: HttpResponse? = null
             var failure: String? = null
+            var tlsFailure: lh.exec.TlsFailure? = null
+            oauth.takeTlsFailure() // forget a failure of an earlier run
             var itemTests: List<TestCase> = emptyList()
             var itemLogs: List<String> = emptyList()
             val notes = mutableListOf<String>()
@@ -354,13 +363,15 @@ class AppController(
                 val options = RunOptions(
                     environmentName = envName, vars = sessionVars.runtime(), globals = sessionVars.globals(),
                     scriptsTrusted = trusted && scripts.available, secretProviders = secrets.providers(root),
+                    tlsApp = tls.appLayer(),
                 )
                 val runner = Runner(engines, scripts.hooks { call, outcome -> sessionVars.record(rootKey, envName, call, outcome) }, AuthApplier(oauth.runtime(oauthKey(root))))
                 runner.run(Plan(collection, listOf(item)), environment, options) { ev ->
                     when (ev) {
                         is RunEvent.Exec -> when (val x = ev.event) {
-                            is ExecEvent.Response -> response = x.response
-                            is ExecEvent.Failed -> failure = x.error
+                            is ExecEvent.Response -> { response = x.response; if (tab.draft.protocol == "session") sessionVars.recordSessionExports(x.response.headers) }
+                            is ExecEvent.Failed -> { failure = x.error; tlsFailure = x.tls ?: tls.failureOf(x.cause) ?: tlsFailure }
+                            is ExecEvent.Message -> tab.appendLive(x)
                             else -> Unit
                         }
                         is RunEvent.ItemFinished -> { itemTests = ev.result.tests; itemLogs = ev.result.logs }
@@ -372,6 +383,7 @@ class AppController(
                 throw e
             } catch (e: Throwable) {
                 failure = e.message ?: e.toString()
+                tlsFailure = tls.failureOf(e) ?: tlsFailure
             }
             val r = response
             val tests = itemTests
@@ -380,7 +392,8 @@ class AppController(
                 tab.setResponse(ResponseState.Done(ResponseViews.from(r, notes + itemLogs), prepared, shownTests))
                 history.record(tab.draft, r.status, r.timings.totalMs, tab.collectionRoot?.toString())
             } else {
-                tab.setResponse(ResponseState.Failed(failure ?: "No response", prepared))
+                val authTls = oauth.takeTlsFailure().takeIf { tlsFailure == null && failure?.startsWith("auth failed") == true }
+                tab.setResponse(ResponseState.Failed(failure ?: "No response", prepared, tlsFailure ?: authTls))
                 history.record(tab.draft, null, null, tab.collectionRoot?.toString())
             }
         }

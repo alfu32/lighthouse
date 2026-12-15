@@ -1,0 +1,31 @@
+id: http-connect
+name: HTTP CONNECT proxy
+rfc: RFC 9110 section 9.3.6
+defaultPort: 3128
+status: full
+summary: CONNECT host:port with optional Basic proxy authentication; succeeds on a 2xx reply.
+coverage: Basic authentication only (no Digest/NTLM/Negotiate). The tunnel is open when the session reaches the state 'tunnel'; define that state in the request to keep talking through it.
+session:
+  framing: 'delimiter:\r\n'
+  params:
+    - {name: targetHost, required: true}
+    - {name: targetPort, required: true, type: int}
+    - {name: username, default: ""}
+    - {name: password, type: secret, default: ""}
+  states:
+    - name: connect
+      steps:
+        - {op: branch, cases: [{when: '${username}', goto: connect-auth}]}
+        - {op: send, payload: 'CONNECT ${targetHost}:${targetPort} HTTP/1.1\r\nHost: ${targetHost}:${targetPort}\r\n\r\n', goto: reply}
+    - name: connect-auth
+      steps:
+        - {op: send, encoding: template, sensitive: true, payload: 'CONNECT ${targetHost}:${targetPort} HTTP/1.1\r\nHost: ${targetHost}:${targetPort}\r\nProxy-Authorization: Basic @{base64("${username}:${password}")}\r\n\r\n', goto: reply}
+    - name: reply
+      steps:
+        - {op: expect, regex: '^HTTP/1\.[01] (\d{3}) ?(.*)$', captures: [{var: proxy.status, group: "1"}, {var: proxy.reason, group: "2"}]}
+        - {op: expect, regex: '^$', skip: '^.', collect: proxy.headers}
+        - {op: branch, cases: [{when: '${proxy.status} matches ^2', goto: tunnel}]}
+        - {op: fail, message: 'the proxy refused CONNECT: ${proxy.status} ${proxy.reason}'}
+    - name: tunnel
+      steps:
+        - {op: log, message: 'tunnel to ${targetHost}:${targetPort} is open'}

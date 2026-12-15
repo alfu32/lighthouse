@@ -24,9 +24,11 @@ class JsonReporter(private val pretty: Boolean = true) : Reporter {
         put("startedAt", r.startedAtEpochMs)
         put("environment", r.environment?.let(::JsonPrimitive) ?: JsonNull)
         put("passed", r.passed)
+        put("warnings", JsonArray(listOfNotNull(r.tlsWarning).map(::JsonPrimitive)))
         put("summary", buildJsonObject {
             put("requests", r.items.size); put("tests", r.totalTests); put("failedTests", r.failedTests)
             put("erroredRequests", r.erroredItems); put("durationMs", r.durationMs)
+            put("tlsVerifyDisabled", r.tlsVerifyDisabled)
         })
         put("items", JsonArray(r.items.map { i ->
             buildJsonObject {
@@ -43,6 +45,7 @@ class JsonReporter(private val pretty: Boolean = true) : Reporter {
                     i.tests.forEach { t -> add(buildJsonObject { put("name", t.name); put("passed", t.passed); put("message", t.message?.let(::JsonPrimitive) ?: JsonNull) }) }
                 })
                 put("logs", JsonArray(i.logs.map(::JsonPrimitive)))
+                put("tlsVerifyDisabled", i.tlsVerifyDisabled)
                 if (i.messagesIn + i.messagesOut > 0) {
                     put("messagesIn", i.messagesIn); put("messagesOut", i.messagesOut)
                     put("messages", buildJsonArray {

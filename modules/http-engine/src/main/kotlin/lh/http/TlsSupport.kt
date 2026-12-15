@@ -23,19 +23,6 @@ import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509ExtendedTrustManager
 import javax.net.ssl.X509TrustManager
 
-internal class TlsMaterial(val sslContext: SSLContext, val trustManager: X509TrustManager, val verifyHostnames: Boolean)
-
-internal fun TlsOptions.isDefault(): Boolean =
-    verify && caCertPem.isEmpty() && clientCerts.isEmpty()
-
-internal fun buildTls(opts: TlsOptions): TlsMaterial {
-    val trust: X509TrustManager = if (!opts.verify) TrustAll else composeTrust(opts.caCertPem)
-    val keyManagers = if (opts.clientCerts.isEmpty()) null else arrayOf(HostKeyManager(opts.clientCerts.map(::loadClientCert)))
-    val ctx = SSLContext.getInstance("TLS")
-    ctx.init(keyManagers, arrayOf<TrustManager>(trust), null)
-    return TlsMaterial(ctx, trust, opts.verify)
-}
-
 internal fun connectionSpecs(opts: TlsOptions): List<ConnectionSpec> {
     if (opts.protocols == null && opts.cipherSuites == null) return listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.COMPATIBLE_TLS, ConnectionSpec.CLEARTEXT)
     val tls = ConnectionSpec.Builder(ConnectionSpec.COMPATIBLE_TLS).apply {
@@ -43,49 +30,6 @@ internal fun connectionSpecs(opts: TlsOptions): List<ConnectionSpec> {
         opts.cipherSuites?.let { c -> cipherSuites(*c.toTypedArray()) }
     }.build()
     return listOf(tls, ConnectionSpec.CLEARTEXT)
-}
-
-/** Accepts anything; extends X509ExtendedTrustManager so the JDK does not add its own algorithm-constraint wrapper. */
-internal object TrustAll : X509ExtendedTrustManager() {
-    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
-    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
-    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) {}
-    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) {}
-    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) {}
-    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) {}
-    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-}
-
-private fun systemTrust(): X509TrustManager {
-    val f = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-    f.init(null as KeyStore?)
-    return f.trustManagers.filterIsInstance<X509TrustManager>().first()
-}
-
-private fun composeTrust(caFiles: List<Path>): X509TrustManager {
-    val system = systemTrust()
-    if (caFiles.isEmpty()) return system
-    val ks = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
-    var n = 0
-    for (file in caFiles) for (cert in readCertificates(file)) ks.setCertificateEntry("lh-ca-${n++}", cert)
-    require(n > 0) { "No certificates found in CA bundle(s): $caFiles" }
-    val f = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(ks) }
-    val custom = f.trustManagers.filterIsInstance<X509TrustManager>().first()
-    return object : X509TrustManager {
-        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = system.checkClientTrusted(chain, authType)
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-            try {
-                custom.checkServerTrusted(chain, authType)
-            } catch (e: java.security.cert.CertificateException) {
-                try {
-                    system.checkServerTrusted(chain, authType)
-                } catch (_: java.security.cert.CertificateException) {
-                    throw e
-                }
-            }
-        }
-        override fun getAcceptedIssuers(): Array<X509Certificate> = system.acceptedIssuers + custom.acceptedIssuers
-    }
 }
 
 // ---- PEM / PKCS12 loading ----------------------------------------------------------------------------------------

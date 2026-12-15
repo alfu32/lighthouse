@@ -24,6 +24,9 @@ internal object SpecPaths {
             ))
         }
         "net" -> r.net?.let { n -> r.copy(net = n.copy(tls = n.tls.copy(caCertPem = n.tls.caCertPem.map { abs(root, it) }))) }
+        "soap" -> r.soap?.let { sp -> r.copy(soap = sp.copy(attachments = sp.attachments.map { a -> a.copy(filePath = a.filePath?.let { abs(root, it) }) })) }
+        "session" -> r.session?.let { n -> r.copy(session = n.copy(tls = n.tls.copy(caCertPem = n.tls.caCertPem.map { abs(root, it) }))) }
+        "ai" -> r.ai?.let { a -> r.copy(ai = a.copy(messages = a.messages.map { m -> m.copy(parts = m.parts.map { p -> if (p.file.isBlank()) p else p.copy(file = abs(root, p.file)) }) })) }
         else -> null
     } ?: r
 

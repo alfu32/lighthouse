@@ -1,0 +1,24 @@
+id: ntp
+name: NTP (SNTP client)
+rfc: RFC 5905, RFC 4330
+defaultPort: 123
+status: full
+summary: One client request (version 4, mode 3); reads stratum, reference id and the server transmit time.
+coverage: Single request/response with two retransmits. Reports the server clock as Unix seconds (ntp.unixTime); no offset/delay calculation, no authentication (MAC/NTS).
+session:
+  transport: udp
+  export: [ntp.unixTime, ntp.stratum]
+  states:
+    - name: request
+      steps:
+        - {op: send, encoding: template, payload: '\x23@{repeat("\0",39)}@{u32(add(now(),2208988800))}@{u32(0)}'}
+        - op: expect
+          timeoutMs: 2000
+          retransmit: 2
+          captures:
+            - {var: ntp.flags, offset: "0", length: "1", as: uint, required: true}
+            - {var: ntp.stratum, offset: "1", length: "1", as: uint, required: true}
+            - {var: ntp.referenceId, offset: "12", length: "4", as: hex}
+            - {var: tx, offset: "40", length: "4", as: uint, required: true}
+        - {op: compute, var: ntp.unixTime, as: text, value: '@{str(sub(int("${tx}"),2208988800))}'}
+        - {op: assert, name: 'server is synchronised (stratum 1-15)', when: '${ntp.stratum} > 0 && ${ntp.stratum} < 16'}

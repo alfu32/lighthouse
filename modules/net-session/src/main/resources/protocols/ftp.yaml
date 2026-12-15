@@ -1,0 +1,64 @@
+id: ftp
+name: FTP (control channel)
+rfc: RFC 959, RFC 2428 (EPSV)
+defaultPort: 21
+status: full
+summary: USER/PASS, SYST, PWD, PASV or EPSV, LIST over the data connection, QUIT.
+coverage: Passive mode only. The data connection always goes to the control host (the address in the PASV reply is ignored, as modern clients do). No AUTH TLS, no file transfer commands.
+session:
+  framing: 'delimiter:\r\n'
+  params:
+    - {name: username, default: anonymous}
+    - {name: password, type: secret, default: lighthouse@}
+    - {name: passive, default: pasv, type: enum, options: [pasv, epsv]}
+    - {name: list, default: "true", type: bool, description: Run LIST over a data connection}
+    - {name: path, default: "", description: Argument of LIST}
+  states:
+    - name: login
+      steps:
+        - {op: expect, regex: '^220 ', skip: '^220-'}
+        - {op: send, payload: 'USER ${username}\r\n'}
+        - {op: expect, regex: '^(230|331) ', skip: '^\d{3}-', captures: [{var: code, group: "1"}], otherwise: auth-failed}
+        - {op: branch, cases: [{when: '${code} == 230', goto: session}]}
+        - {op: send, sensitive: true, payload: 'PASS ${password}\r\n'}
+        - {op: expect, regex: '^230 ', skip: '^230-', otherwise: auth-failed}
+        - {op: goto, goto: session}
+    - name: auth-failed
+      steps:
+        - {op: fail, message: 'login failed: ${last}'}
+    - name: session
+      steps:
+        - {op: send, payload: 'SYST\r\n'}
+        - {op: expect, regex: '^\d{3} (.*)', skip: '^\d{3}-', captures: [{var: ftp.system, group: "1"}]}
+        - {op: send, payload: 'PWD\r\n'}
+        - {op: expect, regex: '^257 "(.*)"', captures: [{var: ftp.cwd, group: "1"}]}
+        - op: branch
+          cases:
+            - {when: '${list} != true', goto: quit}
+            - {when: '${passive} == epsv', goto: epsv}
+          otherwise: pasv
+    - name: pasv
+      steps:
+        - {op: send, payload: 'PASV\r\n'}
+        - {op: expect, regex: '^227 .*?(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)', captures: [{var: p1, group: "5"}, {var: p2, group: "6"}]}
+        - {op: compute, var: ftp.dataPort, as: text, value: '@{str(add(mul(int("${p1}"),256),int("${p2}")))}'}
+        - {op: goto, goto: list}
+    - name: epsv
+      steps:
+        - {op: send, payload: 'EPSV\r\n'}
+        - {op: expect, regex: '^229 .*\(\|\|\|(\d+)\|\)', captures: [{var: ftp.dataPort, group: "1"}]}
+        - {op: goto, goto: list}
+    - name: list
+      steps:
+        - {op: open, channel: data, host: '${host}', port: '${ftp.dataPort}'}
+        - {op: send, payload: 'LIST ${path|trim}\r\n'}
+        - {op: expect, regex: '^(125|150) '}
+        - {op: set, var: ftp.listing, value: ""}
+        - {op: expect, channel: data, framing: all, closeOk: true, captures: [{var: ftp.listing, as: text}]}
+        - {op: close, channel: data}
+        - {op: expect, regex: '^226 '}
+        - {op: goto, goto: quit}
+    - name: quit
+      steps:
+        - {op: send, payload: 'QUIT\r\n'}
+        - {op: expect, regex: '^221', closeOk: true}

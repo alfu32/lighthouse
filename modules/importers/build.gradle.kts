@@ -1,5 +1,8 @@
 plugins { id("lighthouse.kotlin-library") }
-dependencies { api(projects.coreModel) }
+dependencies {
+    api(projects.coreModel)
+    implementation(projects.protoSoap) // WSDL reader (XXE-safe) shared with the SOAP engine
+}
 
 tasks.test {
     val conformance = rootProject.layout.projectDirectory.dir("conformance")

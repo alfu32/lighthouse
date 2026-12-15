@@ -1,14 +1,12 @@
 package lh.app.vm
 
 import lh.exec.ResolvedRequest
-import lh.model.AuthSpec
 import lh.model.Body
 import lh.model.Environment
 import lh.model.KeyValue
 import lh.model.MultipartPart
 import lh.storage.EffectiveRequest
 import lh.vars.ExternalVariableSource
-import java.util.Base64
 
 /** A request with variables, inheritance and auth applied, ready for a protocol engine (FR-ENV-01, FR-HTTP-02). */
 data class Prepared(
@@ -64,27 +62,32 @@ object RequestPreparer {
             is Body.File -> Body.File(interp(b.path))
         }
 
-        fun setHeader(name: String, value: String) {
-            headers.removeAll { it.key.equals(name, ignoreCase = true) }
-            headers += KeyValue(name, value)
-        }
-        when (val auth = effective.auth) {
-            is AuthSpec.Basic -> setHeader("Authorization", "Basic " + Base64.getEncoder().encodeToString("${interp(auth.username)}:${interp(auth.password)}".toByteArray()))
-            is AuthSpec.Bearer -> setHeader("Authorization", "Bearer " + interp(auth.token))
-            is AuthSpec.ApiKey -> {
-                val name = interp(auth.name); val value = interp(auth.value)
-                when (auth.location.lowercase()) {
-                    "query" -> query += KeyValue(name, value)
-                    "cookie" -> setHeader("Cookie", listOfNotNull(headers.firstOrNull { it.key.equals("Cookie", true) }?.value, "$name=$value").joinToString("; "))
-                    else -> setHeader(name, value)
-                }
+        // Auth goes through the applier the runner sends with (lh.runner.AuthSchemes), on the full URL, so the preview shows
+        // what is sent. Not previewable: OAuth 2.0 tokens (acquired at send time) and the answers to Digest / NTLM challenges.
+        val authBody = lh.runner.AuthSchemes.bodyView(effective.auth, body)
+        val full = lh.runner.AuthSchemes.fullUrl(url, query.map { it.key to it.value })
+        val ar = lh.auth.AuthRequest(http.method, full, headers.map { it.key to it.value }.toMutableList(), authBody.bytes, authBody.contentType)
+        var sentBody = authBody.body
+        var sentUrl = url
+        var sentQuery: List<KeyValue> = query
+        var sentHeaders: List<KeyValue> = headers
+        if (url.isNotBlank()) {
+            try {
+                lh.runner.AuthSchemes.apply(effective.auth, ar, ::interp)?.let { warnings += it }
+                val secretHeaders = headers.filter { it.secret }.map { it.key.lowercase() }.toSet()
+                sentHeaders = ar.headers.map { (k, v) -> KeyValue(k, v, true, k.lowercase() in secretHeaders) }
+                // auth that adds to the URL (API key in query, presigned URLs, OAuth 1.0 query placement) folds the query into it, as on send
+                if (ar.url != full) { sentUrl = ar.url; sentQuery = emptyList() }
+                val signed = ar.body
+                val sb = sentBody
+                if (signed != null && sb is Body.Text && !signed.contentEquals(authBody.bytes)) sentBody = sb.copy(content = String(signed, Charsets.UTF_8))
+            } catch (e: Exception) {
+                warnings += "Auth: ${e.message ?: e::class.simpleName}"
             }
-            is AuthSpec.OAuth2 -> Unit // the token is acquired by the runner when the request is sent
-            else -> Unit
         }
         if (url.isBlank()) warnings += "The request URL is empty."
 
-        val resolvedHttp = http.copy(url = url, headers = headers, query = query, pathParams = emptyList(), body = body)
+        val resolvedHttp = http.copy(url = sentUrl, headers = sentHeaders, query = sentQuery, pathParams = emptyList(), body = sentBody)
         val resolvedRequest = effective.request.copy(http = resolvedHttp)
         return Prepared(ResolvedRequest(resolvedRequest, ctx.snapshot()), unresolved, secrets, warnings)
     }

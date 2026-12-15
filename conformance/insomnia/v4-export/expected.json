@@ -59,7 +59,8 @@
                     "maxRedirects": null,
                     "timeoutMs": null,
                     "verifyTls": null,
-                    "proxy": null
+                    "proxy": null,
+                    "tls": null
                   },
                   "inheritBody": false
                 },
@@ -68,6 +69,12 @@
                 "websocket": null,
                 "sse": null,
                 "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
                 "auth": {
                   "type": "inherit"
                 },
@@ -112,7 +119,8 @@
                     "maxRedirects": null,
                     "timeoutMs": null,
                     "verifyTls": null,
-                    "proxy": null
+                    "proxy": null,
+                    "tls": null
                   },
                   "inheritBody": false
                 },
@@ -121,6 +129,12 @@
                 "websocket": null,
                 "sse": null,
                 "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
                 "auth": {
                   "type": "apikey",
                   "name": "Authorization",
@@ -175,7 +189,8 @@
                     "maxRedirects": null,
                     "timeoutMs": null,
                     "verifyTls": null,
-                    "proxy": null
+                    "proxy": null,
+                    "tls": null
                   },
                   "inheritBody": false
                 },
@@ -184,6 +199,12 @@
                 "websocket": null,
                 "sse": null,
                 "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
                 "auth": {
                   "type": "basic",
                   "username": "{{auth.user}}",
@@ -257,7 +278,8 @@
                 "maxRedirects": null,
                 "timeoutMs": null,
                 "verifyTls": null,
-                "proxy": null
+                "proxy": null,
+                "tls": null
               },
               "inheritBody": false
             },
@@ -266,6 +288,12 @@
             "websocket": null,
             "sse": null,
             "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": null,
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
             "auth": {
               "type": "oauth2",
               "config": {
@@ -310,7 +338,8 @@
                 "maxRedirects": null,
                 "timeoutMs": null,
                 "verifyTls": null,
-                "proxy": null
+                "proxy": null,
+                "tls": null
               },
               "inheritBody": false
             },
@@ -319,8 +348,23 @@
             "websocket": null,
             "sse": null,
             "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": null,
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
             "auth": {
-              "type": "inherit"
+              "type": "hawk",
+              "id": "x",
+              "key": "y",
+              "algorithm": "sha256",
+              "ext": "",
+              "app": "",
+              "dlg": "",
+              "nonce": "",
+              "timestamp": "",
+              "includePayloadHash": false
             },
             "vars": [],
             "scripts": {
@@ -423,11 +467,6 @@
       "severity": "INFO",
       "where": "Orders Service/Gql",
       "message": "GraphQL body converted to a JSON request body (dedicated GraphQL requests arrive in R2)"
-    },
-    {
-      "severity": "WARNING",
-      "where": "Orders Service/Gql",
-      "message": "auth type 'hawk' is not supported; the request will inherit auth instead"
     },
     {
       "severity": "INFO",

@@ -1,0 +1,64 @@
+id: pop3
+name: POP3
+rfc: RFC 1939, RFC 2595 (STLS), RFC 2449 (CAPA)
+defaultPort: 110
+status: full
+summary: Greeting, optional STLS, USER/PASS, STAT, LIST, optional RETR, QUIT.
+coverage: No APOP or SASL. Use transport tls for implicit TLS (port 995).
+session:
+  framing: 'delimiter:\r\n'
+  export: [pop3.count]
+  params:
+    - {name: username, required: true}
+    - {name: password, type: secret, default: ""}
+    - {name: stls, default: none, type: enum, options: [none, auto, required]}
+    - {name: list, default: "true", type: bool, description: Run LIST}
+    - {name: retrieve, default: "", description: Message number to RETR; empty skips}
+  states:
+    - name: greeting
+      steps:
+        - {op: expect, regex: '^\+OK ?(.*)', captures: [{var: pop3.banner, group: "1"}]}
+        - {op: branch, cases: [{when: '${stls} == none || ${tls.active} == true', goto: auth}]}
+        - {op: send, payload: 'CAPA\r\n'}
+        - {op: expect, regex: '^(\.$|-ERR)', skip: '^(?!\.$|-ERR)', collect: pop3.capabilities}
+        - op: branch
+          cases:
+            - {when: '${pop3.capabilities|upper} matches (?m)^STLS', goto: stls}
+            - {when: '${stls} == required', goto: no-stls}
+          otherwise: auth
+    - name: no-stls
+      steps:
+        - {op: fail, message: 'the server does not offer STLS'}
+    - name: stls
+      steps:
+        - {op: send, payload: 'STLS\r\n'}
+        - {op: expect, regex: '^\+OK'}
+        - {op: upgrade-tls}
+        - {op: goto, goto: auth}
+    - name: auth
+      steps:
+        - {op: send, payload: 'USER ${username}\r\n'}
+        - {op: expect, regex: '^\+OK', otherwise: auth-failed}
+        - {op: send, sensitive: true, payload: 'PASS ${password}\r\n'}
+        - {op: expect, regex: '^\+OK', otherwise: auth-failed}
+        - {op: send, payload: 'STAT\r\n'}
+        - {op: expect, regex: '^\+OK (\d+) (\d+)', captures: [{var: pop3.count, group: "1"}, {var: pop3.size, group: "2"}]}
+        - {op: branch, cases: [{when: '${list} != true', goto: retr}]}
+        - {op: send, payload: 'LIST\r\n'}
+        - {op: expect, regex: '^\+OK'}
+        - {op: expect, regex: '^\.$', skip: '^(?!\.$)', collect: pop3.list}
+        - {op: goto, goto: retr}
+    - name: auth-failed
+      steps:
+        - {op: fail, message: 'authentication failed: ${last}'}
+    - name: retr
+      steps:
+        - {op: branch, cases: [{when: 'not ${retrieve}', goto: quit}]}
+        - {op: send, payload: 'RETR ${retrieve}\r\n'}
+        - {op: expect, regex: '^\+OK'}
+        - {op: expect, framing: 'delimiter:\r\n.\r\n', captures: [{var: pop3.message, as: text}]}
+        - {op: goto, goto: quit}
+    - name: quit
+      steps:
+        - {op: send, payload: 'QUIT\r\n'}
+        - {op: expect, regex: '^\+OK', closeOk: true}

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions name="Calculator" targetNamespace="urn:calc" xmlns="http://schemas.xmlsoap.org/wsdl/"
+    xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:http="http://schemas.xmlsoap.org/wsdl/http/"
+    xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:calc" xmlns:t="urn:calc:types">
+  <types>
+    <xs:schema targetNamespace="urn:calc">
+      <xs:import namespace="urn:calc:types" schemaLocation="types.xsd"/>
+    </xs:schema>
+  </types>
+  <message name="AddRequest"><part name="a" type="xs:int"/><part name="b" type="xs:decimal"/></message>
+  <message name="AddResponse"><part name="sum" type="xs:decimal"/></message>
+  <message name="ConvertRequest"><part name="body" element="t:Convert"/></message>
+  <message name="ConvertResponse"><part name="body" element="t:ConvertResult"/></message>
+  <portType name="CalcPortType">
+    <operation name="Add"><documentation>Adds two numbers.</documentation><input message="tns:AddRequest"/><output message="tns:AddResponse"/></operation>
+    <operation name="Convert"><input message="tns:ConvertRequest"/><output message="tns:ConvertResponse"/></operation>
+  </portType>
+  <binding name="CalcBinding" type="tns:CalcPortType">
+    <soap:binding style="rpc" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="Add">
+      <soap:operation soapAction="urn:calc#Add"/>
+      <input><soap:body use="literal" namespace="urn:calc"/></input>
+      <output><soap:body use="literal" namespace="urn:calc"/></output>
+    </operation>
+    <operation name="Convert">
+      <soap:operation soapAction="urn:calc#Convert" style="document"/>
+      <input><soap:body use="literal"/></input>
+      <output><soap:body use="literal"/></output>
+    </operation>
+  </binding>
+  <binding name="CalcHttpGet" type="tns:CalcPortType"><http:binding verb="GET"/></binding>
+  <service name="CalculatorService">
+    <port name="CalcSoap" binding="tns:CalcBinding"><soap:address location="https://calc.example.com/soap"/></port>
+    <port name="CalcHttpGet" binding="tns:CalcHttpGet"><http:address location="https://calc.example.com/get"/></port>
+  </service>
+</definitions>

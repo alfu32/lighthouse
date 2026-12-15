@@ -1,0 +1,49 @@
+id: stomp
+name: STOMP
+rfc: STOMP 1.2
+defaultPort: 61613
+status: full
+summary: CONNECT/CONNECTED, optional SUBSCRIBE, SEND with a receipt, optional MESSAGE delivery, DISCONNECT with a receipt.
+coverage: STOMP 1.2 frames with text bodies (no content-length bodies with NUL bytes), auto acknowledgement, no transactions or heart-beating.
+session:
+  framing: 'delimiter:\0'
+  export: [stomp.received]
+  params:
+    - {name: vhost, default: /, description: host header of CONNECT}
+    - {name: login, default: ""}
+    - {name: passcode, type: secret, default: ""}
+    - {name: destination, default: "", description: Destination to SEND to; empty only connects}
+    - {name: message, default: hello from lighthouse}
+    - {name: subscribe, default: "false", type: bool, description: Subscribe to the destination first and expect the message back}
+  states:
+    - name: connect
+      steps:
+        - {op: branch, cases: [{when: '${login}', goto: connect-login}]}
+        - {op: send, name: CONNECT, payload: 'CONNECT\naccept-version:1.2\nhost:${vhost}\n\n\0', goto: connected}
+    - name: connect-login
+      steps:
+        - {op: send, name: CONNECT, sensitive: true, payload: 'CONNECT\naccept-version:1.2\nhost:${vhost}\nlogin:${login}\npasscode:${passcode}\n\n\0', goto: connected}
+    - name: connected
+      steps:
+        - {op: expect, name: CONNECTED, regex: '^\s*CONNECTED', otherwise: error, captures: [{var: stomp.version, regex: '(?m)^version:([^\n]*)$'}, {var: stomp.server, regex: '(?m)^server:([^\n]*)$'}]}
+        - op: branch
+          cases:
+            - {when: 'not ${destination}', goto: disconnect}
+            - {when: '${subscribe} != true', goto: send}
+        - {op: send, name: SUBSCRIBE, payload: 'SUBSCRIBE\nid:0\ndestination:${destination}\nack:auto\nreceipt:lh-sub\n\n\0'}
+        - {op: expect, regex: '^\s*RECEIPT\nreceipt-id:lh-sub', otherwise: error, goto: send}
+    - name: send
+      steps:
+        - {op: send, name: SEND, payload: 'SEND\ndestination:${destination}\ncontent-type:text/plain\nreceipt:lh-send\n\n${message}\0'}
+        - {op: branch, cases: [{when: '${subscribe} == true', goto: receive}]}
+        - {op: expect, regex: '^\s*RECEIPT\nreceipt-id:lh-send', otherwise: error, goto: disconnect}
+    - name: receive
+      steps:
+        - {op: expect, name: MESSAGE, regex: '^\s*MESSAGE\n', skip: '^\s*RECEIPT', otherwise: error, captures: [{var: stomp.received, regex: '\n\n([\x00-\xff]*)$'}], goto: disconnect}
+    - name: disconnect
+      steps:
+        - {op: send, name: DISCONNECT, payload: 'DISCONNECT\nreceipt:lh-bye\n\n\0'}
+        - {op: expect, regex: '^\s*RECEIPT', skip: '^\s*(MESSAGE|RECEIPT\nreceipt-id:lh-send)', closeOk: true}
+    - name: error
+      steps:
+        - {op: fail, message: 'the broker replied: ${last}'}

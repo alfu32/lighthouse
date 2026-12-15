@@ -112,7 +112,7 @@ interface TextImporter : Importer {
 
 object Importers {
     val all: List<Importer> = listOf(
-        BrunoImporter, PostmanEnvironmentImporter, PostmanCollectionImporter, InsomniaImporter, CurlImporter,
+        BrunoImporter, PostmanEnvironmentImporter, PostmanCollectionImporter, InsomniaImporter, OpenApiImporter, WsdlImporter, CurlImporter,
     )
 
     fun detect(path: Path): Importer? = all.firstOrNull { runCatching { it.supports(path) }.getOrDefault(false) }

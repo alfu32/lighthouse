@@ -3,17 +3,15 @@ package lh.grpc
 import io.grpc.InsecureChannelCredentials
 import io.grpc.ManagedChannel
 import io.grpc.Metadata
-import io.grpc.TlsChannelCredentials
 import io.grpc.okhttp.NegotiationType
 import io.grpc.okhttp.OkHttpChannelBuilder
 import java.io.File
-import java.security.cert.X509Certificate
 import java.util.Base64
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.X509TrustManager
 import lh.model.GrpcSpec
 import lh.model.KeyValue
+import lh.model.TlsPolicy
+import lh.tls.TlsTrust
 
 /**
  * Channel construction. Transport is grpc-okhttp: pure Java, no native libraries (so nothing to extract from the fat JAR),
@@ -33,26 +31,38 @@ internal object GrpcChannels {
         return Endpoint(t.trimEnd('/'), tls)
     }
 
-    fun open(spec: GrpcSpec): ManagedChannel {
+    /** The policy a spec asks for on its own (direct engine use): `insecureSkipVerify` and `caCertFile` on top of the default policy. */
+    fun specPolicy(spec: GrpcSpec): TlsPolicy = TlsPolicy(
+        verify = !spec.insecureSkipVerify,
+        trustedCerts = listOfNotNull(spec.caCertFile?.takeIf { it.isNotBlank() }?.let { File(it).absoluteFile.normalize().path }),
+    )
+
+    /** Host and port the TLS peer is checked against (the authority override when set). */
+    fun peer(spec: GrpcSpec): Pair<String, Int> {
+        val target = endpoint(spec).target.substringAfterLast('/')
+        val authority = spec.authority?.takeIf { it.isNotBlank() }
+        val port = target.substringAfterLast(':', "").toIntOrNull() ?: 443
+        val hostPart = (authority ?: target).let { if (it.startsWith("[")) it.substringBefore(']').removePrefix("[") else it.substringBeforeLast(':', it) }
+        return hostPart to port
+    }
+
+    /**
+     * Opens the channel. Server trust follows [policy] (the runner's resolved policy, FR-TLS) or, without one, [specPolicy]:
+     * the same decision as every other engine, so the SSLContext is always ours (credentials-based channels would use the JVM store only).
+     */
+    fun open(spec: GrpcSpec, policy: TlsPolicy? = null): ManagedChannel {
         val ep = endpoint(spec)
         require(ep.target.isNotEmpty()) { "gRPC target is empty" }
         if (ep.tls) require((spec.clientCertFile == null) == (spec.clientKeyFile == null)) {
             "mTLS needs both clientCertFile and clientKeyFile"
         }
-        val skipVerify = ep.tls && spec.insecureSkipVerify
         val cb = if (!ep.tls) OkHttpChannelBuilder.forTarget(ep.target, InsecureChannelCredentials.create())
-        else if (skipVerify) {
-            // Credentials-based channels freeze hostname verification, so build the SSLContext ourselves.
-            val ctx = SSLContext.getInstance("TLS")
+        else {
             val km = if (spec.clientCertFile != null) Pem.keyManagers(File(spec.clientCertFile!!), File(spec.clientKeyFile!!)) else null
-            ctx.init(km, arrayOf(TrustAll), null)
+            val p = policy ?: specPolicy(spec)
+            val ctx = if (km == null) TlsTrust.cached(p) else TlsTrust.context(p, km)
             OkHttpChannelBuilder.forTarget(ep.target).negotiationType(NegotiationType.TLS)
-                .sslSocketFactory(ctx.socketFactory).hostnameVerifier { _, _ -> true }
-        } else {
-            val b = TlsChannelCredentials.newBuilder()
-            spec.caCertFile?.let { b.trustManager(File(it)) }
-            if (spec.clientCertFile != null) b.keyManager(File(spec.clientCertFile!!), File(spec.clientKeyFile!!))
-            OkHttpChannelBuilder.forTarget(ep.target, b.build())
+                .sslSocketFactory(ctx.socketFactory).hostnameVerifier(ctx.hostnameVerifier)
         }
         cb.userAgent("lighthouse")
             .maxInboundMessageSize(64 * 1024 * 1024)
@@ -81,11 +91,5 @@ internal object GrpcChannels {
 
     fun awaitQuietly(c: ManagedChannel, ms: Long) {
         runCatching { c.awaitTermination(ms, TimeUnit.MILLISECONDS) }
-    }
-
-    private object TrustAll : X509TrustManager {
-        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
     }
 }

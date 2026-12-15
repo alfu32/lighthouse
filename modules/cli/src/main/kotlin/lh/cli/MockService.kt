@@ -109,6 +109,13 @@ class MockHost(allowScripts: Boolean, watch: Boolean = true) : AutoCloseable {
         throw ConfigError(e.message ?: "cannot start mock $file")
     }
 
+    /** Starts an in-memory definition (generated from examples, or a file with command-line overrides); no hot reload. */
+    fun start(def: lh.mock.MockDef, baseDir: Path): MockStatus = try {
+        manager.start(def, baseDir)
+    } catch (e: MockStartException) {
+        throw ConfigError(e.message ?: "cannot start mock ${def.name}")
+    }
+
     /** Prints one line per served request to [out]. */
     fun printRequests(name: String, out: PrintStream) {
         scope.launch { manager.log(name).events.collect { out.println(formatLogLine(it)); out.flush() } }
@@ -131,20 +138,27 @@ class MockHost(allowScripts: Boolean, watch: Boolean = true) : AutoCloseable {
 /** Implementation of `lh mock …` without Clikt, so it can be tested in-process. */
 object MockService {
     /** Foreground `lh mock run`: serves until [stop] is released (Ctrl+C in the real command). Returns the exit code. */
-    fun serve(file: Path, out: PrintStream, err: PrintStream, stop: CountDownLatch, daemon: Boolean = false, watch: Boolean = true, registry: MockRegistry? = null, done: CountDownLatch? = null): Int {
-        try { return serveInner(file, out, err, stop, daemon, watch, registry) } finally { done?.countDown() }
+    fun serve(
+        file: Path, out: PrintStream, err: PrintStream, stop: CountDownLatch, daemon: Boolean = false, watch: Boolean = true, registry: MockRegistry? = null, done: CountDownLatch? = null,
+        options: MockRunOptions = MockRunOptions(), started: ((MockStatus) -> Unit)? = null,
+    ): Int {
+        try { return serveInner(file, out, err, stop, daemon, watch, registry, options, started) } finally { done?.countDown() }
     }
 
-    private fun serveInner(file: Path, out: PrintStream, err: PrintStream, stop: CountDownLatch, daemon: Boolean, watch: Boolean, registry: MockRegistry?): Int {
-        MockHost(allowScripts = true, watch = watch).use { host ->
+    private fun serveInner(file: Path, out: PrintStream, err: PrintStream, stop: CountDownLatch, daemon: Boolean, watch: Boolean, registry: MockRegistry?, options: MockRunOptions, started: ((MockStatus) -> Unit)?): Int {
+        // null = the mock file is served as it is (hot reload on); otherwise an in-memory definition
+        val prepared = MockSources.prepare(file, options, err)
+        MockHost(allowScripts = true, watch = watch && prepared == null).use { host ->
             if (daemon) {
                 val reg = registry ?: MockRegistry()
-                val name = runCatching { lh.mock.MockLoader.load(file.toAbsolutePath().normalize()).name }.getOrNull()
+                val name = prepared?.def?.name ?: runCatching { lh.mock.MockLoader.load(file.toAbsolutePath().normalize()).name }.getOrNull()
                 if (name != null) reg.live().firstOrNull { it.name == name }?.let { throw ConfigError("mock '$name' is already running (pid ${it.pid}); run `lh mock stop $name` first") }
             }
-            val status = host.start(file)
+            val status = if (prepared == null) host.start(file) else host.start(prepared.def, prepared.baseDir)
             if (status.host == "0.0.0.0" || status.host == "::") err.println("warning: mock '${status.name}' listens on ${status.host} and is reachable from the network")
             err.println("mock '${status.name}' serving ${status.routes} route(s) at ${status.baseUrl} (Ctrl+C to stop)")
+            MockSources.announceTls(status, options, err)
+            started?.invoke(status)
             host.printRequests(status.name, out)
             var registered: MockEntry? = null
             if (daemon) {
@@ -164,16 +178,17 @@ object MockService {
     }
 
     /** `lh mock start`: spawn a detached JVM of this same application running `mock run --daemon`, wait until it registers. */
-    fun start(file: Path, out: PrintStream, registry: MockRegistry = MockRegistry(), timeoutMs: Long = 20_000): Int {
+    fun start(file: Path, out: PrintStream, registry: MockRegistry = MockRegistry(), timeoutMs: Long = 20_000, options: MockRunOptions = MockRunOptions()): Int {
         val abs = file.toAbsolutePath().normalize()
-        val def = try { lh.mock.MockLoader.load(abs) } catch (e: lh.mock.MockConfigException) { throw ConfigError("cannot start ${abs.fileName}:\n${e.message}") }
+        val def = MockSources.prepare(abs, options, java.io.PrintStream(java.io.OutputStream.nullOutputStream()))?.def
+            ?: try { lh.mock.MockLoader.load(abs) } catch (e: lh.mock.MockConfigException) { throw ConfigError("cannot start ${abs.fileName}:\n${e.message}") }
             catch (e: java.io.IOException) { throw ConfigError("cannot read $abs: ${e.message}") }
         registry.live().firstOrNull { it.name == def.name }?.let { throw ConfigError("mock '${def.name}' is already running (pid ${it.pid}) at ${it.baseUrl}") }
 
         val java = Path.of(System.getProperty("java.home"), "bin", if (System.getProperty("os.name").startsWith("Windows")) "java.exe" else "java").toString()
         val logFile = registry.logFile(def.name)
         Files.createDirectories(logFile.parent)
-        val command = listOf(java, "--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"), "lh.cli.MainKt", "mock", "run", "--daemon", abs.toString())
+        val command = listOf(java, "--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"), "lh.cli.MainKt", "mock", "run", "--daemon") + options.toArgs() + abs.toString()
         val pb = ProcessBuilder(command).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.to(logFile.toFile()))
         pb.environment()["LH_HOME"] = registry.home.toString()
         val process = pb.start()

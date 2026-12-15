@@ -44,7 +44,7 @@ import javax.swing.Timer
 import javax.swing.WindowConstants
 
 /** One tab's content: request editor above (or beside) the response viewer. */
-private class Workbench(val model: RequestTabModel, val request: RequestPanel, val response: ResponsePanel, below: Boolean) : JPanel(BorderLayout()) {
+private class Workbench(val model: RequestTabModel, val request: javax.swing.JComponent, val response: javax.swing.JComponent, below: Boolean) : JPanel(BorderLayout()) {
     val split = JSplitPane(if (below) JSplitPane.VERTICAL_SPLIT else JSplitPane.HORIZONTAL_SPLIT, request, response).apply {
         resizeWeight = 0.5; border = null; isOneTouchExpandable = true
     }
@@ -128,7 +128,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         contentPane.add(JPanel(BorderLayout()).apply {
             border = BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Themes.muted()), BorderFactory.createEmptyBorder(3, 8, 3, 8))
             add(statusLeft, BorderLayout.WEST)
-            add(JPanel(FlowLayout(FlowLayout.RIGHT, 14, 0)).apply { add(lh.app.git.GitStatusLabel(controller, gitModel)); add(statusRight) }, BorderLayout.EAST)
+            add(JPanel(FlowLayout(FlowLayout.RIGHT, 14, 0)).apply { add(TlsBadge(controller) { openPreferences() }); add(lh.app.git.GitStatusLabel(controller, gitModel)); add(statusRight) }, BorderLayout.EAST)
         }, BorderLayout.SOUTH)
         jMenuBar = buildMenu()
 
@@ -172,7 +172,8 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
                     if (UnlockDialog.ask(this@MainFrame, controller, session)) ev.resend?.let { controller.send(it) }
                 }
                 // a request was opened or clicked again while a settings tab was in front: bring its tab forward
-                if (ev is AppController.UiEvent.RevealTab) workbenches[ev.tab]?.let { selectTab(it) }
+                // (a reveal that is stale by now is dropped: selecting it would re-activate it and ping-pong with the newer one)
+                if (ev is AppController.UiEvent.RevealTab && ev.tab === controller.activeTab.value) workbenches[ev.tab]?.let { selectTab(it) }
             }
         }
         addWindowListener(object : WindowAdapter() { override fun windowClosing(e: WindowEvent) { exit() } })
@@ -243,6 +244,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         }
         add(JMenu("File").apply {
             add(item("New request", "ctrl N") { newRequest() })
+            add(JMenu("New request of type").apply { lh.app.proto.Protocols.all.forEach { p -> add(item(p.label) { newRequest(p.id) }) } })
             add(item("New collection…") { newCollectionDialog() })
             add(item("Open collection…", "ctrl O") { openCollectionDialog() })
             add(JMenu("Open recent").apply {
@@ -257,6 +259,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
                 })
             })
             add(item("Import…", "ctrl shift I") { importDialog() })
+            add(item("Preferences…", "ctrl COMMA") { openPreferences() })
             addSeparator()
             add(item("Save", "ctrl S") { saveActive() })
             add(item("Close tab", "ctrl W") { closeSelected() })
@@ -265,6 +268,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         })
         add(JMenu("Request").apply {
             add(item("Send", "ctrl ENTER") { sendActive() })
+            add(item("Generate code…", "ctrl shift G") { generateCode() })
             add(item("Manage environments…") { manageEnvironments() })
             add(item("Collection settings…") { openCollectionSettings() })
         })
@@ -311,7 +315,9 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
             var added = false
             list.forEach { m ->
                 if (workbenches[m] != null) return@forEach
-                val wb = Workbench(m, RequestPanel(controller, m) { saveTab(m) }, ResponsePanel(controller, m), controller.settings.value.responseBelow)
+                // HTTP keeps its editor; every other protocol gets its own editor and response views (lh.app.proto)
+                val wb = if (lh.app.proto.ProtoPanels.supports(m.draft.protocol)) lh.app.proto.ProtoPanels.create(controller, m) { saveTab(m) }.let { Workbench(m, it.editor, it.response, controller.settings.value.responseBelow) }
+                else Workbench(m, RequestPanel(controller, m) { saveTab(m) }, ResponsePanel(controller, m), controller.settings.value.responseBelow)
                 workbenches[m] = wb
                 val at = if (freedSlot in 0..tabPane.tabCount) freedSlot.also { freedSlot = -1 } else tabPane.tabCount
                 tabPane.insertTab(m.state.value.title, null, wb, null, at)
@@ -378,8 +384,8 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
                 addActionListener { closeTab(tabModel) }
             })
             tabModel.state.collectOnEdt(controller.scope) { s ->
-                val method = s.draft.http?.method.orEmpty()
-                label.text = "<html><b style='color:${"#%06x".format(Themes.methodColor(method).rgb and 0xffffff)}'>${method.take(4)}</b> " +
+                val method = lh.app.proto.Protocols.badge(s.draft)
+                label.text = "<html><b style='color:${lh.app.proto.ProtoBadge.hex(lh.app.proto.ProtoBadge.color(s.draft))}'>${method.take(4)}</b> " +
                     (if (s.preview) "<i>" else "") + s.title.replace("<", "&lt;") + (if (s.preview) "</i>" else "") + (if (s.dirty) " ●" else "") + "</html>"
                 val i = tabPane.indexOfComponent(workbenches[tabModel])
                 if (i >= 0) tabPane.setToolTipTextAt(i, s.path ?: "unsaved")
@@ -481,6 +487,9 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         return true
     }
 
+    /** Preferences (Security: certificate handling and trusted certificates for the whole app). */
+    fun openPreferences(): PreferencesDialog = PreferencesDialog.open(this, controller)
+
     override fun status(message: String) {
         statusLeft.text = message
         statusTimer?.stop()
@@ -491,7 +500,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
 
     private fun sendActive() {
         if (tabPane.selectedComponent is ScopeSettingsPanel) { status("Select a request to send it"); return }
-        controller.activeTab.value?.let { workbenches[it]?.request?.sendOrCancel() }
+        controller.activeTab.value?.let { t -> workbenches[t]?.request?.let { e -> (e as? RequestPanel)?.sendOrCancel() ?: (e as? lh.app.proto.ProtoEditor)?.sendOrCancel() } }
     }
 
     override fun saveActive() {
@@ -534,9 +543,13 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         controller.persistSession()
     }
 
-    private fun hasContent(tab: RequestTabModel) = tab.draft.http?.url?.isNotBlank() == true || tab.draft.http?.body != lh.model.Body.None
+    private fun hasContent(tab: RequestTabModel) = lh.app.proto.Protocols.hasContent(tab.draft)
 
-    private fun newRequest() { controller.newRequest().also { workbenches[it]?.request?.focusUrl() } }
+    private fun newRequest(protocol: String = "http") {
+        controller.newRequest(request = if (protocol == "http") null else lh.app.proto.Protocols.blank(protocol)).also { t ->
+            workbenches[t]?.request?.let { e -> (e as? RequestPanel)?.focusUrl() ?: (e as? lh.app.proto.ProtoEditor)?.focusUrl() }
+        }
+    }
 
     override fun openCollectionDialog() {
         val fc = JFileChooser().apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = "Open collection folder" }
@@ -587,6 +600,14 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         EnvironmentsDialog(this, controller, r).isVisible = true
     }
 
+    /** "Generate code…": snippet of the given (or active) request, and client/server projects of its collection. */
+    override fun generateCode(root: Path?, requestPath: String?) {
+        val tab = if (root != null && requestPath != null) controller.openRequest(root, requestPath, preview = false) else if (root == null) controller.activeTab.value else null
+        val r = root ?: tab?.collectionRoot ?: controller.workspace.activeRoot.value
+        if (tab == null && r == null) { showError("Generate code", "Open a request or a collection first."); return }
+        lh.app.gen.GenerateCodeDialog(this, controller, tab, r).isVisible = true
+    }
+
     private fun palette() {
         val model = CommandPaletteModel { commands() }
         CommandPaletteDialog(this, model).isVisible = true
@@ -595,7 +616,9 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
     private fun commands(): List<Command> = buildList {
         add(Command("send", "Send request", "Request", "Ctrl+Enter") { sendActive() })
         add(Command("save", "Save request", "File", "Ctrl+S") { saveActive() })
+        add(Command("gen-code", "Generate code…", "Request", "Ctrl+Shift+G") { generateCode() })
         add(Command("new", "New request", "File", "Ctrl+N") { newRequest() })
+        lh.app.proto.Protocols.all.drop(1).forEach { p -> add(Command("new-${p.id}", "New ${p.label} request", "File") { newRequest(p.id) }) }
         add(Command("close", "Close tab", "File", "Ctrl+W") { closeSelected() })
         controller.workspace.activeRoot.value?.let { r ->
             add(Command("settings-col", "Open collection settings", "Settings") { controller.scopeTabs.open(r) })

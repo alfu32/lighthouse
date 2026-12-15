@@ -19,6 +19,7 @@ class HtmlReporter : Reporter {
         append("<strong>${if (report.passed) "PASS" else "FAIL"}</strong>")
         append("<span>${report.items.size} requests</span><span>${report.totalTests} tests</span>")
         append("<span>${report.failedTests} failed</span><span>${report.erroredItems} errors</span><span>${report.durationMs} ms</span></div>")
+        report.tlsWarning?.let { append("<div class=\"warning\" role=\"alert\">${e(it)}</div>") }
         append("<table><thead><tr><th></th><th>Request</th><th>Status</th><th>Time</th><th>Tests</th></tr></thead><tbody>")
         for (i in report.items) {
             val cls = if (i.passed) "pass" else "fail"
@@ -40,6 +41,7 @@ class HtmlReporter : Reporter {
             "main{max-width:1000px;margin:0 auto;padding:16px}h1{font-size:20px;margin:8px 0}.meta{color:#6a737d;margin:0 0 12px}" +
             ".summary{display:flex;gap:16px;flex-wrap:wrap;padding:10px 12px;border-radius:6px;margin-bottom:16px;border:1px solid}" +
             ".summary.pass{border-color:#2da44e}.summary.fail{border-color:#cf222e}" +
+            ".warning{padding:10px 12px;border-radius:6px;margin-bottom:16px;border:1px solid #bf8700;background:#fff8c5;color:#4d2d00;font-weight:600}" +
             ".pass>strong,.pass.mark,td.mark{font-weight:600}div.pass{color:#1a7f37}div.fail,.err{color:#cf222e}tr.pass .mark{color:#1a7f37}tr.fail .mark{color:#cf222e}" +
             "table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #d0d7de;padding:6px 8px;text-align:left;vertical-align:top}" +
             ".folder{color:#6a737d}pre{white-space:pre-wrap;margin:4px 0}footer{margin-top:16px;color:#6a737d;font-size:12px}"

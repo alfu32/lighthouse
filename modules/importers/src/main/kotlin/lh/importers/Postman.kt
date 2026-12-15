@@ -307,7 +307,7 @@ private class PostmanReader(val d: Diagnostics) {
                 AuthSpec.ApiKey(it["key"].orEmpty(), it["value"].orEmpty(), if (it["in"] == "query") "query" else "header")
             }
             "oauth2" -> AuthSpec.OAuth2(OAuthKeys.normalize(params()))
-            else -> {
+            else -> AuthMapping.fromPostman(type, params(), p, d) ?: run {
                 d.warn(p, "auth type '$type' is not supported; the request will inherit auth instead")
                 AuthSpec.Inherit
             }

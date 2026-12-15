@@ -10,12 +10,14 @@
     "startedAt": { "type": "integer", "description": "epoch milliseconds" },
     "environment": { "type": ["string", "null"] },
     "passed": { "type": "boolean" },
+    "warnings": { "type": "array", "items": { "type": "string" }, "description": "run-level warnings, e.g. TLS certificate verification was disabled" },
     "summary": {
       "type": "object",
       "required": ["requests", "tests", "failedTests", "erroredRequests", "durationMs"],
       "properties": {
         "requests": { "type": "integer" }, "tests": { "type": "integer" }, "failedTests": { "type": "integer" },
-        "erroredRequests": { "type": "integer" }, "durationMs": { "type": "integer" }
+        "erroredRequests": { "type": "integer" }, "durationMs": { "type": "integer" },
+        "tlsVerifyDisabled": { "type": "integer", "description": "requests sent with TLS certificate verification switched off" }
       }
     },
     "items": {
@@ -32,6 +34,7 @@
             "items": { "type": "object", "required": ["name", "passed"], "properties": { "name": { "type": "string" }, "passed": { "type": "boolean" }, "message": { "type": ["string", "null"] } } }
           },
           "logs": { "type": "array", "items": { "type": "string" } },
+          "tlsVerifyDisabled": { "type": "boolean" },
           "messagesIn": { "type": "integer", "description": "frames received (streaming protocols); present when any frame was exchanged" },
           "messagesOut": { "type": "integer" },
           "messages": {

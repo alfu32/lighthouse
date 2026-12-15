@@ -9,5 +9,7 @@ dependencies {
     api(projects.scriptQuickjs)
     api(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
+    testImplementation(projects.mockIdp)
+    testImplementation(libs.okhttp.tls)
 }
 tasks.withType<Test> { jvmArgs("--enable-native-access=ALL-UNNAMED") }

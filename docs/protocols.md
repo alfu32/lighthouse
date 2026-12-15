@@ -2,7 +2,7 @@
 
 Every example below is taken from a fixture in `modules/e2e` that runs through the real `lh run` command against a local
 server, so the shapes are known to work. A request file is `*.req.yaml`. Its `protocol` field picks the engine; the matching
-block (`graphql`, `grpc`, `websocket`, `sse`, `net`) holds the protocol's settings. `http` is the default and needs no
+block (`graphql`, `grpc`, `websocket`, `sse`, `net`, `socketio`, `soap`, `mqtt` ...) holds the protocol's settings. `http` is the default and needs no
 `protocol` line.
 
 ```
@@ -30,6 +30,9 @@ my-collection/
   `body`, `response-time`, `schema`, and `message-count`.
 - **Exit code.** `0` all passed, `1` a request or assertion failed (including a server that is not reachable), `2` usage or
   runtime error, `3` configuration error.
+- **TLS certificates.** Whether a server's certificate is trusted is decided the same way for every protocol, from the
+  `tls` settings of your user settings, the collection, the folder and the request, plus `lh run --insecure` / `--cacert`.
+  A failed check says why and how to fix it (`lh tls trust HOST`). See [tls.md](tls.md).
 - **File paths** (`protoFiles`, `importPaths`, `caCertFile`, `clientCertFile`, `clientKeyFile`, `tls.caCertPem`) are
   relative to the **collection folder**, not to where you start `lh`. Absolute paths are kept as they are.
 
@@ -121,7 +124,9 @@ assertions:
 - The gRPC status code is the request's `status`, so `status eq 0` means success. A non-zero status fails that assertion
   and the run exits with 1.
 - Collection and folder headers are sent as call metadata.
-- For TLS use `caCertFile` (and `clientCertFile` / `clientKeyFile` for mutual TLS), relative to the collection.
+- For TLS, the server is checked by the shared trust settings ([tls.md](tls.md)); `caCertFile` adds a certificate for this
+  request and `insecureSkipVerify: true` accepts anything. `clientCertFile` / `clientKeyFile` (mutual TLS) are relative to
+  the collection. Set `authority` when you connect by IP address and the certificate is issued for a name.
 
 ## WebSocket
 
@@ -194,7 +199,8 @@ assertions:
     value: "1"
 ```
 
-TLS adds a `tls` block; the CA file is relative to the collection:
+TLS adds a `tls` block. `caCertPem` lists extra trusted certificates for this request (relative to the collection);
+certificates trusted by the collection or your settings apply as well ([tls.md](tls.md)):
 
 ```yaml
 net:
@@ -214,6 +220,251 @@ UDP sends one datagram and reads until `readUntil` (here `frames:1`). `idle` (th
 logged as a hex dump at debug level. Multi-step negotiation sessions (`*.session.yaml`) are specified in section 8.1.1 of
 the functional spec but are not implemented yet; today a request is a single exchange.
 
+## MCP
+
+`protocol: mcp` is an MCP client for testing MCP servers (revision 2025-06-18; Streamable HTTP and the older HTTP+SSE
+transport; no stdio, because Lighthouse never starts programs). One request connects, runs `initialize`, performs one
+operation and closes.
+
+```yaml
+format: 1
+name: List tools
+protocol: mcp
+mcp:
+  url: "{{mcpBase}}/mcp"
+  operation: tools/list
+assertions:
+  - type: jsonpath
+    path: $.tools[0].name
+    op: eq
+    value: echo
+  - type: header
+    path: mcp-protocol-version
+    op: eq
+    value: "2025-06-18"
+```
+
+The response body is the JSON-RPC `result`; a JSON-RPC error fails the request unless `failOnError: false`; server
+notifications and server requests are the request's messages. Operations, transports, answers to server requests and
+OAuth are described in [ai-mcp.md](ai-mcp.md).
+
+## LLM requests
+
+`protocol: ai` sends a chat request to an LLM: the Anthropic Messages API, OpenAI-compatible Chat Completions (also
+Ollama, vLLM, LM Studio), a Responses-style endpoint, or a raw body.
+
+```yaml
+format: 1
+name: OpenAI compatible
+protocol: ai
+ai:
+  provider: openai
+  baseUrl: "{{aiBase}}/v1"
+  apiKey: "{{apiKey}}"
+  model: llama3
+  messages:
+    - role: user
+      content: Hello
+  params:
+    maxTokens: 64
+    temperature: 0.2
+assertions:
+  - type: ai.text
+    op: eq
+    value: Hello from fake GPT
+  - type: ai.usage.inputTokens
+    op: eq
+    value: "11"
+```
+
+The response body is the provider's JSON; `ai.*` assertions and `lh.ai` in scripts read a provider-neutral view (text,
+tool calls, stop reason, token usage, latency). Streaming, tools, canned tool results for multi-turn conversations and
+the provider notes are in [ai-mcp.md](ai-mcp.md).
+
+## Socket.IO
+
+`protocol: socketio` speaks Engine.IO v4 and Socket.IO protocol v5 (Socket.IO server v3 and v4). A run connects to one
+namespace, sends the `emits` in order, collects events until a stop condition, then disconnects.
+
+```yaml
+format: 1
+name: Chat
+protocol: socketio
+socketio:
+  url: "{{sioUrl}}"                 # http(s):// or ws(s)://; the path comes from `path` (default /socket.io/)
+  namespace: /admin
+  transport: polling                # HTTP long-polling handshake, then upgrade; default is websocket
+  auth: '{"token":"{{apiKey}}"}'    # JSON object sent with the namespace CONNECT
+  emits:
+    - event: save
+      args: '[{"stage":"{{stage}}"}]'   # JSON array of arguments
+      ack: true                         # wait for the acknowledgement (ackTimeoutMs, default 5000)
+    - event: echo
+      args: '["key={{apiKey}}"]'
+      binary: ["AP9/"]                  # base64; sent as binary attachments after the JSON arguments
+    - event: shout
+      args: '"hey"'                     # any other JSON value, or plain text, is one argument
+  listen: [echo, shouted]           # only these events are reported and counted; empty = all
+  expectCount: 4
+  idleTimeoutMs: 4000
+assertions:
+  - type: message-count
+    op: eq
+    value: "5"
+  - type: jsonpath
+    path: $[0].ack
+    op: eq
+    value: save
+  - type: jsonpath
+    path: $[1].args[1]
+    op: eq
+    value: "base64:AP9/"
+```
+
+- **Frames.** A received event is `{"event":"news","args":[…]}`; an acknowledgement is `{"ack":"save","args":[…]}`; binary
+  arguments appear as `"base64:<data>"`. Acknowledgements are frames, so `message-count` counts them, but `expectCount`
+  counts events only (the run already waits for every requested acknowledgement).
+- **Stop conditions** (first wins): `expectCount` events, `idleTimeoutMs` without an event (0 = never), `maxDurationMs`.
+- **Failures.** A refused namespace (`the server refused namespace '/admin': Not authorized`), a missing acknowledgement
+  and a connection lost for good fail the request. `autoReconnect: true` re-establishes a lost connection
+  (`reconnectMaxAttempts`, `reconnectBackoffMs` × attempt) and joins the namespace again.
+- Collection and folder headers and auth go on the handshake requests. `query` adds parameters to the handshake URL.
+- An event from the server that asks for an acknowledgement is acknowledged with no arguments.
+
+## SOAP
+
+`protocol: soap` sends one HTTP POST through the HTTP engine, so TLS trust, proxy, redirects, cookies and inherited
+headers and auth behave exactly as for `http`. Give the whole `envelope`, or the `body` to wrap, or an `operation` with
+`parameters`.
+
+```yaml
+format: 1
+name: Price
+protocol: soap
+soap:
+  url: "{{soapUrl}}/shop"           # a relative url joins the collection baseUrl
+  action: "urn:shop#GetPrice"       # SOAPAction header (1.1) or content-type action parameter (1.2)
+  operation: GetPrice
+  namespace: urn:shop
+  parameters:
+    - key: item
+      value: "apple-{{stage}}"
+  security:                         # WS-Security UsernameToken
+    username: alice
+    password: "{{apiKey}}"
+    passwordType: digest            # or text
+    timestamp: true
+assertions:
+  - type: status
+    value: "200"
+  - type: xpath
+    path: //m:Price
+    op: eq
+    value: "9.5"
+  - type: xpath
+    path: //m:Price/@currency
+    op: eq
+    value: EUR
+  - type: xpath
+    path: //m:Tag
+    op: length
+    value: "2"
+```
+
+- `version: "1.2"` switches the envelope namespace and sends `application/soap+xml` instead of `text/xml`.
+- `soapHeaders` is a list of XML fragments for `soap:Header`. With a hand-written `envelope`, the security header and
+  these fragments are inserted into its Header.
+- **Faults.** A response carrying a SOAP Fault fails the request with `SOAP Fault <code>: <reason>`, whatever the HTTP
+  status. Set `failOnFault: false` to assert on the fault yourself:
+
+  ```yaml
+  soap:
+    url: "{{soapUrl}}/shop"
+    body: "<m:Buy xmlns:m=\"urn:shop\"/>"
+    failOnFault: false
+  assertions:
+    - type: status
+      value: "500"
+    - type: xpath
+      path: //faultstring
+      op: eq
+      value: Out of stock
+  ```
+- **`xpath` assertions** (any protocol with an XML body) evaluate XPath 1.0. Prefixes are the ones the response itself
+  declares; for a default namespace use `//*[local-name()='Name']`. Ops: `exists`, `notExists`, `length` (number of
+  matching nodes), or any comparison (`eq`, `gt`, `contains`, `matches` …) against the first match's text. Expressions
+  such as `count(//m:Tag)` work too. Documents with a DOCTYPE are never parsed.
+- **Attachments** (MTOM): list `attachments` with a `contentId` and `filePath` (relative to the collection) or `base64`;
+  an element whose text is `cid:<contentId>` becomes the `xop:Include`.
+- **WSDL.** `lh import service.wsdl -o my-collection` creates one `soap` request per operation of every SOAP 1.1/1.2
+  port, with the endpoint, action and a sample body drafted from the schema. Imports of local `.xsd`/`.wsdl` files next
+  to the document are followed; nothing is fetched from the network.
+
+## MQTT
+
+`protocol: mqtt` is an MQTT 3.1.1 (default) or 5.0 client over `mqtt://`, `mqtts://`, `ws://` or `wss://`. A run
+connects, performs the `actions` in order, keeps receiving until a stop condition, then disconnects.
+
+```yaml
+format: 1
+name: Sensors
+protocol: mqtt
+mqtt:
+  url: "{{mqttUrl}}"                # mqtt://host[:1883], mqtts://host[:8883], ws(s)://host/path
+  version: "5"                      # or "3.1.1"
+  clientId: "lh-{{stage}}"          # blank = generated
+  username: device
+  password: "{{apiKey}}"
+  will:
+    topic: status/lh
+    payload: offline
+    qos: 1
+  actions:
+    - type: subscribe
+      topic: config/#               # + and # wildcards
+      qos: 1
+    - type: subscribe
+      topic: sensors/+/temp
+      qos: 2
+    - type: publish
+      topic: sensors/kitchen/temp
+      payload: "21.5"
+      qos: 2
+      contentType: text/plain       # MQTT 5 properties: contentType, responseTopic, userProperties
+    - type: publish
+      topic: sensors/hall/temp
+      payload: "key={{apiKey}}"
+      qos: 1
+  expectCount: 3
+  idleTimeoutMs: 4000
+assertions:
+  - type: message-count
+    op: eq
+    value: "3"
+  - type: jsonpath
+    path: $[0].retain
+    op: eq
+    value: "true"
+  - type: jsonpath
+    path: $[1].payload
+    op: eq
+    value: "21.5"
+```
+
+- **Actions:** `subscribe`, `publish` (`qos` 0/1/2, `retain`, `payloadEncoding: text | hex | base64`), `unsubscribe` and
+  `wait` (`waitMs`). A publish returns when the broker has acknowledged it (PUBACK, or PUBREC/PUBCOMP for QoS 2).
+- **Frames.** A received message is `{"topic":"a/b","payload":"21.5","qos":1,"retain":false}`, plus `contentType`,
+  `responseTopic` and `userProperties` on MQTT 5. A payload that is not UTF-8 text is `"payload":"<base64>"` with
+  `"encoding":"base64"`.
+- **Stop conditions** (first wins): `expectCount` messages, `idleTimeoutMs` without a message after the last action
+  (0 = never), `maxDurationMs`.
+- **Failures.** A refused connection (`broker refused the connection: bad user name or password`), a refused
+  subscription, a missing acknowledgement and a connection the broker closed fail the request.
+- `cleanStart`, `keepAliveSeconds`, `sessionExpirySeconds`, `receiveMaximum` and connect `userProperties` are available.
+  The will is published by the broker only when the connection drops; a normal run ends with DISCONNECT.
+- TLS (`mqtts://`, `wss://`) follows the same trust settings as every other protocol. Collection headers and auth apply
+  only to the WebSocket upgrade of `ws://` and `wss://` brokers.
+
 ## A request file that cannot be read
 
 The IDE opens a collection even when one file is malformed. `lh run` runs the readable requests but prints
@@ -227,10 +478,17 @@ Every protocol above turns an unreachable server into a failed request with a on
 `handshake failed`, deadline exceeded ...), prints it in the console report, records it as `error` in the JSON and JUnit
 reports, and makes `lh run` exit with 1. No stack trace is shown.
 
+A server whose certificate is not trusted fails the same way, with the reason, the certificate's fingerprint and the fix
+(`lh tls trust HOST`, `--cacert FILE` or `--insecure`); see [tls.md](tls.md).
+
 ## Known limitations
 
 - `net.port` must be a literal number. `port: "{{var}}"` makes the request file unreadable (`invalid request file: Value
   for 'port' is invalid`), so it is not run and `lh run` exits with 3 (see below). Hosts can be variables. Use a literal
   port, or one collection per environment, until the port becomes a string-or-number field.
 - gRPC status codes are reported through the HTTP-style `status` field, so a gRPC request has no separate "HTTP status".
-- Socket.IO, MQTT, SOAP, MCP and AI requests are not available yet.
+- Socket.IO: a server that offers no WebSocket upgrade (long-polling only) is refused; one request joins one namespace.
+- MQTT: no persistent client-side session state across runs, no MQTT 5 enhanced authentication (AUTH), no
+  outbound topic aliases; a run does not reconnect.
+- SOAP: WS-Security covers UsernameToken and Timestamp, not XML Signature or Encryption. WSDL 2.0 and remote schema
+  imports are not read.

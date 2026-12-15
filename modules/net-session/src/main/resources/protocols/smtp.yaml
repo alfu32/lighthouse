@@ -1,0 +1,91 @@
+id: smtp
+name: SMTP
+rfc: RFC 5321, RFC 3207 (STARTTLS), RFC 4954 (AUTH)
+defaultPort: 25
+status: full
+summary: EHLO, optional STARTTLS, AUTH PLAIN or LOGIN, MAIL/RCPT/DATA, QUIT.
+coverage: One recipient, text body. No dot-stuffing of the body, no SMTPUTF8, no CRAM-MD5/XOAUTH2. Use transport tls for implicit TLS (port 465).
+session:
+  framing: 'delimiter:\r\n'
+  export: [smtp.queued]
+  params:
+    - {name: helo, default: localhost, description: Name sent in EHLO}
+    - {name: starttls, default: auto, type: enum, options: [none, auto, required], description: "auto: upgrade when the server offers STARTTLS"}
+    - {name: auth, default: auto, type: enum, options: [auto, plain, login, none], description: AUTH mechanism}
+    - {name: username, default: "", description: Empty skips AUTH}
+    - {name: password, default: "", type: secret}
+    - {name: from, default: "", description: Envelope sender; empty skips sending a message}
+    - {name: to, default: "", description: Envelope recipient}
+    - {name: subject, default: Lighthouse test}
+    - {name: body, default: Sent by a Lighthouse negotiation session.}
+  states:
+    - name: greeting
+      steps:
+        - {op: expect, name: banner, regex: '^220 (.*)', skip: '^220-', captures: [{var: smtp.banner, group: "1"}]}
+        - {op: goto, goto: ehlo}
+    - name: ehlo
+      maxVisits: 2
+      steps:
+        - {op: send, payload: 'EHLO ${helo}\r\n'}
+        - {op: expect, name: capabilities, regex: '^250 ', skip: '^250-', collect: smtp.capabilities}
+        - op: branch
+          cases:
+            - {when: '${tls.active} == true', goto: auth}
+            - {when: '${starttls} == none', goto: auth}
+            - {when: '${smtp.capabilities|upper} matches (?m)^250[- ]STARTTLS', goto: starttls}
+            - {when: '${starttls} == required', goto: no-starttls}
+          otherwise: auth
+    - name: starttls
+      steps:
+        - {op: send, payload: 'STARTTLS\r\n'}
+        - {op: expect, regex: '^220 '}
+        - {op: upgrade-tls}
+        - {op: goto, goto: ehlo}
+    - name: no-starttls
+      steps:
+        - {op: fail, message: 'the server does not offer STARTTLS'}
+    - name: auth
+      steps:
+        - op: branch
+          cases:
+            - {when: 'not ${username}', goto: mail}
+            - {when: '${auth} == none', goto: mail}
+            - {when: '${auth} == plain || ${auth} == auto && ${smtp.capabilities|upper} matches AUTH[ =].*PLAIN', goto: auth-plain}
+            - {when: '${auth} == login || ${auth} == auto && ${smtp.capabilities|upper} matches AUTH[ =].*LOGIN', goto: auth-login}
+          otherwise: no-auth
+    - name: no-auth
+      steps:
+        - {op: fail, message: 'the server offers no supported AUTH mechanism (PLAIN, LOGIN)'}
+    - name: auth-plain
+      steps:
+        - {op: send, encoding: template, sensitive: true, payload: 'AUTH PLAIN @{base64("\0${username}\0${password}")}\r\n'}
+        - {op: expect, regex: '^235 ', skip: '^235-', otherwise: auth-failed}
+        - {op: set, var: smtp.authenticated, value: plain, goto: mail}
+    - name: auth-login
+      steps:
+        - {op: send, payload: 'AUTH LOGIN\r\n'}
+        - {op: expect, regex: '^334 ', otherwise: auth-failed}
+        - {op: send, encoding: template, payload: '@{base64("${username}")}\r\n'}
+        - {op: expect, regex: '^334 ', otherwise: auth-failed}
+        - {op: send, encoding: template, sensitive: true, payload: '@{base64("${password}")}\r\n'}
+        - {op: expect, regex: '^235 ', skip: '^235-', otherwise: auth-failed}
+        - {op: set, var: smtp.authenticated, value: login, goto: mail}
+    - name: auth-failed
+      steps:
+        - {op: fail, message: 'authentication failed: ${last}'}
+    - name: mail
+      steps:
+        - {op: branch, cases: [{when: 'not ${from}', goto: quit}]}
+        - {op: send, payload: 'MAIL FROM:<${from}>\r\n'}
+        - {op: expect, regex: '^250 ', skip: '^250-'}
+        - {op: send, payload: 'RCPT TO:<${to}>\r\n'}
+        - {op: expect, regex: '^25[01] ', skip: '^25[01]-'}
+        - {op: send, payload: 'DATA\r\n'}
+        - {op: expect, regex: '^354 '}
+        - {op: send, name: message, payload: 'From: <${from}>\r\nTo: <${to}>\r\nSubject: ${subject}\r\n\r\n${body}\r\n.\r\n'}
+        - {op: expect, regex: '^250 (.*)', skip: '^250-', captures: [{var: smtp.queued, group: "1"}]}
+        - {op: goto, goto: quit}
+    - name: quit
+      steps:
+        - {op: send, payload: 'QUIT\r\n'}
+        - {op: expect, regex: '^221', closeOk: true}

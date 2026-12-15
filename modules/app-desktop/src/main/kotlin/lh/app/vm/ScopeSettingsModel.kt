@@ -28,6 +28,8 @@ data class ScopeSettings(
     val baseUrl: String = "",
     /** Collection description or folder docs (markdown). */
     val docs: String = "",
+    /** Certificate handling of this level (FR-TLS); null = nothing set here (inherit). */
+    val tls: lh.model.TlsConfig? = null,
 )
 
 /**
@@ -83,11 +85,13 @@ class ScopeSettingsModel(
                 workspace.repo.saveConfig(root, current.copy(
                     description = d.docs.ifBlank { null }, baseUrl = d.baseUrl.ifBlank { null },
                     auth = d.auth, headers = d.headers, query = d.query, vars = d.vars, scripts = d.scripts, body = d.body,
+                    tls = d.tls?.takeUnless { it.isEmpty() },
                 ))
             } else {
                 val current = workspace.repo.loadFolderMeta(root, folderPath)
                 workspace.repo.saveFolderMeta(root, folderPath, current.copy(
                     docs = d.docs.ifBlank { null }, auth = d.auth, headers = d.headers, query = d.query, vars = d.vars, scripts = d.scripts, body = d.body,
+                    tls = d.tls?.takeUnless { it.isEmpty() },
                 ))
             }
             workspace.reload(root)
@@ -102,10 +106,10 @@ class ScopeSettingsModel(
     private fun loadFromDisk(): ScopeSettings =
         if (isCollection) {
             val c: CollectionConfig = workspace.collection(root)?.loaded?.config ?: error("collection is not open: $root")
-            ScopeSettings(c.headers, c.query, c.body, c.auth, c.scripts, c.vars, c.baseUrl.orEmpty(), c.description.orEmpty())
+            ScopeSettings(c.headers, c.query, c.body, c.auth, c.scripts, c.vars, c.baseUrl.orEmpty(), c.description.orEmpty(), c.tls)
         } else {
             val m: FolderMeta = workspace.repo.loadFolderMeta(root, folderPath)
-            ScopeSettings(m.headers, m.query, m.body, m.auth, m.scripts, m.vars, "", m.docs.orEmpty())
+            ScopeSettings(m.headers, m.query, m.body, m.auth, m.scripts, m.vars, "", m.docs.orEmpty(), m.tls)
         }
 
     /** Number of settings defined here, for a summary badge ("3 headers, body, auth, 2 scripts, 1 variable"). */
@@ -121,6 +125,7 @@ class ScopeSettingsModel(
                 val scripts = listOfNotNull(s.scripts.pre, s.scripts.post, s.scripts.tests).count { it.isNotBlank() }
                 if (scripts > 0) add("$scripts script${if (scripts == 1) "" else "s"}")
                 if (s.vars.isNotEmpty()) add("${s.vars.size} variable${if (s.vars.size == 1) "" else "s"}")
+                if (s.tls?.isEmpty() == false) add("TLS")
             }
             return if (parts.isEmpty()) "nothing defined" else parts.joinToString(", ")
         }

@@ -76,6 +76,8 @@ class WebSocketSession(
     private val config: WsEngineConfig = WsEngineConfig(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val maxHistory: Int = 100_000,
+    /** Trust policy of this connection (FR-TLS); null uses the engine's base policy. */
+    private val tls: lh.model.TlsPolicy? = null,
 ) {
     private val lock = Any()
     private val _events = MutableSharedFlow<ExecEvent>(replay = 1000, extraBufferCapacity = 200_000)
@@ -157,13 +159,17 @@ class WebSocketSession(
 
     // ---- connection ----------------------------------------------------------------------------------------------------------
 
+    @Volatile private var peerHost: String? = null
+    @Volatile private var peerPort: Int = -1
+
     private fun openSocket(attempt: Int) {
         val gen = generation
         val req: Request
         val client: OkHttpClient
         try {
             req = buildRequest()
-            client = buildWsClient(config, req.url.host, spec.pingIntervalMs)
+            client = buildWsClient(config, req.url.host, spec.pingIntervalMs, tls)
+            peerHost = req.url.host; peerPort = req.url.port
         } catch (e: Exception) {
             finishFailed("invalid WebSocket request: ${e.message ?: e}", e)
             return
@@ -222,6 +228,9 @@ class WebSocketSession(
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             if (stale()) return
             if (userClosed) { finishClosed(1006, "cancelled", byPeer = false); return }
+            // an untrusted certificate is not a transient failure: report it at once instead of reconnecting
+            val trust = if (response == null) lh.tls.TlsErrors.failureOf(t, peerHost, peerPort) else null
+            if (trust != null) { finishFailed(trust.message, t, trust); return }
             val msg = describeFailure(t, response)
             if (spec.autoReconnect && scheduleReconnect(msg)) return
             finishFailed(msg, t)
@@ -262,13 +271,13 @@ class WebSocketSession(
         ended.complete(Unit)
     }
 
-    private fun finishFailed(error: String, cause: Throwable?) {
+    private fun finishFailed(error: String, cause: Throwable?, trust: lh.exec.TlsFailure? = null) {
         synchronized(lock) {
             if (terminal) return
             terminal = true
             _state.value = WsState.Failed(error)
         }
-        emit(ExecEvent.Failed(error, cause))
+        emit(ExecEvent.Failed(error, cause, trust))
         firstOpen.completeExceptionally(WsConnectException(error, cause))
         ended.complete(Unit)
     }

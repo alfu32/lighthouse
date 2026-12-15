@@ -27,6 +27,12 @@ data class Request(
     val websocket: WebSocketSpec? = null,
     val sse: SseSpec? = null,
     val net: NetSpec? = null,
+    val session: SessionSpec? = null,
+    val socketio: SocketIoSpec? = null,
+    val soap: SoapSpec? = null,
+    val mqtt: MqttSpec? = null,
+    val mcp: McpSpec? = null,
+    val ai: AiSpec? = null,
     val auth: AuthSpec = AuthSpec.Inherit,
     val vars: List<KeyValue> = emptyList(),
     val scripts: Scripts = Scripts(),
@@ -59,6 +65,8 @@ data class HttpOptions(
     val timeoutMs: Long? = null,
     val verifyTls: Boolean? = null,
     val proxy: String? = null,
+    /** Request-level TLS trust layer; `verifyTls = false` is shorthand for `tls.verify = false`. */
+    val tls: TlsConfig? = null,
 )
 
 @Serializable
@@ -81,6 +89,33 @@ sealed interface AuthSpec {
     @Serializable @SerialName("bearer") data class Bearer(val token: String) : AuthSpec
     @Serializable @SerialName("apikey") data class ApiKey(val name: String, val value: String, val location: String = "header") : AuthSpec
     @Serializable @SerialName("oauth2") data class OAuth2(val config: Map<String, String>) : AuthSpec
+    /** HTTP Digest (RFC 7616). Challenge-response: the first 401 is answered automatically; nonces are cached per run. */
+    @Serializable @SerialName("digest") data class Digest(val username: String, val password: String) : AuthSpec
+    /**
+     * AWS Signature Version 4. [placement] `header` (Authorization header) or `query` (presigned URL, valid [expiresSeconds]).
+     * [unsignedPayload] sends `UNSIGNED-PAYLOAD` instead of hashing the body (S3 style).
+     */
+    @Serializable @SerialName("awsv4") data class AwsV4(
+        val accessKey: String, val secretKey: String, val sessionToken: String = "", val region: String = "us-east-1",
+        val service: String = "", val placement: String = "header", val expiresSeconds: Int = 900, val unsignedPayload: Boolean = false,
+    ) : AuthSpec
+    /**
+     * OAuth 1.0a (RFC 5849). [signatureMethod]: HMAC-SHA1, HMAC-SHA256, RSA-SHA1 (needs [privateKey], PKCS#8 PEM) or PLAINTEXT.
+     * [placement]: `header`, `query` or `body` (form bodies only). Empty [timestamp]/[nonce] are generated per request.
+     */
+    @Serializable @SerialName("oauth1") data class OAuth1(
+        val consumerKey: String, val consumerSecret: String = "", val token: String = "", val tokenSecret: String = "",
+        val signatureMethod: String = "HMAC-SHA1", val privateKey: String = "", val placement: String = "header",
+        val realm: String = "", val callback: String = "", val verifier: String = "", val timestamp: String = "",
+        val nonce: String = "", val version: String = "1.0", val includeBodyHash: Boolean = false,
+    ) : AuthSpec
+    /** NTLMv2 (challenge handshake on a kept-alive connection). */
+    @Serializable @SerialName("ntlm") data class Ntlm(val username: String, val password: String, val domain: String = "", val workstation: String = "") : AuthSpec
+    /** Hawk (header scheme). [algorithm] `sha256` or `sha1`. Empty [timestamp]/[nonce] are generated per request. */
+    @Serializable @SerialName("hawk") data class Hawk(
+        val id: String, val key: String, val algorithm: String = "sha256", val ext: String = "", val app: String = "",
+        val dlg: String = "", val nonce: String = "", val timestamp: String = "", val includePayloadHash: Boolean = false,
+    ) : AuthSpec
 }
 
 @Serializable

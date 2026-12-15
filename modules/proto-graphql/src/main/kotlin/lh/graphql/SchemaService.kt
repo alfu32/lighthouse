@@ -76,7 +76,7 @@ class GraphQlSchemaService(private val http: HttpEngine = HttpEngine()) {
     }
 
     /** POSTs the standard introspection query. [headers] already resolved (auth included). Blocking. */
-    fun introspect(url: String, headers: List<KeyValue> = emptyList()): GraphQLSchema {
+    fun introspect(url: String, headers: List<KeyValue> = emptyList(), tls: lh.model.TlsPolicy? = null): GraphQLSchema {
         val payload = buildJsonObject { put("query", IntrospectionQuery.INTROSPECTION_QUERY) }.toString()
         val spec = HttpSpec(
             method = "POST", url = url,
@@ -87,7 +87,7 @@ class GraphQlSchemaService(private val http: HttpEngine = HttpEngine()) {
         var status = 0
         var failure: String? = null
         runBlocking {
-            http.execute(ResolvedRequest(Request(name = "introspection", http = spec), emptyMap())).collect { e ->
+            http.execute(ResolvedRequest(Request(name = "introspection", http = spec), emptyMap(), tls)).collect { e ->
                 when (e) {
                     is ExecEvent.Response -> { body = e.response.body; status = e.response.status }
                     is ExecEvent.Failed -> failure = e.error

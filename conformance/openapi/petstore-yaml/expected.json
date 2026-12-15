@@ -1,0 +1,667 @@
+{
+  "format": "openapi",
+  "collection": {
+    "name": "Petstore",
+    "root": {
+      "name": "Petstore",
+      "description": "A sample pet store.",
+      "seq": null,
+      "items": [
+        {
+          "type": "folder",
+          "name": "pets",
+          "description": "Everything about pets",
+          "seq": null,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "List pets",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/pets",
+                  "headers": [
+                    {
+                      "key": "X-Request-Id",
+                      "value": "",
+                      "enabled": false,
+                      "secret": false
+                    }
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "20",
+                      "enabled": false,
+                      "secret": false
+                    },
+                    {
+                      "key": "status",
+                      "value": "available",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": "operationId: listPets"
+              },
+              "examples": [
+                {
+                  "name": "200 A page of pets",
+                  "status": 200,
+                  "statusText": "A page of pets",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    },
+                    {
+                      "key": "X-Total-Count",
+                      "value": "2",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "[\n  {\n    \"name\": \"Rex\",\n    \"tag\": \"string\",\n    \"born\": \"2024-01-01\",\n    \"id\": 7,\n    \"owner\": {\n      \"name\": \"string\",\n      \"pets\": []\n    }\n  }\n]"
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Create a pet",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{baseUrl}}/pets",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "text",
+                    "contentType": "application/json",
+                    "content": "{\n  \"name\": \"Rex\",\n  \"tag\": \"string\",\n  \"born\": \"2024-01-01\"\n}"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "oauth2",
+                  "config": {
+                    "grant_type": "client_credentials",
+                    "token_url": "https://auth.petstore.test/oauth/token",
+                    "client_id": "{{client_id}}",
+                    "client_secret": "{{client_secret}}",
+                    "scope": "pets:write"
+                  }
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": "operationId: createPet"
+              },
+              "examples": [
+                {
+                  "name": "201 rex",
+                  "status": 201,
+                  "statusText": "Created",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "{\n  \"id\": 7,\n  \"name\": \"Rex\",\n  \"tag\": \"dog\"\n}"
+                },
+                {
+                  "name": "201 tom",
+                  "status": 201,
+                  "statusText": "Created",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "{\n  \"id\": 8,\n  \"name\": \"Tom\",\n  \"tag\": \"cat\"\n}"
+                },
+                {
+                  "name": "422 Validation failed",
+                  "status": 422,
+                  "statusText": "Validation failed",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "{\n  \"code\": 0,\n  \"message\": \"string\"\n}"
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Get a pet",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/pets/:petId",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [
+                    {
+                      "key": "petId",
+                      "value": "7",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": "operationId: getPet"
+              },
+              "examples": [
+                {
+                  "name": "200 The pet",
+                  "status": 200,
+                  "statusText": "The pet",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "{\n  \"name\": \"Rex\",\n  \"tag\": \"string\",\n  \"born\": \"2024-01-01\",\n  \"id\": 7,\n  \"owner\": {\n    \"name\": \"string\",\n    \"pets\": []\n  }\n}"
+                },
+                {
+                  "name": "404 Not found",
+                  "status": 404,
+                  "statusText": "Not found",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "{\n  \"code\": 404,\n  \"message\": \"no such pet\"\n}"
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "deletePet",
+                "protocol": "http",
+                "http": {
+                  "method": "DELETE",
+                  "url": "{{baseUrl}}/pets/:petId",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [
+                    {
+                      "key": "petId",
+                      "value": "7",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "none"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": "operationId: deletePet"
+              },
+              "examples": [
+                {
+                  "name": "204 Deleted",
+                  "status": 204,
+                  "statusText": "Deleted",
+                  "headers": [],
+                  "body": null
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Upload a photo",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{baseUrl}}/pets/:petId/photo",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [
+                    {
+                      "key": "petId",
+                      "value": "",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": {
+                    "type": "multipart",
+                    "parts": [
+                      {
+                        "name": "caption",
+                        "value": "Rex at the beach",
+                        "filePath": null,
+                        "contentType": null,
+                        "enabled": true
+                      },
+                      {
+                        "name": "file",
+                        "value": null,
+                        "filePath": "",
+                        "contentType": null,
+                        "enabled": true
+                      }
+                    ]
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [
+                {
+                  "name": "200 OK",
+                  "status": 200,
+                  "statusText": "OK",
+                  "headers": [],
+                  "body": null
+                }
+              ],
+              "seq": null
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": [],
+          "body": null,
+          "query": []
+        },
+        {
+          "type": "folder",
+          "name": "store",
+          "description": null,
+          "seq": null,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Log in",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{baseUrl}}/store/login",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "form",
+                    "fields": [
+                      {
+                        "key": "username",
+                        "value": "alice",
+                        "enabled": true,
+                        "secret": false
+                      },
+                      {
+                        "key": "remember",
+                        "value": "true",
+                        "enabled": true,
+                        "secret": false
+                      }
+                    ]
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "basic",
+                  "username": "{{username}}",
+                  "password": "{{password}}"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [
+                {
+                  "name": "200 Token",
+                  "status": 200,
+                  "statusText": "Token",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "text/plain",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "ok"
+                }
+              ],
+              "seq": null
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": [],
+          "body": null,
+          "query": []
+        },
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "Health",
+            "protocol": "http",
+            "http": {
+              "method": "GET",
+              "url": "{{baseUrl}}/health",
+              "headers": [],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "none"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null,
+                "tls": null
+              },
+              "inheritBody": false
+            },
+            "graphql": null,
+            "grpc": null,
+            "websocket": null,
+            "sse": null,
+            "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": null,
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
+            "auth": {
+              "type": "apikey",
+              "name": "X-API-Key",
+              "value": "{{apiKey}}",
+              "location": "header"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [
+            {
+              "name": "2XX Up",
+              "status": 200,
+              "statusText": "Up",
+              "headers": [],
+              "body": null
+            }
+          ],
+          "seq": null
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "bearer",
+        "token": "{{token}}"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": [
+        {
+          "key": "baseUrl",
+          "value": "https://api.petstore.test/v1",
+          "enabled": true,
+          "secret": false
+        }
+      ],
+      "body": null,
+      "query": []
+    }
+  },
+  "environments": [],
+  "diagnostics": [
+    {
+      "severity": "INFO",
+      "where": "Petstore",
+      "message": "2 servers declared; 'baseUrl' is the first one"
+    },
+    {
+      "severity": "WARNING",
+      "where": "POST /pets/{petId}/photo",
+      "message": "cookie parameter 'session' is not imported; add a Cookie header if needed"
+    }
+  ]
+}

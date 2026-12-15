@@ -89,9 +89,11 @@ class RequestPanel(
     private val inheritBodyCheck = JCheckBox("Inherit from folder/collection").apply { toolTipText = "When this request has no body of its own, send the default body of its folder or collection" }
 
     // auth
-    private val authTypes = arrayOf("Inherit from parent", "No auth", "Basic", "Bearer token", "API key", "OAuth 2.0")
+    private val authTypes = arrayOf("Inherit from parent", "No auth", "Basic", "Bearer token", "API key", "OAuth 2.0") + AuthSchemeForms.LABELS
     private val authTypeBox = JComboBox(authTypes)
     private val authCards = JPanel(CardLayout())
+    /** Digest, AWS Signature, OAuth 1.0, NTLM, Hawk (type indices 6..): the same forms as the collection/folder settings editor. */
+    private val authSchemes = AuthSchemeForms { a -> if (!updating) tab.update { it.copy(auth = a) } }
     private val basicUser = JTextField(); private val basicPass = JTextField()
     private val bearerToken = JTextField()
     private val apiName = JTextField(); private val apiValue = JTextField()
@@ -162,6 +164,7 @@ class RequestPanel(
         })
         addTab("Assertions", assertions)
         addTab("Variables", JSplitPane(JSplitPane.VERTICAL_SPLIT, varsTable, inheritedVars).apply { resizeWeight = 0.55; border = null })
+        addTab("TLS", TlsRequestPanel(controller, tab))
     }
 
     private fun buildBody(): JPanel {
@@ -183,6 +186,7 @@ class RequestPanel(
         authCards.add(form("Token" to bearerToken), "bearer")
         authCards.add(form("Key" to apiName, "Value" to apiValue, "Add to" to apiLocation), "apikey")
         authCards.add(javax.swing.JSplitPane(javax.swing.JSplitPane.HORIZONTAL_SPLIT, JScrollPane(oauthForm).apply { border = null; preferredSize = java.awt.Dimension(460, 300) }, oauthTokens).apply { border = null; resizeWeight = 0.45 }, "oauth2")
+        authSchemes.addCards(authCards)
         return JPanel(BorderLayout()).apply {
             add(JPanel(FlowLayout(FlowLayout.LEFT)).apply { add(JLabel("Type:")); add(authTypeBox) }, BorderLayout.NORTH)
             add(authCards, BorderLayout.CENTER)
@@ -304,7 +308,8 @@ class RequestPanel(
         2 -> old as? AuthSpec.Basic ?: AuthSpec.Basic("", "")
         3 -> old as? AuthSpec.Bearer ?: AuthSpec.Bearer("")
         4 -> old as? AuthSpec.ApiKey ?: AuthSpec.ApiKey("", "")
-        else -> old as? AuthSpec.OAuth2 ?: AuthSpec.OAuth2(emptyMap())
+        5 -> old as? AuthSpec.OAuth2 ?: AuthSpec.OAuth2(emptyMap())
+        else -> authSchemes.forIndex(index - 6, old)
     }
 
     // ---- rendering ------------------------------------------------------------------------
@@ -332,15 +337,16 @@ class RequestPanel(
             val auth = r.auth
             val authIndex = when (auth) {
                 AuthSpec.Inherit -> 0; AuthSpec.NoAuth -> 1; is AuthSpec.Basic -> 2; is AuthSpec.Bearer -> 3; is AuthSpec.ApiKey -> 4; is AuthSpec.OAuth2 -> 5
+                else -> 6 + authSchemes.indexOf(auth)
             }
             if (authTypeBox.selectedIndex != authIndex) authTypeBox.selectedIndex = authIndex
-            (authCards.layout as CardLayout).show(authCards, listOf("inherit", "none", "basic", "bearer", "apikey", "oauth2")[authIndex])
+            (authCards.layout as CardLayout).show(authCards, (listOf("inherit", "none", "basic", "bearer", "apikey", "oauth2") + AuthSchemeForms.IDS)[authIndex])
             when (auth) {
                 is AuthSpec.Basic -> { setIfChanged(basicUser, auth.username); setIfChanged(basicPass, auth.password) }
                 is AuthSpec.Bearer -> setIfChanged(bearerToken, auth.token)
                 is AuthSpec.ApiKey -> { setIfChanged(apiName, auth.name); setIfChanged(apiValue, auth.value); apiLocation.selectedItem = auth.location }
                 is AuthSpec.OAuth2 -> oauthForm.load(auth.config)
-                else -> Unit
+                else -> authSchemes.load(auth)
             }
 
             if (preEditor.getText() != r.scripts.pre.orEmpty()) preEditor.setText(r.scripts.pre.orEmpty())

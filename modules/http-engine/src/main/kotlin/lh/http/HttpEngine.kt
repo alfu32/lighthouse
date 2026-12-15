@@ -12,6 +12,11 @@ import lh.exec.HttpResponse
 import lh.exec.ProtocolEngine
 import lh.exec.ResolvedRequest
 import lh.model.HttpOptions
+import lh.model.TlsPolicy
+import lh.tls.OkHttpTls
+import lh.tls.TlsErrors
+import lh.tls.TlsLayers
+import javax.net.ssl.KeyManager
 import okhttp3.Call
 import okhttp3.EventListener
 import okhttp3.HttpUrl
@@ -38,28 +43,43 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
     override val id: String = "http"
     override val capabilities: Set<Capability> = setOf(Capability.SCRIPT_HOOKS, Capability.MOCKABLE)
 
-    private val client: OkHttpClient = buildClient(config)
-    private val tlsByVerify = ConcurrentHashMap<Boolean, TlsMaterial>()
+    private val basePolicy: TlsPolicy = basePolicy(config)
+    private val keyManagers: Array<KeyManager>? =
+        if (config.tls.clientCerts.isEmpty()) null else arrayOf(HostKeyManager(config.tls.clientCerts.map(::loadClientCert)))
+    private val client: OkHttpClient = buildClient(config, basePolicy, keyManagers)
+
+    /**
+     * The trust policy of one request: the runner's resolved policy ([ResolvedRequest.tls]) when present, otherwise the engine's base
+     * policy with the request's own options (`verifyTls`, `tls`) on top.
+     */
+    private fun policyFor(request: ResolvedRequest, o: HttpOptions): TlsPolicy {
+        request.tls?.let { return it }
+        var p = basePolicy
+        o.tls?.let { t ->
+            p = p.copy(
+                verify = t.verify ?: p.verify,
+                useSystemStore = t.useSystemStore ?: p.useSystemStore,
+                trustedCerts = (p.trustedCerts + t.trustedCerts.map { TlsLayers.absolute(it, null) }).distinct(),
+            )
+        }
+        if (o.tls?.verify == null) o.verifyTls?.let { p = p.copy(verify = it) }
+        return p
+    }
 
     /**
      * Per-request overrides (HttpOptions). Derived clients share the base client's connection pool and dispatcher;
      * OkHttp keys pooled connections by address (proxy, TLS factory), so differently configured requests never share a connection.
      * `timeoutMs` replaces the engine's per-hop call timeout (total time incl. body download).
      */
-    private fun clientFor(o: HttpOptions): OkHttpClient {
-        val tlsOverride = o.verifyTls != null && o.verifyTls != config.tls.verify
+    private fun clientFor(o: HttpOptions, policy: TlsPolicy): OkHttpClient {
+        val tlsOverride = policy != basePolicy
         if (o.timeoutMs == null && o.proxy == null && !tlsOverride) return client
         val b = client.newBuilder()
         o.timeoutMs?.let {
             require(it >= 0) { "timeoutMs must be >= 0" }
             b.callTimeout(it, TimeUnit.MILLISECONDS)
         }
-        if (tlsOverride) {
-            val verify = o.verifyTls!!
-            val m = tlsByVerify.getOrPut(verify) { buildTls(config.tls.copy(verify = verify)) }
-            b.sslSocketFactory(m.sslContext.socketFactory, m.trustManager)
-            b.hostnameVerifier(if (verify) DEFAULT_HOSTNAME_VERIFIER else javax.net.ssl.HostnameVerifier { _, _ -> true })
-        }
+        if (tlsOverride) OkHttpTls.apply(b, policy, keyManagers)
         o.proxy?.let { applyProxy(b, parseProxyUrl(it, config.proxy)) }
         return b.build()
     }
@@ -72,11 +92,13 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
             return@flow
         }
         val events: List<ExecEvent> = try {
-            runCancellable { calls -> perform(spec, calls) }
+            runCancellable { calls -> perform(request, spec, calls) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            listOf(ExecEvent.Failed(describe(e), e))
+            val target = runCatching { java.net.URI(spec.url.trim()) }.getOrNull()
+            val port = target?.let { if (it.port > 0) it.port else 443 } ?: -1
+            listOf(TlsErrors.failedEvent(e, target?.host, port, describe(e)))
         }
         events.forEach { emit(it) }
         if (events.none { it is ExecEvent.Failed }) emit(ExecEvent.Completed)
@@ -107,12 +129,15 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
         }
     }
 
-    private fun perform(spec: lh.model.HttpSpec, calls: Calls): List<ExecEvent> {
+    private fun perform(request: ResolvedRequest, spec: lh.model.HttpSpec, calls: Calls): List<ExecEvent> {
         val out = mutableListOf<ExecEvent>()
         val factory = RequestFactory(config, spec)
         val collector = TimingCollector()
         val opts = spec.options
-        val http = clientFor(opts)
+        val policy = policyFor(request, opts)
+        // the runner logs this itself when it resolved the policy; direct engine use still gets the line
+        if (!policy.verify && request.tls == null) out += ExecEvent.Log("warn", TlsPolicy.VERIFY_DISABLED_WARNING)
+        val http = clientFor(opts, policy)
         val follow = opts.followRedirects ?: config.followRedirects
         val maxRedirects = opts.maxRedirects ?: config.maxRedirects
         val redirectUrls = mutableListOf<String>()
@@ -238,9 +263,15 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
     }
 
     private companion object {
-        val DEFAULT_HOSTNAME_VERIFIER: javax.net.ssl.HostnameVerifier = OkHttpClient().hostnameVerifier
+        fun basePolicy(cfg: HttpEngineConfig): TlsPolicy {
+            val p = cfg.trust ?: TlsPolicy.DEFAULT
+            return p.copy(
+                verify = p.verify && cfg.tls.verify,
+                trustedCerts = (p.trustedCerts + cfg.tls.caCertPem.map { it.toAbsolutePath().normalize().toString() }).distinct(),
+            )
+        }
 
-        fun buildClient(cfg: HttpEngineConfig): OkHttpClient {
+        fun buildClient(cfg: HttpEngineConfig, policy: TlsPolicy, keyManagers: Array<KeyManager>?): OkHttpClient {
             val b = OkHttpClient.Builder()
                 .followRedirects(false)
                 .followSslRedirects(false)
@@ -256,14 +287,8 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
 
             applyProxy(b, cfg.proxy)
 
-            if (!cfg.tls.isDefault() || cfg.tls.protocols != null || cfg.tls.cipherSuites != null) {
-                if (!cfg.tls.isDefault()) {
-                    val tls = buildTls(cfg.tls)
-                    b.sslSocketFactory(tls.sslContext.socketFactory, tls.trustManager)
-                    if (!tls.verifyHostnames) b.hostnameVerifier { _, _ -> true }
-                }
-                b.connectionSpecs(connectionSpecs(cfg.tls))
-            }
+            OkHttpTls.apply(b, policy, keyManagers)
+            if (cfg.tls.protocols != null || cfg.tls.cipherSuites != null) b.connectionSpecs(connectionSpecs(cfg.tls))
             return b.build()
         }
     }

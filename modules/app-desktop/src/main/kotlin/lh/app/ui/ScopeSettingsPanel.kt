@@ -50,6 +50,12 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
     private val vars = KeyValueEditor(lh.app.vm.KvKind.VARIABLES, showSecret = true, keyHeader = "Variable")
     private val docs = Themes.newEditor("markdown")
     val tabs = JTabbedPane()
+    /** Certificate handling of this collection/folder (the "TLS" tab). */
+    val tls = TlsScopeEditor(
+        controller.tls.lists, { refs -> controller.tls.backend.describe(refs, model.root) }, controller.tls.target(model.root, model.folderPath),
+        effective = { draft -> controller.tls.effectiveScope(model.root, model.folderPath, draft) },
+        onChange = { c -> edit { it.copy(tls = c) } },
+    )
     private val scopeVars = lh.app.vm.ScopeVariables(controller, model)
     private var frozenVars: lh.vars.ResolvedVariables = scopeVars.context().freeze()
 
@@ -69,6 +75,7 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
         tabs.addTab("Auth", auth)
         tabs.addTab("Scripts", JTabbedPane(JTabbedPane.BOTTOM).apply { addTab("Pre-request", preEditor); addTab("Post-response", postEditor); addTab("Tests", testsEditor) })
         tabs.addTab("Variables", vars)
+        tabs.addTab("TLS", tls)
         tabs.addTab("Docs", docs)
         add(tabs, BorderLayout.CENTER)
         add(JPanel(BorderLayout()).apply { border = BorderFactory.createEmptyBorder(6, 0, 0, 0); add(errorLabel, BorderLayout.CENTER) }, BorderLayout.SOUTH)
@@ -171,6 +178,7 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
             if (testsEditor.getText() != d.scripts.tests.orEmpty()) testsEditor.setText(d.scripts.tests.orEmpty())
             vars.setRows(d.vars)
             if (docs.getText() != d.docs) docs.setText(d.docs)
+            tls.show(d.tls)
 
             // tab titles show what is defined here
             fun mark(title: String, count: Int?) = if (count == null || count == 0) title else "$title ($count)"
@@ -181,6 +189,7 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
             tabs.setTitleAt(idx("Auth"), if (d.auth !is lh.model.AuthSpec.Inherit) "Auth ●" else "Auth")
             tabs.setTitleAt(idx("Scripts"), mark("Scripts", listOfNotNull(d.scripts.pre, d.scripts.post, d.scripts.tests).count { it.isNotBlank() }))
             tabs.setTitleAt(idx("Variables"), mark("Variables", d.vars.size))
+            tabs.setTitleAt(idx("TLS"), if (d.tls?.isEmpty() == false) "TLS ●" else "TLS")
             tabs.setTitleAt(idx("Docs"), if (d.docs.isNotBlank()) "Docs ●" else "Docs")
         } finally { updating = false }
     }

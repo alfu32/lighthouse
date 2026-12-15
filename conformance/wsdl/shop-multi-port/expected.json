@@ -1,0 +1,258 @@
+{
+  "format": "wsdl",
+  "collection": {
+    "name": "Shop",
+    "root": {
+      "name": "Shop",
+      "description": "urn:shop",
+      "seq": null,
+      "items": [
+        {
+          "type": "folder",
+          "name": "Shop11",
+          "description": "Service ShopService, SOAP 1.1, http://127.0.0.1:8080/shop",
+          "seq": null,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "GetPrice",
+                "protocol": "soap",
+                "http": null,
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": {
+                  "url": "http://127.0.0.1:8080/shop",
+                  "version": "1.1",
+                  "action": "urn:shop#GetPrice",
+                  "envelope": "",
+                  "body": "<m:GetPrice xmlns:m=\"urn:shop\">\n  <!--Zero or more repetitions:-->\n  <m:item>\n    <m:sku>?</m:sku>\n    <m:qty>0</m:qty>\n    <!--Optional:-->\n    <m:note>?</m:note>\n    <!--Optional:-->\n    <m:child/>\n  </m:item>\n  <m:currency>EUR</m:currency>\n  <m:gross>false</m:gross>\n  <m:at>2000-01-01T00:00:00Z</m:at>\n</m:GetPrice>",
+                  "operation": "",
+                  "namespace": "",
+                  "parameters": [],
+                  "soapHeaders": [],
+                  "headers": [],
+                  "security": null,
+                  "attachments": [],
+                  "failOnFault": true,
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  }
+                },
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": "Price of a basket."
+              },
+              "examples": [],
+              "seq": null
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": [],
+          "body": null,
+          "query": []
+        },
+        {
+          "type": "folder",
+          "name": "Shop12",
+          "description": "Service ShopService, SOAP 1.2, http://127.0.0.1:8080/shop12",
+          "seq": null,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "GetPrice",
+                "protocol": "soap",
+                "http": null,
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": {
+                  "url": "http://127.0.0.1:8080/shop12",
+                  "version": "1.2",
+                  "action": "urn:shop#GetPrice12",
+                  "envelope": "",
+                  "body": "<m:GetPrice xmlns:m=\"urn:shop\">\n  <!--Zero or more repetitions:-->\n  <m:item>\n    <m:sku>?</m:sku>\n    <m:qty>0</m:qty>\n    <!--Optional:-->\n    <m:note>?</m:note>\n    <!--Optional:-->\n    <m:child/>\n  </m:item>\n  <m:currency>EUR</m:currency>\n  <m:gross>false</m:gross>\n  <m:at>2000-01-01T00:00:00Z</m:at>\n</m:GetPrice>",
+                  "operation": "",
+                  "namespace": "",
+                  "parameters": [],
+                  "soapHeaders": [],
+                  "headers": [],
+                  "security": null,
+                  "attachments": [],
+                  "failOnFault": true,
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  }
+                },
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": "Price of a basket."
+              },
+              "examples": [],
+              "seq": null
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": [],
+          "body": null,
+          "query": []
+        },
+        {
+          "type": "folder",
+          "name": "Calc",
+          "description": "Service ShopService, SOAP 1.1, http://127.0.0.1:8080/calc",
+          "seq": null,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Add",
+                "protocol": "soap",
+                "http": null,
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": {
+                  "url": "http://127.0.0.1:8080/calc",
+                  "version": "1.1",
+                  "action": "",
+                  "envelope": "",
+                  "body": "<m:Add xmlns:m=\"urn:calc\">\n  <a>0</a>\n  <b>0</b>\n</m:Add>",
+                  "operation": "",
+                  "namespace": "",
+                  "parameters": [],
+                  "soapHeaders": [],
+                  "headers": [],
+                  "security": null,
+                  "attachments": [],
+                  "failOnFault": true,
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  }
+                },
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": null
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": [],
+          "body": null,
+          "query": []
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": [],
+      "body": null,
+      "query": []
+    }
+  },
+  "environments": [],
+  "diagnostics": [
+    {
+      "severity": "WARNING",
+      "where": "HttpGetOnly",
+      "message": "port skipped: it has no SOAP binding (HTTP GET/POST and MIME bindings are not imported)"
+    }
+  ]
+}

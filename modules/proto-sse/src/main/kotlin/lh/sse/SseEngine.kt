@@ -49,7 +49,7 @@ class SseEngine(val config: SseEngineConfig = SseEngineConfig(), private val cli
         if (spec == null) { emit(ExecEvent.Failed("Request '${request.request.name}' has no sse section")); return@flow }
         var firstResponse = true
         try {
-            client.stream(spec, SseLimits.of(spec, config.limits)).collect { s ->
+            client.stream(spec, SseLimits.of(spec, config.limits), request.tls).collect { s ->
                 when (s) {
                     is SseSignal.Connecting -> emit(ExecEvent.Log("info", "connecting (attempt ${s.attempt}) ${spec.method.uppercase()} ${s.url}" +
                         (s.lastEventId?.let { " Last-Event-ID=$it" } ?: "")))
@@ -68,7 +68,7 @@ class SseEngine(val config: SseEngineConfig = SseEngineConfig(), private val cli
                     is SseSignal.Reconnecting -> emit(ExecEvent.Log("sse.reconnect", "attempt ${s.attempt} in ${s.delayMs} ms (${s.reason})" +
                         (s.lastEventId?.let { ", Last-Event-ID=$it" } ?: "")))
                     is SseSignal.Closed -> { emit(ExecEvent.Log("info", "closed: ${s.reason} — ${s.detail}")); emit(ExecEvent.Completed) }
-                    is SseSignal.Failed -> emit(ExecEvent.Failed(s.error, s.cause))
+                    is SseSignal.Failed -> emit(ExecEvent.Failed(s.error, s.cause, s.tls))
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {

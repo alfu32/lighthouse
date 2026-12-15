@@ -31,7 +31,7 @@ sealed interface OAuthStatus {
     data object Idle : OAuthStatus
     data class Working(val what: String) : OAuthStatus
     data class Ok(val message: String) : OAuthStatus
-    data class Error(val message: String) : OAuthStatus
+    data class Error(val message: String, /** Set when the token or discovery call failed on certificate trust. */ val tls: lh.exec.TlsFailure? = null) : OAuthStatus
 }
 
 data class OAuthUiState(
@@ -66,6 +66,8 @@ data class OAuthUiState(
  * (so an OAuth config inherited from a folder or collection works too), and show the redacted flow trace.
  */
 class OAuthTabModel(private val controller: AppController, private val tab: RequestTabModel) {
+    /** The request this model serves (the trust card of a failed token call offers "for this request / collection"). */
+    val requestTab: RequestTabModel get() = tab
     private val _state = MutableStateFlow(OAuthUiState())
     val state: StateFlow<OAuthUiState> = _state
     @Volatile private var job: Job? = null
@@ -131,7 +133,7 @@ class OAuthTabModel(private val controller: AppController, private val tab: Requ
         if (!quiet) _state.update { it.copy(configured = true, status = OAuthStatus.Working(what), prompt = null) }
         val j = controller.scope.launch {
             try { block(raw) } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                _state.update { it.copy(status = OAuthStatus.Error(e.oauthMessage()), prompt = null, trace = controller.oauth.trace.toText()) }
+                _state.update { it.copy(status = OAuthStatus.Error(e.oauthMessage(), controller.tls.failureOf(e)), prompt = null, trace = controller.oauth.trace.toText()) }
             }
         }
         job = j

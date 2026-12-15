@@ -4,6 +4,7 @@ dependencies {
     implementation(projects.coreModel)
     implementation(projects.coreVars)
     implementation(projects.storage)
+    implementation(projects.coreTls)
     implementation(projects.httpEngine)
     implementation(projects.lhEditor)
     implementation(projects.importers)
@@ -11,11 +12,27 @@ dependencies {
     implementation(projects.runner)
     implementation(projects.reporters)
     implementation(projects.mockEngine)
+    implementation(projects.mockIdp)
+    implementation(projects.codegen)
     implementation(projects.coreAuth)
     implementation(projects.scriptQuickjs)
     implementation(projects.git)
+    // protocol editors (lh.app.proto) use the schema services and interactive sessions; the engines also load via ServiceLoader
+    implementation(projects.protoGraphql)
+    implementation(projects.protoGrpc)
+    implementation(projects.protoWs)
+    implementation(projects.protoSse)
+    implementation(projects.protoNet)
+    implementation(projects.netSession)     // negotiation designer (lh.app.session)
+    implementation(projects.protoSocketio)
+    implementation(projects.protoSoap)
+    implementation(projects.protoMqtt)
+    implementation(projects.protoMcp)
+    implementation(projects.protoAi)
     implementation(libs.kotlinx.coroutines.core)
     implementation("com.formdev:flatlaf:3.7.2")
+    testImplementation(libs.okhttp.mockwebserver3)
+    testImplementation(libs.grpc.netty.shaded)
 }
 
 // Shown in the window title and About box; the release workflow passes -Plh.version=<tag without the leading v>.
@@ -49,11 +66,22 @@ tasks.register<Test>("guiTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     systemProperty("lh.gui.test", "true")
-    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest") }
+    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest") }
     useJUnitPlatform()
 }
 
 tasks.withType<Test> { jvmArgs("--enable-native-access=ALL-UNNAMED") }
+
+// Renders every protocol editor (GraphQL, gRPC, WebSocket, SSE, TCP) with a live result against local servers:
+//   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:protoShots      -> docs/proto-*.png
+tasks.register<JavaExec>("protoShots") {
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = testRuntime
+    mainClass.set("lh.app.proto.ProtoScreenshotKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    args(layout.projectDirectory.dir("docs").asFile.absolutePath, providers.gradleProperty("shot.theme").orElse("light").get())
+}
 
 // Renders the folder settings tab, the request editor's inherited view and the raw-text variable/header editors.
 //   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:settingsShots
@@ -66,4 +94,36 @@ tasks.register<JavaExec>("settingsShots") {
     val dir = layout.projectDirectory.dir("docs").asFile.absolutePath
     val theme = providers.gradleProperty("shot.theme").orElse("light")
     args("$dir/settings-tab.png", "$dir/inherited.png", "$dir/text-vars-yaml.png", "$dir/text-headers.png", theme.get())
+}
+
+// Renders the TLS screens: Preferences > Security, the trust card of a failed request, the collection's TLS tab.
+//   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:tlsShots
+tasks.register<JavaExec>("tlsShots") {
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = testRuntime
+    mainClass.set("lh.app.TlsScreenshotKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    val dir = layout.projectDirectory.dir("docs").asFile.absolutePath
+    val theme = providers.gradleProperty("shot.theme").orElse("light")
+    args("$dir/tls-security.png", "$dir/tls-failure-card.png", "$dir/tls-collection-tab.png", theme.get())
+}
+
+// Fake MCP server and fake LLM providers for the MCP / AI editor tests (shared with proto-mcp, proto-ai and e2e).
+kotlin.sourceSets["test"].kotlin.srcDir("../proto-mcp/src/testFixtures/kotlin")
+kotlin.sourceSets["test"].kotlin.srcDir("../proto-ai/src/testFixtures/kotlin")
+
+// Fake MQTT broker and fake Socket.IO server for the view-model tests, shared with the proto-mqtt / proto-socketio unit tests.
+kotlin.sourceSets["test"].kotlin.srcDir("../proto-mqtt/src/testFixtures/kotlin")
+kotlin.sourceSets["test"].kotlin.srcDir("../proto-socketio/src/testFixtures/kotlin")
+
+// Negotiation designer: step-through run against a scripted mail server, widget checks and docs/session-designer.png.
+//   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:sessionShots
+tasks.register<JavaExec>("sessionShots") {
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = testRuntime
+    mainClass.set("lh.app.session.SessionScreenshotKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    args(layout.projectDirectory.file("docs/session-designer.png").asFile.absolutePath, providers.gradleProperty("shot.theme").orElse("light").get())
 }

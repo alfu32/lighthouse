@@ -41,7 +41,8 @@
                 "maxRedirects": null,
                 "timeoutMs": null,
                 "verifyTls": null,
-                "proxy": null
+                "proxy": null,
+                "tls": null
               },
               "inheritBody": false
             },
@@ -50,6 +51,12 @@
             "websocket": null,
             "sse": null,
             "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": null,
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
             "auth": {
               "type": "bearer",
               "token": "abc123"
@@ -86,7 +93,8 @@
                 "maxRedirects": null,
                 "timeoutMs": null,
                 "verifyTls": null,
-                "proxy": null
+                "proxy": null,
+                "tls": null
               },
               "inheritBody": false
             },
@@ -95,6 +103,12 @@
             "websocket": null,
             "sse": null,
             "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": null,
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
             "auth": {
               "type": "inherit"
             },

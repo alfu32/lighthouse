@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:calc:types" xmlns:t="urn:calc:types" elementFormDefault="qualified">
+  <xs:simpleType name="Unit"><xs:restriction base="xs:string"><xs:enumeration value="metre"/><xs:enumeration value="foot"/></xs:restriction></xs:simpleType>
+  <xs:complexType name="Quantity">
+    <xs:sequence><xs:element name="value" type="xs:double"/><xs:element name="unit" type="t:Unit"/></xs:sequence>
+  </xs:complexType>
+  <xs:element name="Convert">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="from" type="t:Quantity"/>
+        <xs:element name="to" type="t:Unit"/>
+        <xs:element name="precision" type="xs:int" minOccurs="0"/>
+        <xs:choice><xs:element name="roundUp" type="xs:boolean"/><xs:element name="roundDown" type="xs:boolean"/></xs:choice>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="ConvertResult" type="t:Quantity"/>
+</xs:schema>

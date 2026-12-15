@@ -1,0 +1,36 @@
+id: modbus
+name: Modbus/TCP
+rfc: Modbus Application Protocol 1.1b3, Modbus Messaging on TCP/IP
+defaultPort: 502
+status: full
+summary: Read Holding Registers (function 3); returns the register bytes and the first register value.
+coverage: Function code 3 only; exception responses fail with the exception code. Registers come back as hex (modbus.registers) plus the first one as a number.
+session:
+  framing: 'length:4,2,be,0'
+  export: [modbus.registers]
+  params:
+    - {name: unit, default: "1", type: int, description: Unit (slave) id}
+    - {name: address, default: "0", type: int, description: First register (zero based)}
+    - {name: count, default: "2", type: int, description: Number of registers (1-125)}
+  states:
+    - name: read
+      steps:
+        - {op: send, name: read holding registers, encoding: template, payload: '@{u16(1)}@{u16(0)}@{u16(6)}@{u8(${unit|raw})}\x03@{u16(${address|raw})}@{u16(${count|raw})}'}
+        - op: expect
+          hex: '00 01 00 00'
+          captures:
+            - {var: modbus.function, offset: "7", length: "1", as: uint, required: true}
+            - {var: n, offset: "8", length: "1", as: uint, required: true}
+        - {op: branch, cases: [{when: '${modbus.function} > 127', goto: exception}]}
+        - op: match
+          encoding: hex
+          value: '${last.hex}'
+          captures:
+            - {var: modbus.registers, offset: "9", length: '${n}', as: hex, required: true}
+            - {var: modbus.first, offset: "9", length: "2", as: uint}
+        - {op: set, var: expected, value: "0"}
+        - {op: incr, var: expected, value: '${count}*2'}
+        - {op: assert, name: byte count matches the request, when: '${n} == ${expected}'}
+    - name: exception
+      steps:
+        - {op: fail, message: 'Modbus exception ${n} (1 illegal function, 2 illegal data address, 3 illegal data value, 4 device failure)'}

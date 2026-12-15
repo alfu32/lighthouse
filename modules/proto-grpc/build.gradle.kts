@@ -2,6 +2,7 @@ plugins { id("lighthouse.kotlin-library") }
 dependencies {
     api(projects.coreModel)
     api(projects.coreVars)
+    api(projects.coreTls)
     api(libs.kotlinx.coroutines.core)
     api(libs.grpc.okhttp)
     api(libs.grpc.protobuf)

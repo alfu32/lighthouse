@@ -52,6 +52,15 @@ internal object Transports {
         trySend(ExecEvent.Message(dir, text.toByteArray(Charsets.UTF_8), (System.nanoTime() - t0) / 1_000_000))
     }
 
+    /** The structured failure when [cause] is an untrusted server certificate (FR-TLS-04), else null. */
+    private fun trustFailure(cause: Throwable?, url: String): ExecEvent.Failed? {
+        if (cause == null) return null
+        val u = runCatching { java.net.URI(url) }.getOrNull()
+        val port = u?.let { if (it.port > 0) it.port else 443 } ?: -1
+        val f = lh.tls.TlsErrors.failureOf(cause, u?.host, port) ?: return null
+        return ExecEvent.Failed(f.message, cause, f)
+    }
+
     /**
      * WebSocket subscription. [legacy] selects the `graphql-ws` (subscriptions-transport-ws) protocol; otherwise `graphql-transport-ws`.
      * Emits one IN message per `next`/`data` payload; control frames become Log events. Completes when the server completes
@@ -65,9 +74,9 @@ internal object Transports {
         val rb = Request.Builder().url(wsUrl(p.url)).header("Sec-WebSocket-Protocol", subprotocol)
         p.headers.forEach { (k, v) -> rb.addHeader(k, v) }
 
-        fun finish(error: String? = null) {
+        fun finish(error: String? = null, cause: Throwable? = null) {
             if (!finished.compareAndSet(false, true)) return
-            if (error != null) trySend(ExecEvent.Failed(error)) else trySend(ExecEvent.Completed)
+            if (error != null) trySend(trustFailure(cause, p.url) ?: ExecEvent.Failed(error, cause)) else trySend(ExecEvent.Completed)
             close()
         }
 
@@ -130,7 +139,7 @@ internal object Transports {
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 val status = response?.let { " (HTTP ${it.code})" } ?: ""
-                finish("WebSocket failure$status: ${t.message ?: t.javaClass.simpleName}")
+                finish("WebSocket failure$status: ${t.message ?: t.javaClass.simpleName}", t)
             }
         }
         trySend(ExecEvent.Log("info", "connecting to ${wsUrl(p.url)} using $subprotocol"))
@@ -162,9 +171,9 @@ internal object Transports {
         p.headers.forEach { (k, v) -> rb.header(k, v) }
         val call = client.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).callTimeout(0, TimeUnit.MILLISECONDS).build().newCall(rb.build())
 
-        fun finish(error: String? = null) {
+        fun finish(error: String? = null, cause: Throwable? = null) {
             if (!finished.compareAndSet(false, true)) return
-            if (error != null) trySend(ExecEvent.Failed(error)) else trySend(ExecEvent.Completed)
+            if (error != null) trySend(trustFailure(cause, p.url) ?: ExecEvent.Failed(error, cause)) else trySend(ExecEvent.Completed)
             close()
         }
 
@@ -172,7 +181,7 @@ internal object Transports {
         msg(Direction.OUT, body, t0)
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                if (finished.get() || call.isCanceled()) finish() else finish("SSE failure: ${e.message ?: e.javaClass.simpleName}")
+                if (finished.get() || call.isCanceled()) finish() else finish("SSE failure: ${e.message ?: e.javaClass.simpleName}", e)
             }
 
             override fun onResponse(call: Call, response: Response) {

@@ -4,7 +4,6 @@ import kotlinx.coroutines.runBlocking
 import lh.auth.NoBrowserLauncher
 import lh.auth.SystemBrowserLauncher
 import lh.http.HttpEngineConfig
-import lh.http.TlsOptions
 import lh.report.ConsoleReporter
 import lh.report.HtmlReporter
 import lh.report.JUnitReporter
@@ -63,6 +62,16 @@ data class RunConfig(
     val withMock: List<Path> = emptyList(),
     /** KeePass databases whose entries resolve `{{kp:Group/Entry#Field}}`. */
     val keepass: KeePassOptions = KeePassOptions(),
+    /** Mock OAuth/OIDC provider config started before the run; its endpoints are `{{idp.issuer}}`, `{{idp.token_url}}`, ... */
+    val withIdp: Path? = null,
+    /** Run top-level folders concurrently with this many workers (1 = sequential). See [ParallelRuns]. */
+    val parallel: Int = 1,
+    /** `--cacert`: extra trusted certificate files or directories for this run (FR-TLS-06). */
+    val cacerts: List<Path> = emptyList(),
+    /** `--no-system-trust-store`. */
+    val noSystemTrustStore: Boolean = false,
+    /** `--require-tls-verify`: a run in which any request has verification disabled is refused with exit code 3. */
+    val requireTlsVerify: Boolean = false,
 )
 
 /** `lh run` without Clikt: testable, no AWT/Swing anywhere (FR-RUN-06). Returns the process exit code. */
@@ -103,10 +112,29 @@ object RunService {
 
         val trusted = cfg.trust || environment["LH_TRUST"] == "1"
         val compatMode = try { CompatMode.parse(cfg.compat) } catch (e: IllegalArgumentException) { throw ConfigError(e.message ?: "bad --compat") }
-        val engines = Engines.default(HttpEngineConfig(tls = TlsOptions(verify = !cfg.insecure), cookieStore = lh.http.InMemoryCookieStore()))
+        // TLS trust (FR-TLS): app settings < collection < folders < request < command line. `basePolicy` serves calls that belong
+        // to no single request (OAuth token and discovery calls, requests sent by scripts).
+        val tlsOptions = TlsService.withEnvironment(TlsCliOptions(cfg.insecure, cfg.cacerts, cfg.noSystemTrustStore), environment)
+        val tlsOverride = TlsService.overrideLayer(tlsOptions)
+        val tlsApp = TlsService.appLayer(environment)
+        val tlsExtra = listOfNotNull(tlsOverride?.let { lh.tls.TlsLayer(it, null, "command line") })
+        val basePolicy = try {
+            lh.tls.TlsLayers.resolve(lh.storage.TlsInheritance.layers(collection.root, collection.config, emptyList(), null, tlsApp) + tlsExtra)
+        } catch (e: IllegalArgumentException) { throw ConfigError(e.message ?: "invalid TLS settings") }
+        if (cfg.requireTlsVerify) {
+            val off = plan.items.mapNotNull { item ->
+                val x = try { lh.storage.TlsInheritance.explain(collection, item.path, extra = tlsExtra, app = tlsApp) } catch (e: IllegalArgumentException) { throw ConfigError(e.message ?: "invalid TLS settings") }
+                if (x.policy.verify) null else item.path to x.verifyOrigin
+            }
+            if (off.isNotEmpty()) throw ConfigError(
+                "--require-tls-verify: TLS certificate verification is disabled for ${off.size} request(s), e.g. ${off.first().first} (set by ${off.first().second}); nothing was run",
+            )
+        }
+        val engines = Engines.default(HttpEngineConfig(trust = basePolicy, cookieStore = lh.http.InMemoryCookieStore()))
         var scriptEngine: QuickJsScriptEngine? = null
         var mocks: MockHost? = null
         var keepass: KeePassSession? = null
+        var idp: lh.idp.MockIdp? = null
         try {
             keepass = KeePassSession.open(cfg.keepass, environment, stdin) { err.println("warning: $it") }
             val mockVars = LinkedHashMap<String, String>()
@@ -120,16 +148,23 @@ object RunService {
                     mockVars.putIfAbsent("mockUrl", st.baseUrl.orEmpty())
                 }
             }
+            cfg.withIdp?.let { f ->
+                val started = IdpService.startIdp(IdpService.load(f, null)).also { idp = it }
+                err.println("mock IdP started at ${started.baseUrl} (issuer ${started.endpoints.issuer})")
+                mockVars.putAll(IdpService.variables(started))
+                if (!started.config.autoApprove) err.println("note: the IdP config has autoApprove off; interactive grants (authorization code, device) will wait for a person")
+            }
+            if (cfg.parallel < 1) throw ConfigError("--parallel must be 1 or more")
             val hooks: ScriptHooks = if (!trusted) NoScriptHooks else try {
-                scriptEngine = QuickJsScriptEngine(poolSize = 1)
-                ScriptSessionHooks(scriptEngine, EngineHttpBridge(engines.getValue("http")), compatMode)
+                val se = QuickJsScriptEngine(poolSize = cfg.parallel.coerceIn(1, 16)).also { scriptEngine = it }
+                ScriptSessionHooks(se, EngineHttpBridge(engines.getValue("http")), compatMode)
             } catch (e: Throwable) {
                 err.println("warning: scripting unavailable (${e.message?.lineSequence()?.firstOrNull()}); run `lh doctor`. Scripts are skipped.")
                 NoScriptHooks
             }
             val oauth = OAuthRuntime(
-                EngineTokenHttp(engines.getValue("http")), collection.config.name, OAuthRuntime.storeFor(collection.root, environment),
-                browser = if (cfg.openBrowser) SystemBrowserLauncher else NoBrowserLauncher,
+                EngineTokenHttp(engines.getValue("http"), tls = basePolicy), collection.config.name, OAuthRuntime.storeFor(collection.root, environment),
+                browser = (if (cfg.openBrowser) SystemBrowserLauncher else NoBrowserLauncher).let { b -> idp?.let { MockIdpBrowser(it, b) } ?: b },
                 prompt = { err.println(it) },
                 pasteCallback = cfg.oauthCallbackUrl?.let { url -> { url } },
                 allowInsecure = environment["LH_OAUTH_ALLOW_INSECURE"] == "1",
@@ -137,11 +172,14 @@ object RunService {
             val options = RunOptions(
                 environmentName = environmentModel?.name, iterations = cfg.iterations, data = data, delayMs = cfg.delayMs, bail = cfg.bail,
                 timeoutMs = cfg.timeoutMs, vars = mockVars + cfg.vars, secrets = secrets, scriptsTrusted = trusted, seed = cfg.seed, secretProviders = keepass?.providers,
+                tlsApp = tlsApp, tlsOverride = tlsOverride,
             )
-            val report = try { runBlocking { Runner(engines, hooks, AuthApplier(oauth)).run(plan, environmentModel, options) } } catch (e: lh.runner.SecretResolutionException) {
+            val report = try { runBlocking { ParallelRuns.run(plan, cfg.parallel) { part -> Runner(engines, hooks, AuthApplier(oauth)).run(part, environmentModel, options) } } } catch (e: lh.runner.SecretResolutionException) {
                 throw ConfigError(e.message ?: "secret reference could not be resolved")
             }
             emit(report, cfg, out, err)
+            // reports written to files or machine formats on stdout: the warning must still be seen by a person
+            if (cfg.out != null || "console" !in cfg.reporters) report.tlsWarning?.let { err.println(it) }
             if (unreadable > 0) {
                 err.println("error: $unreadable file(s) in the collection could not be read and were not run (exit code $EXIT_CONFIG)")
                 return maxOf(report.exitCode, EXIT_CONFIG)
@@ -149,6 +187,7 @@ object RunService {
             return report.exitCode
         } finally {
             mocks?.close()
+            runCatching { idp?.close() }
             keepass?.close()
             scriptEngine?.close()
             engines.values.forEach { (it as? AutoCloseable)?.close() }
@@ -160,7 +199,9 @@ object RunService {
         "json" -> JsonReporter()
         "junit" -> JUnitReporter()
         "html" -> HtmlReporter()
-        else -> throw ConfigError("unknown reporter '$id' (console, json, junit, html)")
+        "tap" -> lh.report.TapReporter()
+        "github" -> lh.report.GitHubReporter()
+        else -> throw ConfigError("unknown reporter '$id' (console, json, junit, html, tap, github)")
     }
 
     private fun emit(report: lh.report.RunReport, cfg: RunConfig, out: PrintStream, err: PrintStream) {

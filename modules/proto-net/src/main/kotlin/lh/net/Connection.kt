@@ -18,17 +18,10 @@ import java.net.Proxy
 import java.net.Socket
 import java.net.SocketException
 import java.net.SocketTimeoutException
-import java.nio.file.Files
 import java.nio.file.Paths
-import java.security.KeyStore
-import java.security.cert.CertificateFactory
-import java.security.cert.X509Certificate
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
-import javax.net.ssl.TrustManager
-import javax.net.ssl.TrustManagerFactory
-import javax.net.ssl.X509TrustManager
 
 /**
  * Transport abstraction (03 §5.3.1 layer 1). Blocking; one reader and one writer at a time.
@@ -52,13 +45,22 @@ interface Connection : Closeable {
 
     /** Starts a TLS client handshake on the existing TCP connection. [serverName] is used for SNI and host verification. */
     fun upgradeTls(tls: NetTls, serverName: String)
+
+    /** As [upgradeTls], judging the server by [policy] (FR-TLS) when given. Implementations without their own trust handling ignore it. */
+    fun upgradeTls(tls: NetTls, serverName: String, policy: lh.model.TlsPolicy?) = upgradeTls(tls, serverName)
+
+    /** The negotiated TLS session (protocol, cipher, peer chain), or null when the connection is not TLS. */
+    fun tlsSession(): javax.net.ssl.SSLSession? = null
+
+    /** Negotiated ALPN protocol, or null. */
+    fun alpn(): String? = null
 }
 
 object Connections {
     data class Opened(val connection: Connection, val dnsMs: Long, val connectMs: Long, val tlsMs: Long)
 
-    /** Opens the transport described by [spec] ("tcp", "tls" or "udp"), performing the TLS handshake for "tls". */
-    fun open(spec: NetSpec): Opened {
+    /** Opens the transport described by [spec] ("tcp", "tls" or "udp"), performing the TLS handshake for "tls" under [policy] (null = the spec's own). */
+    fun open(spec: NetSpec, policy: lh.model.TlsPolicy? = null): Opened {
         val t0 = System.nanoTime()
         val addrs = resolve(spec.host, spec.ipVersion, spec.proxy != null)
         val dnsMs = ms(t0)
@@ -70,7 +72,7 @@ object Connections {
                 var tlsMs = 0L
                 if (spec.transport.equals("tls", true)) {
                     val t2 = System.nanoTime()
-                    try { conn.upgradeTls(spec.tls, spec.tls.sni ?: spec.host) } catch (e: Throwable) { runCatching { conn.close() }; throw e }
+                    try { conn.upgradeTls(spec.tls, spec.tls.sni ?: spec.host, policy) } catch (e: Throwable) { runCatching { conn.close() }; throw e }
                     tlsMs = ms(t2)
                 }
                 Opened(conn, dnsMs, connectMs, tlsMs)
@@ -113,15 +115,21 @@ internal class TcpConnection private constructor(private var socket: Socket, ove
 
     override fun shutdownOutput() { runCatching { socket.shutdownOutput() } }
 
-    override fun upgradeTls(tls: NetTls, serverName: String) {
+    override fun upgradeTls(tls: NetTls, serverName: String) = upgradeTls(tls, serverName, null)
+
+    override fun upgradeTls(tls: NetTls, serverName: String, policy: lh.model.TlsPolicy?) {
         check(socket !is SSLSocket) { "already TLS" }
-        val ctx = TlsSupport.context(tls)
+        val effective = policy ?: TlsSupport.specPolicy(tls)
+        val ctx = try { TlsSupport.context(tls, effective) } catch (e: IllegalArgumentException) { throw NetException(e.message ?: "invalid TLS settings", e) }
         val ssl = ctx.socketFactory.createSocket(socket, serverName, socket.port, true) as SSLSocket
-        TlsSupport.configure(ssl, tls, serverName)
+        TlsSupport.configure(ssl, tls, serverName, effective.verify)
         ssl.soTimeout = 10_000
         try { ssl.startHandshake() } catch (e: IOException) { runCatching { ssl.close() }; throw NetException("TLS handshake with $serverName failed: ${e.message}", e) }
         socket = ssl; input = ssl.inputStream; output = ssl.outputStream
     }
+
+    override fun tlsSession(): javax.net.ssl.SSLSession? = (socket as? SSLSocket)?.session
+    override fun alpn(): String? = (socket as? SSLSocket)?.applicationProtocol?.takeIf { it.isNotEmpty() }
 
     override fun close() { runCatching { socket.close() } }
 
@@ -279,17 +287,20 @@ internal class UdpConnection(
 }
 
 internal object TlsSupport {
-    fun context(tls: NetTls): SSLContext {
-        val ctx = SSLContext.getInstance("TLS")
-        ctx.init(null, arrayOf(trustManager(tls)), null)
-        return ctx
-    }
+    /** The policy a spec asks for on its own: `verify` and `caCertPem` on top of the default policy (JVM + OS stores). */
+    fun specPolicy(tls: NetTls): lh.model.TlsPolicy = lh.model.TlsPolicy(
+        verify = tls.verify,
+        trustedCerts = tls.caCertPem.filter { it.isNotBlank() }.map { Paths.get(it).toAbsolutePath().normalize().toString() },
+    )
 
-    fun configure(ssl: SSLSocket, tls: NetTls, serverName: String) {
+    /** Server trust follows the shared policy of `lh.tls` (FR-TLS): [policy] when the runner resolved one, else [specPolicy]. */
+    fun context(tls: NetTls, policy: lh.model.TlsPolicy? = null): SSLContext = lh.tls.TlsTrust.cached(policy ?: specPolicy(tls)).sslContext
+
+    fun configure(ssl: SSLSocket, tls: NetTls, serverName: String, verify: Boolean = tls.verify) {
         val p = ssl.sslParameters
         // SNI is never sent for IP literals (RFC 6066).
         if (!isIpLiteral(serverName)) p.serverNames = listOf(SNIHostName(serverName))
-        if (tls.verify) p.endpointIdentificationAlgorithm = "HTTPS"
+        if (verify) p.endpointIdentificationAlgorithm = "HTTPS"
         if (tls.alpn.isNotEmpty()) p.applicationProtocols = tls.alpn.toTypedArray()
         tls.protocols?.let { p.protocols = it.toTypedArray() }
         tls.cipherSuites?.let { p.cipherSuites = it.toTypedArray() }
@@ -298,35 +309,4 @@ internal object TlsSupport {
     }
 
     fun isIpLiteral(h: String) = ':' in h || Regex("\\d{1,3}(\\.\\d{1,3}){3}").matches(h)
-
-    private fun trustManager(tls: NetTls): X509TrustManager {
-        if (!tls.verify) return object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
-            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        }
-        val system = systemTrust(null)
-        if (tls.caCertPem.isEmpty()) return system
-        val ks = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
-        val cf = CertificateFactory.getInstance("X.509")
-        var n = 0
-        for (path in tls.caCertPem) {
-            Files.newInputStream(Paths.get(path)).use { ins -> cf.generateCertificates(ins).forEach { ks.setCertificateEntry("lh-ca-${n++}", it) } }
-        }
-        require(n > 0) { "no certificates found in ${tls.caCertPem}" }
-        val custom = systemTrust(ks)
-        return object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = system.checkClientTrusted(chain, authType)
-            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-                try { custom.checkServerTrusted(chain, authType) } catch (e: java.security.cert.CertificateException) { system.checkServerTrusted(chain, authType) }
-            }
-            override fun getAcceptedIssuers(): Array<X509Certificate> = system.acceptedIssuers + custom.acceptedIssuers
-        }
-    }
-
-    private fun systemTrust(ks: KeyStore?): X509TrustManager {
-        val f = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-        f.init(ks)
-        return f.trustManagers.filterIsInstance<X509TrustManager>().first()
-    }
 }

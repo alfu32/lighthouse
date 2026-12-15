@@ -31,8 +31,8 @@ class WebSocketEngine(val config: WsEngineConfig = WsEngineConfig()) : ProtocolE
     override val capabilities: Set<Capability> = setOf(Capability.STREAMING, Capability.INTERACTIVE)
 
     /** Creates an interactive session for [spec] (same config as [execute]). */
-    fun newSession(spec: lh.model.WebSocketSpec, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) =
-        WebSocketSession(spec, config, scope)
+    fun newSession(spec: lh.model.WebSocketSpec, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO), tls: lh.model.TlsPolicy? = null) =
+        WebSocketSession(spec, config, scope, tls = tls)
 
     override fun execute(request: ResolvedRequest): Flow<ExecEvent> = channelFlow {
         val spec = request.request.websocket
@@ -47,7 +47,7 @@ class WebSocketEngine(val config: WsEngineConfig = WsEngineConfig()) : ProtocolE
         } catch (e: IllegalArgumentException) { send(ExecEvent.Failed(e.message ?: "invalid message", e)); return@channelFlow }
 
         val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val session = WebSocketSession(spec, config, sessionScope)
+        val session = WebSocketSession(spec, config, sessionScope, tls = request.tls)
         val inbound = Channel<Unit>(Channel.UNLIMITED)
         try {
             // Subscribe before connecting so nothing is missed (the flow also replays).

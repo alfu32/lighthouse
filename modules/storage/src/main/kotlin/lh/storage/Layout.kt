@@ -17,11 +17,13 @@ object Layout {
     const val ENV_DIR = "environments"
     const val ENV_SUFFIX = ".env.yaml"
     const val SECRETS_SUFFIX = ".secrets"
+    /** Collection-level trusted certificates (TLS); not a request folder. */
+    const val CERTS_DIR = "certs"
     val IGNORED_DIRS = setOf("node_modules", "build", "target", "dist")
     val GITIGNORE_LINES = listOf("*.secrets", ".lighthouse/", "*.lhtmp")
 
     fun isIgnoredDir(name: String, atRoot: Boolean) =
-        name.startsWith(".") || name in IGNORED_DIRS || (atRoot && name == ENV_DIR)
+        name.startsWith(".") || name in IGNORED_DIRS || (atRoot && (name == ENV_DIR || name == CERTS_DIR))
 
     fun slug(name: String, fallback: String = "request"): String {
         val s = name.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-').take(80).trim('-')
@@ -59,6 +61,8 @@ data class CollectionConfig(
     val body: Body? = null,
     /** Default query parameters added to every HTTP request; a request's own parameter of the same name replaces them. */
     val query: List<KeyValue> = emptyList(),
+    /** Collection-level TLS trust settings (FR-TLS): certificate handling and trusted certificates (paths relative to the collection). */
+    val tls: lh.model.TlsConfig? = null,
 )
 
 /**
@@ -82,6 +86,8 @@ data class FolderMeta(
     val body: Body? = null,
     /** Default query parameters (see [CollectionConfig.query]); an inner entry replaces an outer one of the same name, a disabled entry removes it. */
     val query: List<KeyValue> = emptyList(),
+    /** Folder-level TLS trust settings (FR-TLS); certificate paths are relative to the collection root. */
+    val tls: lh.model.TlsConfig? = null,
 )
 
 /** A saved response used by mocks and docs (FR-WS-06). */

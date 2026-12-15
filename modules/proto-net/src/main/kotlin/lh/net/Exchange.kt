@@ -41,7 +41,7 @@ object Exchange {
     private const val MAX_RECEIVE_BYTES = 256 shl 20
     private const val POLL_MS = 100L
 
-    fun run(spec: NetSpec, sink: NetSink = object : NetSink {}, extraReceiveMs: Long = 0): NetResult {
+    fun run(spec: NetSpec, sink: NetSink = object : NetSink {}, extraReceiveMs: Long = 0, tls: lh.model.TlsPolicy? = null): NetResult {
         validate(spec)
         val payload = Payloads.build(spec)
         val rule = Terminations.from(spec)
@@ -52,7 +52,7 @@ object Exchange {
         }
 
         val started = System.nanoTime()
-        val opened = Connections.open(spec)
+        val opened = Connections.open(spec, tls)
         val conn = opened.connection
         val transcript = Transcript()
         fun now() = (System.nanoTime() - started) / 1_000_000

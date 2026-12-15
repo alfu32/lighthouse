@@ -4,10 +4,6 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.last
 import lh.auth.AuthRequest
 import lh.auth.BrowserLauncher
-import lh.auth.ApiKeyAuth
-import lh.auth.ApiKeyLocation
-import lh.auth.BasicAuth
-import lh.auth.BearerAuth
 import lh.auth.ClientAuthMethod
 import lh.auth.ClientCredentials
 import lh.auth.EncryptedFileTokenStore
@@ -51,7 +47,12 @@ import java.time.Clock
  * [TokenHttp] backed by a protocol engine, so token, discovery, JWKS and userinfo calls follow the run's
  * proxy, TLS and cookie settings instead of the JDK defaults (Stream G request 1). Redirects are never followed.
  */
-class EngineTokenHttp(private val engine: ProtocolEngine, private val timeoutMs: Long? = 30_000) : TokenHttp {
+class EngineTokenHttp(
+    private val engine: ProtocolEngine,
+    private val timeoutMs: Long? = 30_000,
+    /** Trust policy for these calls (FR-TLS); null uses the engine's own base policy. */
+    private val tls: lh.model.TlsPolicy? = null,
+) : TokenHttp {
     override suspend fun send(request: TokenHttpRequest): TokenHttpResponse {
         val ct = request.headers.firstOrNull { it.first.equals("Content-Type", true) }?.second ?: "application/x-www-form-urlencoded"
         val headers = request.headers.filterNot { it.first.equals("Content-Type", true) }.map { KeyValue(it.first, it.second) }
@@ -62,14 +63,16 @@ class EngineTokenHttp(private val engine: ProtocolEngine, private val timeoutMs:
         )
         var response: HttpResponse? = null
         var failure: String? = null
-        engine.execute(ResolvedRequest(Request(name = "oauth", protocol = "http", http = spec), emptyMap())).collect { e ->
+        var tlsFailure: lh.exec.TlsFailure? = null
+        engine.execute(ResolvedRequest(Request(name = "oauth", protocol = "http", http = spec), emptyMap(), tls)).collect { e ->
             when (e) {
                 is ExecEvent.Response -> response = e.response
-                is ExecEvent.Failed -> failure = e.error
+                is ExecEvent.Failed -> { failure = e.error; tlsFailure = e.tls }
                 else -> {}
             }
         }
-        val r = response ?: throw OAuthException("http_error", failure ?: "no response from ${request.url}")
+        val r = response ?: throw tlsFailure?.let { OAuthException("tls_error", it.message, tlsFailure = it) }
+            ?: OAuthException("http_error", failure ?: "no response from ${request.url}")
         return TokenHttpResponse(r.status, r.headers, String(r.body, Charsets.UTF_8))
     }
 }
@@ -92,7 +95,7 @@ class EngineTokenHttp(private val engine: ProtocolEngine, private val timeoutMs:
  * | `username`, `password` | password grant |
  * | `access_token` | static token used as is when no `grant_type` is set |
  * | `token_placement` | `header` (default) or `query`; `token_header_prefix` default `Bearer`; `token_query_param` default `access_token` |
- * | extras | `issuer`, `device_authorization_url`, `audience`, `resource`, `refresh_token`, `assertion`, `client_auth_method`, `extra_token_params` / `extra_authorize_params` (`k=v&k2=v2`), `id` (token cache id), `user` (token cache user, default `default`), `nonce` |
+ * | extras | `issuer`, `device_authorization_url`, `audience`, `resource`, `refresh_token`, `assertion`, `client_auth_method` (`client_secret_basic`, `client_secret_post`, `client_secret_jwt`, `private_key_jwt`, `none`), `private_key` (PKCS#8 PEM or private JWK, for `private_key_jwt`), `client_assertion_alg` (default by key type: RS256 / ES256), `client_assertion_kid`, `client_assertion_audience` (default: the token endpoint), `extra_token_params` / `extra_authorize_params` (`k=v&k2=v2`), `id` (token cache id), `user` (token cache user, default `default`), `nonce` |
  */
 object OAuthConfigMapper {
     class Resolved(
@@ -123,7 +126,7 @@ object OAuthConfigMapper {
             "client_secret_post" -> ClientAuthMethod.CLIENT_SECRET_POST
             "client_secret_jwt" -> ClientAuthMethod.CLIENT_SECRET_JWT
             "none" -> ClientAuthMethod.NONE
-            "private_key_jwt" -> throw OAuthException("unsupported", "private_key_jwt needs a signing key; not configurable via collection keys yet")
+            "private_key_jwt" -> ClientAuthMethod.PRIVATE_KEY_JWT
             null -> when {
                 secret == null -> ClientAuthMethod.NONE
                 raw["credentials_placement"]?.equals("body", true) == true -> ClientAuthMethod.CLIENT_SECRET_POST
@@ -134,8 +137,27 @@ object OAuthConfigMapper {
         val clientId = raw["client_id"].orEmpty()
         val scopes = (raw["scope"] ?: raw["scopes"]).orEmpty().split(' ', ',').filter { it.isNotBlank() }
         val id = raw["id"]?.takeIf(String::isNotEmpty) ?: fingerprint(token, clientId, scopes.joinToString(" "), grant)
+        val kid = raw["client_assertion_kid"]?.takeIf(String::isNotEmpty)
+        val assertionAud = raw["client_assertion_audience"]?.takeIf(String::isNotEmpty)
+        val client = when (method) {
+            ClientAuthMethod.PRIVATE_KEY_JWT -> {
+                val pem = raw["private_key"]?.takeIf(String::isNotBlank) ?: throw OAuthException("invalid_config", "client_auth_method private_key_jwt needs 'private_key' (PKCS#8 PEM or private JWK)")
+                val key = lh.auth.KeyMaterial.parsePrivateKey(pem)
+                val alg = raw["client_assertion_alg"]?.takeIf(String::isNotEmpty)?.let { a ->
+                    com.nimbusds.jose.JWSAlgorithm.parse(a.uppercase()).also {
+                        if (it.name.startsWith("HS") || it.name == "NONE") throw OAuthException("invalid_config", "private_key_jwt needs an asymmetric client_assertion_alg (RS256, PS256, ES256, ...)")
+                    }
+                } ?: key.defaultAlg
+                ClientCredentials(clientId, secret, method, key.key, alg, kid ?: key.keyId, assertionAud)
+            }
+            ClientAuthMethod.CLIENT_SECRET_JWT -> {
+                if (secret == null) throw OAuthException("invalid_config", "client_auth_method client_secret_jwt needs 'client_secret'")
+                ClientCredentials(clientId, secret, method, keyId = kid, assertionAudience = assertionAud)
+            }
+            else -> ClientCredentials(clientId, secret, method)
+        }
         val config = OAuthConfig(
-            id = id, tokenEndpoint = token, client = ClientCredentials(clientId, secret, method),
+            id = id, tokenEndpoint = token, client = client,
             authorizationEndpoint = authUrl, deviceAuthorizationEndpoint = deviceUrl, scopes = scopes,
             audience = raw["audience"]?.takeIf(String::isNotEmpty), resource = raw["resource"]?.takeIf(String::isNotEmpty),
             extraTokenParams = params(raw["extra_token_params"]), extraAuthorizeParams = params(raw["extra_authorize_params"]),
@@ -278,27 +300,34 @@ class OAuthRuntime(
     }
 }
 
-/** Applies [AuthSpec] to an outgoing request (after interpolation). */
-class AuthApplier(private val oauth: OAuthRuntime? = null) {
-    /** @param interpolate resolves `{{vars}}` in auth fields. Throws [OAuthException] on auth failures. */
-    suspend fun apply(spec: AuthSpec, req: AuthRequest, interpolate: (String) -> String) {
-        when (spec) {
-            AuthSpec.Inherit, AuthSpec.NoAuth -> {}
-            is AuthSpec.Basic -> BasicAuth.apply(req, interpolate(spec.username), interpolate(spec.password))
-            is AuthSpec.Bearer -> BearerAuth.apply(req, interpolate(spec.token))
-            is AuthSpec.ApiKey -> ApiKeyAuth.apply(
-                req, interpolate(spec.name), interpolate(spec.value),
-                when (spec.location.lowercase()) { "query" -> ApiKeyLocation.QUERY; "cookie" -> ApiKeyLocation.COOKIE; else -> ApiKeyLocation.HEADER },
-            )
-            is AuthSpec.OAuth2 -> {
-                val rt = oauth ?: throw OAuthException("no_oauth", "OAuth2 is not configured for this run")
-                val a = rt.token(spec.config.mapValues { interpolate(it.value) })
-                val type = a.token.tokenType.takeIf { it.isNotBlank() && !it.equals("bearer", true) }
-                when (a.placement) {
-                    "query" -> req.addQuery(a.queryParam, a.token.accessToken)
-                    else -> req.setHeader("Authorization", "${type ?: a.headerPrefix} ${a.token.accessToken}")
-                }
+/**
+ * Applies [AuthSpec] to an outgoing request (after interpolation). Everything except OAuth 2.0 token acquisition is
+ * [AuthSchemes] (shared with the desktop preview). One applier lives for one run: it keeps the Digest nonce cache.
+ */
+class AuthApplier(private val oauth: OAuthRuntime? = null, private val clock: Clock = Clock.systemUTC()) {
+    val digest = DigestSession()
+
+    /**
+     * @param interpolate resolves `{{vars}}` in auth fields. Throws [OAuthException] on auth failures.
+     * @return a note for the log when something could not be applied as configured.
+     */
+    suspend fun apply(
+        spec: AuthSpec, req: AuthRequest, interpolate: (String) -> String, opaqueBody: Boolean = false, challengeCapable: Boolean = true,
+    ): String? {
+        if (spec is AuthSpec.OAuth2) {
+            val rt = oauth ?: throw OAuthException("no_oauth", "OAuth2 is not configured for this run")
+            val a = rt.token(spec.config.mapValues { interpolate(it.value) })
+            val type = a.token.tokenType.takeIf { it.isNotBlank() && !it.equals("bearer", true) }
+            when (a.placement) {
+                "query" -> req.addQuery(a.queryParam, a.token.accessToken)
+                else -> req.setHeader("Authorization", "${type ?: a.headerPrefix} ${a.token.accessToken}")
             }
+            return null
         }
+        return AuthSchemes.apply(spec, req, interpolate, AuthSchemes.Context(clock, digest, opaqueBody, challengeCapable))
     }
+
+    /** Digest/NTLM: true when [req] now answers the server's 401 and should be sent again. */
+    fun answerChallenge(spec: AuthSpec, req: AuthRequest, interpolate: (String) -> String, status: Int, headers: List<Pair<String, String>>): Boolean =
+        AuthSchemes.answerChallenge(spec, req, interpolate, status, headers, digest)
 }

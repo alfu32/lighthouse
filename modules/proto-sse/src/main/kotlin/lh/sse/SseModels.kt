@@ -46,7 +46,8 @@ sealed interface SseSignal {
     /** Terminal, successful end. */
     data class Closed(val reason: CloseReason, val detail: String) : SseSignal
     /** Terminal, failed end. */
-    data class Failed(val error: String, val cause: Throwable? = null) : SseSignal
+    /** [tls] is set when the server's certificate was not trusted (FR-TLS-04). */
+    data class Failed(val error: String, val cause: Throwable? = null, val tls: lh.exec.TlsFailure? = null) : SseSignal
 }
 
 /** Connection state for UIs ([SseSession.state]). */

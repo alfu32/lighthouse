@@ -1,0 +1,143 @@
+{
+  "format": "wsdl",
+  "collection": {
+    "name": "Calculator",
+    "root": {
+      "name": "Calculator",
+      "description": "urn:calc",
+      "seq": null,
+      "items": [
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "Add",
+            "protocol": "soap",
+            "http": null,
+            "graphql": null,
+            "grpc": null,
+            "websocket": null,
+            "sse": null,
+            "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": {
+              "url": "https://calc.example.com/soap",
+              "version": "1.1",
+              "action": "urn:calc#Add",
+              "envelope": "",
+              "body": "<m:Add xmlns:m=\"urn:calc\">\n  <a>0</a>\n  <b>0.0</b>\n</m:Add>",
+              "operation": "",
+              "namespace": "",
+              "parameters": [],
+              "soapHeaders": [],
+              "headers": [],
+              "security": null,
+              "attachments": [],
+              "failOnFault": true,
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null,
+                "tls": null
+              }
+            },
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
+            "auth": {
+              "type": "inherit"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": "Adds two numbers."
+          },
+          "examples": [],
+          "seq": null
+        },
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "Convert",
+            "protocol": "soap",
+            "http": null,
+            "graphql": null,
+            "grpc": null,
+            "websocket": null,
+            "sse": null,
+            "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": {
+              "url": "https://calc.example.com/soap",
+              "version": "1.1",
+              "action": "urn:calc#Convert",
+              "envelope": "",
+              "body": "<m:Convert xmlns:m=\"urn:calc:types\">\n  <m:from>\n    <m:value>0.0</m:value>\n    <m:unit>metre</m:unit>\n  </m:from>\n  <m:to>metre</m:to>\n  <!--Optional:-->\n  <m:precision>0</m:precision>\n  <!--You have a CHOICE of the next 2 items at this level-->\n  <m:roundUp>false</m:roundUp>\n  <m:roundDown>false</m:roundDown>\n</m:Convert>",
+              "operation": "",
+              "namespace": "",
+              "parameters": [],
+              "soapHeaders": [],
+              "headers": [],
+              "security": null,
+              "attachments": [],
+              "failOnFault": true,
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null,
+                "tls": null
+              }
+            },
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
+            "auth": {
+              "type": "inherit"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": null
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": [],
+      "body": null,
+      "query": []
+    }
+  },
+  "environments": [],
+  "diagnostics": [
+    {
+      "severity": "WARNING",
+      "where": "CalcHttpGet",
+      "message": "port skipped: it has no SOAP binding (HTTP GET/POST and MIME bindings are not imported)"
+    }
+  ]
+}

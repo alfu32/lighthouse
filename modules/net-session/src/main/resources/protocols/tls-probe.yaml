@@ -1,0 +1,15 @@
+id: tls-probe
+name: TLS probe
+rfc: RFC 8446, RFC 5246
+defaultPort: 443
+status: handshake
+summary: TLS handshake only; reports version, cipher suite, ALPN and the peer certificate.
+coverage: Variables tls.version, tls.cipher, tls.alpn, tls.chain.length, tls.peer.subject, tls.peer.issuer, tls.peer.notAfter, tls.peer.sha256, tls.peer.sans. Set tls.alpn, tls.sni, tls.protocols on the request to steer the handshake; an untrusted certificate fails the probe unless the TLS trust settings accept it.
+session:
+  transport: tls
+  export: [tls.version, tls.cipher, tls.peer.sha256]
+  states:
+    - name: probe
+      steps:
+        - {op: tls-info}
+        - {op: log, message: '${tls.version} ${tls.cipher} alpn=${tls.alpn:-none} peer=${tls.peer.subject}'}

@@ -22,5 +22,11 @@ object InheritedViews {
         is AuthSpec.Bearer -> "Bearer token"
         is AuthSpec.ApiKey -> "API key" + auth.name.takeIf { it.isNotBlank() }?.let { " “$it” in ${auth.location}" }.orEmpty()
         is AuthSpec.OAuth2 -> "OAuth 2.0" + auth.config["grant_type"]?.let { " ($it)" }.orEmpty()
+        is AuthSpec.Digest -> "Digest auth" + auth.username.takeIf { it.isNotBlank() }?.let { " as $it" }.orEmpty()
+        is AuthSpec.AwsV4 -> "AWS Signature v4" + listOf(auth.service, auth.region).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.joinToString("/", " (", ")").orEmpty() +
+            if (auth.placement.equals("query", true)) ", presigned URL" else ""
+        is AuthSpec.OAuth1 -> "OAuth 1.0 (${auth.signatureMethod})"
+        is AuthSpec.Ntlm -> "NTLM" + auth.username.takeIf { it.isNotBlank() }?.let { " as " + (if (auth.domain.isBlank()) "" else auth.domain + "\\") + it }.orEmpty()
+        is AuthSpec.Hawk -> "Hawk" + auth.id.takeIf { it.isNotBlank() }?.let { " (id $it)" }.orEmpty()
     }
 }

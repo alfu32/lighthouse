@@ -1,0 +1,61 @@
+id: imap
+name: IMAP4rev1
+rfc: RFC 3501, RFC 2595 (STARTTLS)
+defaultPort: 143
+status: full
+summary: Greeting, CAPABILITY, optional STARTTLS, LOGIN, SELECT, optional FETCH, LOGOUT.
+coverage: LOGIN only (no AUTHENTICATE/SASL). User name, password and mailbox are sent as quoted strings, so they must not contain a double quote or backslash. FETCH output is collected as text lines.
+session:
+  framing: 'delimiter:\r\n'
+  export: [imap.exists]
+  params:
+    - {name: username, required: true}
+    - {name: password, type: secret, default: ""}
+    - {name: starttls, default: none, type: enum, options: [none, auto, required]}
+    - {name: mailbox, default: INBOX}
+    - {name: fetch, default: "", description: 'Sequence set to FETCH, e.g. 1 or 1:3; empty skips'}
+    - {name: fetchItems, default: 'FLAGS BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE)]'}
+  states:
+    - name: greeting
+      steps:
+        - {op: expect, regex: '^\* (OK|PREAUTH)', captures: [{var: imap.banner, regex: '^\* \w+ (.*)'}]}
+        - {op: send, payload: 'a1 CAPABILITY\r\n'}
+        - {op: expect, regex: '^a1 OK', skip: '^\* ', collect: imap.capabilities}
+        - op: branch
+          cases:
+            - {when: '${starttls} == none || ${tls.active} == true', goto: login}
+            - {when: '${imap.capabilities|upper} matches STARTTLS', goto: starttls}
+            - {when: '${starttls} == required', goto: no-starttls}
+          otherwise: login
+    - name: no-starttls
+      steps:
+        - {op: fail, message: 'the server does not offer STARTTLS'}
+    - name: starttls
+      steps:
+        - {op: send, payload: 'a2 STARTTLS\r\n'}
+        - {op: expect, regex: '^a2 OK'}
+        - {op: upgrade-tls}
+        - {op: goto, goto: login}
+    - name: login
+      steps:
+        - {op: send, sensitive: true, payload: 'a3 LOGIN "${username}" "${password}"\r\n'}
+        - {op: expect, regex: '^a3 OK', skip: '^\* ', otherwise: auth-failed}
+        - {op: send, payload: 'a4 SELECT "${mailbox}"\r\n'}
+        - op: expect
+          regex: '^a4 OK'
+          skip: '^\* '
+          collect: imap.select
+          captures:
+            - {var: imap.exists, from: imap.select, regex: '(?m)^\* (\d+) EXISTS'}
+            - {var: imap.uidvalidity, from: imap.select, regex: 'UIDVALIDITY (\d+)'}
+        - {op: branch, cases: [{when: 'not ${fetch}', goto: logout}]}
+        - {op: send, payload: 'a5 FETCH ${fetch} (${fetchItems})\r\n'}
+        - {op: expect, regex: '^a5 OK', skip: '^(?!a5 )', collect: imap.fetched}
+        - {op: goto, goto: logout}
+    - name: auth-failed
+      steps:
+        - {op: fail, message: 'login failed: ${last}'}
+    - name: logout
+      steps:
+        - {op: send, payload: 'a6 LOGOUT\r\n'}
+        - {op: expect, regex: '^a6 OK', skip: '^\* ', closeOk: true}

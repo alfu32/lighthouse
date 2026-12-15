@@ -1,5 +1,6 @@
 package lh.http
 
+import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
@@ -130,5 +131,118 @@ class TlsTest {
             assertEquals(200, HttpEngine(HttpEngineConfig(tls = tls)).run(req(url(s))).response.status)
             assertEquals("TLS_1_2", s.take().handshake!!.tlsVersion.name)
         } finally { s.close() }
+    }
+}
+
+/** FR-TLS: the trust policy carried by the request (resolved by the runner) decides; failures carry the certificate chain. */
+class TlsPolicyTest {
+    private val tmp: Path = Files.createTempDirectory("lh-tls-policy")
+
+    private fun server(held: HeldCertificate, vararg intermediates: HeldCertificate): MockWebServer {
+        val hc = HandshakeCertificates.Builder().heldCertificate(held, *intermediates.map { it.certificate }.toTypedArray()).build()
+        return MockWebServer().apply { useHttps(hc.sslSocketFactory()); start(java.net.InetAddress.getByName("127.0.0.1"), 0) }
+    }
+    private fun url(s: MockWebServer) = "https://127.0.0.1:${s.port}/"
+    private fun pem(name: String, c: HeldCertificate) = tmp.resolve(name).also { Files.writeString(it, c.certificatePem()) }.toString()
+    private fun run(e: HttpEngine, s: MockWebServer, policy: lh.model.TlsPolicy?, options: lh.model.HttpOptions = lh.model.HttpOptions()) =
+        e.run(req(url(s), options = options).copy(tls = policy))
+
+    private val ca = HeldCertificate.Builder().certificateAuthority(0).commonName("LH Test CA").build()
+    private fun leaf(san: String = "127.0.0.1") = HeldCertificate.Builder().addSubjectAlternativeName(san).commonName("leaf").signedBy(ca).build()
+    private fun selfSigned() = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").commonName("dev").build()
+    private fun expired(): HeldCertificate {
+        val now = System.currentTimeMillis()
+        return HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").signedBy(ca).validityInterval(now - 3 * 86_400_000L, now - 86_400_000L).build()
+    }
+
+    @Test fun `failures carry reason chain and a one-line fix`() {
+        val engine = HttpEngine()
+        val cases = listOf(
+            selfSigned() to lh.exec.TlsFailureReason.SELF_SIGNED,
+            leaf() to lh.exec.TlsFailureReason.UNKNOWN_ISSUER,
+        )
+        for ((cert, reason) in cases) {
+            val s = server(cert)
+            try {
+                val f = run(engine, s, lh.model.TlsPolicy.DEFAULT).failure!!
+                assertEquals(reason, f.tls!!.reason)
+                assertEquals(lh.tls.CertUtil.sha256(cert.certificate), f.tls!!.chain.first().sha256)
+                assertEquals(s.port, f.tls!!.port)
+                assertTrue(!f.error.contains('\n') && f.error.contains("lh tls trust 127.0.0.1:${s.port}"), f.error)
+            } finally { s.close() }
+        }
+        val trustCa = lh.model.TlsPolicy(trustedCerts = listOf(pem("ca.pem", ca)))
+        val s1 = server(expired()); val s2 = server(leaf("other.example"))
+        try {
+            assertEquals(lh.exec.TlsFailureReason.EXPIRED, run(engine, s1, trustCa).failure!!.tls!!.reason)
+            assertEquals(lh.exec.TlsFailureReason.HOSTNAME_MISMATCH, run(engine, s2, trustCa).failure!!.tls!!.reason)
+        } finally { s1.close(); s2.close() }
+    }
+
+    @Test fun `trusted certificates accept a CA-signed server and an exact leaf`() {
+        val engine = HttpEngine()
+        val good = leaf()
+        val s = server(good)
+        try {
+            s.enqueue(ok()); s.enqueue(ok())
+            assertEquals(200, run(engine, s, lh.model.TlsPolicy(trustedCerts = listOf(pem("ca.pem", ca)))).response.status)
+            // directory entry
+            val d = Files.createDirectory(tmp.resolve("cas")); Files.writeString(d.resolve("ca.crt"), ca.certificatePem())
+            assertEquals(200, run(engine, s, lh.model.TlsPolicy(trustedCerts = listOf(d.toString()))).response.status)
+        } finally { s.close() }
+        for (cert in listOf(selfSigned(), expired(), leaf("other.example"))) {
+            val exact = lh.model.TlsPolicy(trustedCerts = listOf(pem("leaf-${cert.certificate.serialNumber}.pem", cert)))
+            val a = server(cert); val b = server(selfSigned())
+            try {
+                a.enqueue(ok())
+                assertEquals(200, run(engine, a, exact).response.status)
+                assertNotNull(run(engine, b, exact).failure?.tls, "a different certificate is not trusted")
+            } finally { a.close(); b.close() }
+        }
+    }
+
+    @Test fun `verify off accepts everything and warns`() {
+        val engine = HttpEngine()
+        for (cert in listOf(selfSigned(), expired(), leaf("other.example"))) {
+            val s = server(cert)
+            try {
+                s.enqueue(ok())
+                assertEquals(200, run(engine, s, lh.model.TlsPolicy(verify = false)).response.status)
+                s.enqueue(ok())
+                val direct = run(engine, s, null, lh.model.HttpOptions(verifyTls = false))
+                assertEquals(200, direct.response.status)
+                assertTrue(direct.logs().any { it == lh.model.TlsPolicy.VERIFY_DISABLED_WARNING })
+            } finally { s.close() }
+        }
+    }
+
+    @Test fun `request policy wins over engine configuration and request options layer without one`() {
+        val cert = selfSigned()
+        val s = server(cert)
+        try {
+            s.enqueue(ok()); s.enqueue(ok()); s.enqueue(ok())
+            val lenient = HttpEngine(HttpEngineConfig(tls = TlsOptions(verify = false)))
+            assertNotNull(run(lenient, s, lh.model.TlsPolicy.DEFAULT).failure?.tls)
+            assertEquals(200, run(lenient, s, null).response.status)
+            val strict = HttpEngine()
+            // no resolved policy: the request's own options apply (direct engine use, e.g. scripts)
+            assertEquals(200, run(strict, s, null, lh.model.HttpOptions(tls = lh.model.TlsConfig(trustedCerts = listOf(pem("self.pem", cert))))).response.status)
+            assertEquals(200, run(strict, s, null, lh.model.HttpOptions(tls = lh.model.TlsConfig(verify = false))).response.status)
+            assertNotNull(run(strict, s, null, lh.model.HttpOptions(verifyTls = false, tls = lh.model.TlsConfig(verify = true))).failure?.tls, "tls.verify beats the shorthand")
+            // engine-level base policy
+            val based = HttpEngine(HttpEngineConfig(trust = lh.model.TlsPolicy(trustedCerts = listOf(pem("self2.pem", cert)))))
+            s.enqueue(ok())
+            assertEquals(200, run(based, s, null).response.status)
+        } finally { s.close() }
+    }
+
+    @Test fun `redirect to an untrusted https server reports that server`() {
+        val plain = MockWebServer().apply { start(java.net.InetAddress.getByName("127.0.0.1"), 0) }
+        val s = server(selfSigned())
+        try {
+            plain.enqueue(MockResponse.Builder().code(302).addHeader("Location", url(s)).build())
+            val f = HttpEngine().run(req("http://127.0.0.1:${plain.port}/")).failure!!
+            assertEquals(s.port, f.tls?.port, f.error)
+        } finally { plain.close(); s.close() }
     }
 }

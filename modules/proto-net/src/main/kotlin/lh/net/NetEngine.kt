@@ -51,11 +51,11 @@ class NetEngine : ProtocolEngine {
             override fun cancelled() = !out.isActive
         }
         val result = try {
-            withContext(Dispatchers.IO) { Exchange.run(spec, sink, ByteAssertions.requiredListenMs(spec.assertions)) }
+            withContext(Dispatchers.IO) { Exchange.run(spec, sink, ByteAssertions.requiredListenMs(spec.assertions), request.tls) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            send(ExecEvent.Failed(describe(e), e))
+            send(lh.tls.TlsErrors.failedEvent(e, spec.tls.sni ?: spec.host, spec.port, describe(e)))
             return@channelFlow
         }
         send(ExecEvent.Log("debug", "transcript (${result.transcript.entries.size} entries):\n" + result.transcript.render()))

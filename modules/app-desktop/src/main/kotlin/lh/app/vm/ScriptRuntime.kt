@@ -70,6 +70,14 @@ class SessionVars {
         }
     }
 
+    /** Variables a negotiation session exports (`x-session-export-<name>` summary headers) become runtime variables, as in `lh run`. */
+    fun recordSessionExports(headers: List<Pair<String, String>>) = synchronized(lock) {
+        headers.forEach { (k, v) -> if (k.startsWith("x-session-export-")) runtime[k.removePrefix("x-session-export-")] = v }
+    }
+
+    /** Sets runtime variables directly (a designer run's exported variables). */
+    fun putRuntime(values: Map<String, String>) = synchronized(lock) { runtime.putAll(values) }
+
     fun globals(): Map<String, String> = synchronized(lock) { globals.filterValues { it != null }.mapValues { it.value!! } }
     fun runtime(): Map<String, String> = synchronized(lock) { runtime.filterValues { it != null }.mapValues { it.value!! } }
 

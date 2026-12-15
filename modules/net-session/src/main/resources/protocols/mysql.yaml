@@ -1,0 +1,34 @@
+id: mysql
+name: MySQL handshake probe
+rfc: MySQL client/server protocol (Protocol::HandshakeV10)
+defaultPort: 3306
+status: handshake
+summary: Reads and parses the server greeting (protocol version, server version, connection id, capabilities, character set, authentication plugin).
+coverage: Greeting parse only; no login (HandshakeResponse, caching_sha2_password, TLS upgrade are not implemented). An ERR packet sent instead of the greeting (host blocked, too many connections) fails with its message.
+session:
+  framing: 'length:0,3,le,1'
+  export: [mysql.serverVersion]
+  states:
+    - name: greeting
+      steps:
+        - op: expect
+          captures:
+            - {var: mysql.protocol, offset: "4", length: "1", as: uint, required: true}
+            - {var: mysql.serverVersion, offset: "5", as: cstring}
+        - {op: branch, cases: [{when: '${mysql.protocol} == 255', goto: error}]}
+        - {op: assert, name: protocol version is 10, when: '${mysql.protocol} == 10', required: true}
+        - op: match
+          encoding: hex
+          value: '${last.hex}'
+          captures:
+            - {var: mysql.connectionId, offset: '6+${mysql.serverVersion|len}', length: "4", as: uint-le}
+            - {var: capLow, offset: '19+${mysql.serverVersion|len}', length: "2", as: uint-le}
+            - {var: mysql.charset, offset: '21+${mysql.serverVersion|len}', length: "1", as: uint}
+            - {var: mysql.status, offset: '22+${mysql.serverVersion|len}', length: "2", as: uint-le}
+            - {var: capHigh, offset: '24+${mysql.serverVersion|len}', length: "2", as: uint-le}
+            - {var: mysql.authPlugin, regex: '([a-z0-9_]+)\x00$'}
+        - {op: compute, var: mysql.capabilities, as: text, value: '@{str(add(mul(${capHigh:-0|raw},65536),${capLow:-0|raw}))}'}
+    - name: error
+      steps:
+        - {op: match, encoding: hex, value: '${last.hex}', captures: [{var: mysql.error, offset: "7", as: text}]}
+        - {op: fail, message: 'the server refused the connection: ${mysql.error}'}

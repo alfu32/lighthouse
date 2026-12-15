@@ -50,7 +50,7 @@ class FatJarSmokeTest {
             val sc = runJar(jar, tempDir("lh-smoke-cache"), SelfCheck.FLAG)
             assertEquals(0, sc.code, sc.text)
             val kv = sc.output.lines().filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
-            assertEquals(setOf("graphql", "grpc", "http", "net", "sse", "websocket"), kv.getValue("engines").split(',').toSet(), sc.text)
+            assertEquals(setOf("ai", "graphql", "grpc", "http", "mcp", "mqtt", "net", "session", "soap", "socketio", "sse", "websocket"), kv.getValue("engines").split(',').toSet(), sc.text)
             assertTrue("io.grpc.okhttp.OkHttpChannelProvider" in kv.getValue("service.io.grpc.ManagedChannelProvider"), sc.text)
             assertTrue("io.grpc.internal.DnsNameResolverProvider" in kv.getValue("service.io.grpc.NameResolverProvider"), sc.text)
             assertTrue(kv.getValue("service.io.grpc.LoadBalancerProvider").split(',').size >= 3, sc.text)

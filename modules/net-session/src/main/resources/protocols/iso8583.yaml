@@ -1,0 +1,27 @@
+id: iso8583
+name: ISO 8583 echo (custom binary example)
+rfc: ISO 8583:1987 (simplified)
+defaultPort: 8583
+status: example
+summary: A length-prefixed network management echo (MTI 0800/0810) as a worked example of a custom binary protocol.
+coverage: An example to copy, not a payment stack. ASCII encoding, 2-byte big-endian length prefix, primary bitmap only, fields 7 (date/time), 11 (trace number) and 39 (response code).
+session:
+  framing: 'length:0,2,be,0'
+  export: [iso.responseCode]
+  params:
+    - {name: stan, default: "000001", description: Field 11 (6 digits)}
+    - {name: datetime, default: "0101000000", description: Field 7 MMDDhhmmss (10 digits)}
+  states:
+    - name: echo
+      steps:
+        - {op: send, name: 0800 echo request, encoding: template, payload: '@{u16(len($next))}0800@{h("0220000000000000")}${datetime}${stan}'}
+        - op: expect
+          name: 0810 echo response
+          captures:
+            - {var: iso.mti, offset: "2", length: "4", as: text, required: true}
+            - {var: iso.bitmap, offset: "6", length: "8", as: hex, required: true}
+            - {var: iso.stan, offset: "24", length: "6", as: text, required: true}
+            - {var: iso.responseCode, offset: "30", length: "2", as: text, required: true}
+        - {op: assert, name: MTI is 0810, when: '${iso.mti} == 0810', required: true}
+        - {op: assert, name: trace number is echoed, when: '${iso.stan} == ${stan}', required: true}
+        - {op: assert, name: response code is 00, when: '${iso.responseCode} == 00'}

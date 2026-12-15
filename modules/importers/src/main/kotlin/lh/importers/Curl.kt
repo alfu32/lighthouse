@@ -153,11 +153,13 @@ object CurlImporter : TextImporter {
         var jsonShortcut = false
         var uploadFile: String? = null
         var authFlavor: String? = null
+        var awsSigV4: String? = null
         val ignored = mutableListOf<String>()
         var sawDataFamily = false
         var followRedirects: Boolean? = null
         var maxRedirects: Int? = null
         var verifyTls: Boolean? = null
+        var caCert: String? = null
         var timeoutMs: Long? = null
         var proxyUrl: String? = null
         var onlyUrlencode = true
@@ -209,9 +211,11 @@ object CurlImporter : TextImporter {
                 "T", "upload-file" -> uploadFile = value
                 "oauth2-bearer" -> value?.let { headers += KeyValue("Authorization", "Bearer $it") }
                 "digest", "ntlm", "negotiate", "anyauth" -> authFlavor = opt
+                "aws-sigv4" -> awsSigV4 = value
                 "L", "location" -> followRedirects = true
                 "max-redirs" -> maxRedirects = value?.toIntOrNull()?.takeIf { it >= 0 }
                 "k", "insecure" -> verifyTls = false
+                "cacert", "capath" -> caCert = value
                 "m", "max-time" -> timeoutMs = value?.toDoubleOrNull()?.let { (it * 1000).toLong() }
                 "x", "proxy" -> proxyUrl = value
                 "compressed" -> ignored += "--compressed (compression is negotiated by the engine)"
@@ -254,8 +258,16 @@ object CurlImporter : TextImporter {
         var auth: AuthSpec = AuthSpec.Inherit
         val creds = user
         if (creds != null) {
-            if (authFlavor != null) d.warn(where, "--$authFlavor authentication is not supported; credentials were not imported")
-            else auth = AuthSpec.Basic(creds.substringBefore(':'), creds.substringAfter(':', ""))
+            val u = creds.substringBefore(':'); val pw = creds.substringAfter(':', "")
+            val sigv4 = awsSigV4
+            auth = when {
+                // --aws-sigv4 "provider1[:provider2[:region[:service]]]" with --user "key:secret"
+                sigv4 != null -> sigv4.split(':').let { p -> AuthSpec.AwsV4(u, pw, region = p.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: "us-east-1", service = p.getOrNull(3).orEmpty()) }
+                authFlavor == "digest" -> AuthSpec.Digest(u, pw)
+                authFlavor == "ntlm" -> if (u.contains('\\')) AuthSpec.Ntlm(u.substringAfter('\\'), pw, u.substringBefore('\\')) else AuthSpec.Ntlm(u, pw)
+                authFlavor != null -> { d.warn(where, "--$authFlavor authentication is not supported; credentials were not imported"); AuthSpec.Inherit }
+                else -> AuthSpec.Basic(u, pw)
+            }
         }
         if (jsonShortcut) {
             if (finalHeaders.none { it.key.equals("Content-Type", true) }) finalHeaders = finalHeaders + KeyValue("Content-Type", "application/json")
@@ -316,7 +328,7 @@ object CurlImporter : TextImporter {
             name = "$resolvedMethod $path",
             http = HttpSpec(
                 method = resolvedMethod, url = parts.base, headers = finalHeaders, query = query, body = body,
-                options = HttpOptions(followRedirects, maxRedirects, timeoutMs, verifyTls, proxyUrl),
+                options = HttpOptions(followRedirects, maxRedirects, timeoutMs, verifyTls, proxyUrl, tls = caCert?.takeIf { it.isNotBlank() }?.let { lh.model.TlsConfig(trustedCerts = listOf(it)) }),
             ),
             auth = auth,
         )

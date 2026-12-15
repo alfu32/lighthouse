@@ -1,0 +1,193 @@
+openapi: 3.0.3
+info:
+  title: Petstore
+  description: A sample pet store.
+  version: 1.0.0
+servers:
+  - url: https://{env}.petstore.test/v1
+    variables:
+      env:
+        default: api
+  - url: https://staging.petstore.test/v1
+tags:
+  - name: pets
+    description: Everything about pets
+  - name: store
+security:
+  - bearerAuth: []
+paths:
+  /pets:
+    get:
+      tags: [pets]
+      summary: List pets
+      operationId: listPets
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, default: 20 }
+        - name: status
+          in: query
+          required: true
+          schema: { type: string, enum: [available, sold] }
+        - name: X-Request-Id
+          in: header
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: A page of pets
+          headers:
+            X-Total-Count:
+              schema: { type: integer, example: 2 }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Pet' }
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    post:
+      tags: [pets]
+      summary: Create a pet
+      operationId: createPet
+      security:
+        - oauth: [pets:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewPet' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              examples:
+                rex:
+                  value: { id: 7, name: Rex, tag: dog }
+                tom:
+                  value: { id: 8, name: Tom, tag: cat }
+        '422':
+          description: Validation failed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /pets/{petId}:
+    parameters:
+      - name: petId
+        in: path
+        required: true
+        schema: { type: integer }
+        example: 7
+    get:
+      tags: [pets]
+      summary: Get a pet
+      operationId: getPet
+      responses:
+        '200':
+          description: The pet
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pet' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              example: { code: 404, message: no such pet }
+    delete:
+      tags: [pets]
+      operationId: deletePet
+      security: []
+      responses:
+        '204':
+          description: Deleted
+  /pets/{petId}/photo:
+    post:
+      tags: [pets]
+      summary: Upload a photo
+      parameters:
+        - name: session
+          in: cookie
+          schema: { type: string }
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                caption: { type: string, example: Rex at the beach }
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          description: OK
+  /store/login:
+    post:
+      tags: [store]
+      summary: Log in
+      security:
+        - basic: []
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                username: { type: string, example: alice }
+                remember: { type: boolean, default: true }
+      responses:
+        '200':
+          description: Token
+          content:
+            text/plain:
+              example: ok
+  /health:
+    get:
+      summary: Health
+      security:
+        - apiKey: []
+      responses:
+        '2XX':
+          description: Up
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer }
+    basic: { type: http, scheme: basic }
+    apiKey: { type: apiKey, in: header, name: X-API-Key }
+    oauth:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://auth.petstore.test/oauth/token
+          scopes:
+            pets:read: read pets
+            pets:write: change pets
+  schemas:
+    NewPet:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, example: Rex }
+        tag: { type: string }
+        born: { type: string, format: date }
+    Pet:
+      allOf:
+        - $ref: '#/components/schemas/NewPet'
+        - type: object
+          properties:
+            id: { type: integer, example: 7 }
+            owner: { $ref: '#/components/schemas/Owner' }
+    Owner:
+      type: object
+      properties:
+        name: { type: string }
+        pets:
+          type: array
+          items: { $ref: '#/components/schemas/Pet' }
+    Error:
+      type: object
+      properties:
+        code: { type: integer }
+        message: { type: string }

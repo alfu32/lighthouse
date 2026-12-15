@@ -30,6 +30,25 @@ data class MockDef(
     val routes: List<RouteDef> = emptyList(),
     /** Answer for requests that match no route (default: 404 JSON). */
     val fallback: ResponseDef? = null,
+    /** HTTPS listener (FR-MOCK-07). Absent = plain HTTP. `tls: {}` = HTTPS with a generated self-signed certificate. */
+    val tls: MockTlsDef? = null,
+)
+
+/**
+ * ```yaml
+ * tls: {}                                   # generated self-signed certificate (localhost, 127.0.0.1, ::1, the bind host)
+ * tls: { cert: certs/server.pem, key: certs/server.key }   # PEM chain + unencrypted PKCS#8 key, relative to the mock file
+ * ```
+ */
+@Serializable
+data class MockTlsDef(
+    val enabled: Boolean = true,
+    /** PEM certificate (leaf first, then intermediates), relative to the mock file. */
+    val cert: String? = null,
+    /** Unencrypted PKCS#8 private key (`BEGIN PRIVATE KEY`), relative to the mock file. */
+    val key: String? = null,
+    /** Extra DNS names / IP literals for the generated certificate. */
+    val hosts: List<String> = emptyList(),
 )
 
 @Serializable

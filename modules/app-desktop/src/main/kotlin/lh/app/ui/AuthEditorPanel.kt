@@ -25,13 +25,15 @@ class AuthEditorPanel(inheritLabel: String, private val inheritNote: String, var
     private var updating = false
     private var current: AuthSpec = AuthSpec.Inherit
 
-    private val typeBox = JComboBox(arrayOf(inheritLabel, "No auth", "Basic", "Bearer token", "API key", "OAuth 2.0"))
+    private val typeBox = JComboBox(arrayOf(inheritLabel, "No auth", "Basic", "Bearer token", "API key", "OAuth 2.0") + AuthSchemeForms.LABELS)
     private val cards = JPanel(CardLayout())
     private val basicUser = JTextField(); private val basicPass = JTextField()
     private val bearerToken = JTextField()
     private val apiName = JTextField(); private val apiValue = JTextField()
     private val apiLocation = JComboBox(arrayOf("header", "query", "cookie"))
     private val oauthForm = OAuthForm({ current }, { a -> if (!updating) emit(a) })
+    /** Digest, AWS Signature, OAuth 1.0, NTLM, Hawk: type indices [EXTRA]..; shared with the request editor. */
+    private val schemes = AuthSchemeForms { a -> if (!updating) emit(a) }
 
     init {
         fun form(vararg rows: Pair<String, java.awt.Component>) = JPanel(GridBagLayout()).apply {
@@ -47,6 +49,7 @@ class AuthEditorPanel(inheritLabel: String, private val inheritNote: String, var
         cards.add(form("Token" to bearerToken), "bearer")
         cards.add(form("Key" to apiName, "Value" to apiValue, "Add to" to apiLocation), "apikey")
         cards.add(JScrollPane(oauthForm).apply { border = null }, "oauth2")
+        schemes.addCards(cards)
         add(JPanel(FlowLayout(FlowLayout.LEFT)).apply { add(JLabel("Type:")); add(typeBox) }, BorderLayout.NORTH)
         add(cards, BorderLayout.CENTER)
 
@@ -69,7 +72,8 @@ class AuthEditorPanel(inheritLabel: String, private val inheritNote: String, var
         2 -> current as? AuthSpec.Basic ?: AuthSpec.Basic("", "")
         3 -> current as? AuthSpec.Bearer ?: AuthSpec.Bearer("")
         4 -> current as? AuthSpec.ApiKey ?: AuthSpec.ApiKey("", "")
-        else -> current as? AuthSpec.OAuth2 ?: AuthSpec.OAuth2(emptyMap())
+        5 -> current as? AuthSpec.OAuth2 ?: AuthSpec.OAuth2(emptyMap())
+        else -> schemes.forIndex(i - EXTRA, current)
     }
 
     private fun push() {
@@ -89,16 +93,19 @@ class AuthEditorPanel(inheritLabel: String, private val inheritNote: String, var
             current = auth
             val i = when (auth) {
                 AuthSpec.Inherit -> 0; AuthSpec.NoAuth -> 1; is AuthSpec.Basic -> 2; is AuthSpec.Bearer -> 3; is AuthSpec.ApiKey -> 4; is AuthSpec.OAuth2 -> 5
+                else -> EXTRA + schemes.indexOf(auth)
             }
             if (typeBox.selectedIndex != i) typeBox.selectedIndex = i
-            (cards.layout as CardLayout).show(cards, listOf("inherit", "none", "basic", "bearer", "apikey", "oauth2")[i])
+            (cards.layout as CardLayout).show(cards, (listOf("inherit", "none", "basic", "bearer", "apikey", "oauth2") + AuthSchemeForms.IDS)[i])
             when (auth) {
                 is AuthSpec.Basic -> { set(basicUser, auth.username); set(basicPass, auth.password) }
                 is AuthSpec.Bearer -> set(bearerToken, auth.token)
                 is AuthSpec.ApiKey -> { set(apiName, auth.name); set(apiValue, auth.value); apiLocation.selectedItem = auth.location }
                 is AuthSpec.OAuth2 -> oauthForm.load(auth.config)
-                else -> Unit
+                else -> schemes.load(auth)
             }
         } finally { updating = false }
     }
+
+    private companion object { const val EXTRA = 6 }
 }

@@ -11,7 +11,7 @@ sealed interface ResponseState {
     data object Idle : ResponseState
     data class Sending(val sinceMs: Long) : ResponseState
     data class Done(val view: ResponseView, val prepared: Prepared, val tests: List<lh.report.TestCase> = emptyList()) : ResponseState
-    data class Failed(val message: String, val prepared: Prepared?) : ResponseState
+    data class Failed(val message: String, val prepared: Prepared?, /** Set when the request failed on certificate trust: the response panel shows the trust card. */ val tls: lh.exec.TlsFailure? = null) : ResponseState
 }
 
 /**
@@ -73,7 +73,15 @@ class RequestTabModel(
 
     fun setResponse(r: ResponseState) { _response.value = r }
 
+    private val _live = MutableStateFlow<List<lh.exec.ExecEvent.Message>>(emptyList())
+    /** Frames of the current (or last) run in arrival order, published while the run is in flight (streams, sockets). Capped. */
+    val live: StateFlow<List<lh.exec.ExecEvent.Message>> = _live
+    fun clearLive() { _live.value = emptyList() }
+    fun appendLive(m: lh.exec.ExecEvent.Message) { _live.update { if (it.size >= MAX_LIVE) it else it + m } }
+
     fun cancel() { job?.cancel(); job = null }
 
     val sending: Boolean get() = _response.value is ResponseState.Sending
+
+    companion object { const val MAX_LIVE = 10_000 }
 }

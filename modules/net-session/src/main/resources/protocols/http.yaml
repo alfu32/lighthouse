@@ -1,0 +1,70 @@
+id: http
+name: HTTP/1.1 (raw)
+rfc: RFC 9112
+defaultPort: 80
+status: full
+summary: One raw request; parses the status line, headers and the body (Content-Length, chunked or until close).
+coverage: One request per connection (Connection close). Chunk extensions are ignored and trailers are skipped. No content decoding (gzip), no 1xx interim handling beyond the final status, no pipelining. Use transport tls for HTTPS.
+session:
+  framing: 'delimiter:\r\n'
+  export: [http.status]
+  params:
+    - {name: method, default: GET}
+    - {name: path, default: /}
+    - {name: hostHeader, default: "", description: Host header; empty uses host and port}
+    - {name: headers, default: "", description: 'Extra header lines, each ending with \r\n'}
+    - {name: body, default: ""}
+    - {name: contentType, default: text/plain}
+  states:
+    - name: request
+      steps:
+        - {op: set, var: hostLine, value: '${host}:${port}'}
+        - {op: branch, cases: [{when: 'not ${hostHeader}', goto: build}]}
+        - {op: set, var: hostLine, value: '${hostHeader}', goto: build}
+    - name: build
+      steps:
+        - {op: set, var: http.body, value: ""}
+        - {op: branch, cases: [{when: '${body}', goto: request-body}]}
+        - {op: send, payload: '${method} ${path} HTTP/1.1\r\nHost: ${hostLine}\r\nUser-Agent: lighthouse-session\r\nAccept: */*\r\nConnection: close\r\n${headers|raw}\r\n'}
+        - {op: goto, goto: status}
+    - name: request-body
+      steps:
+        - {op: send, encoding: template, payload: '${method} ${path} HTTP/1.1\r\nHost: ${hostLine}\r\nUser-Agent: lighthouse-session\r\nAccept: */*\r\nConnection: close\r\nContent-Type: ${contentType}\r\nContent-Length: @{str(len("${body}"))}\r\n${headers|raw}\r\n${body}'}
+        - {op: goto, goto: status}
+    - name: status
+      steps:
+        - {op: expect, regex: '^HTTP/1\.[01] (\d{3}) ?(.*)$', captures: [{var: http.status, group: "1"}, {var: http.reason, group: "2"}]}
+        - op: expect
+          name: headers
+          regex: '^$'
+          skip: '^.'
+          collect: http.headers
+          captures:
+            - {var: length, from: http.headers, regex: '(?im)^content-length:\s*(\d+)'}
+            - {var: chunked, from: http.headers, regex: '(?im)^transfer-encoding:[^\n]*\b(chunked)\b'}
+        - op: branch
+          cases:
+            - {when: '${method} == HEAD || ${http.status} matches ^(1\d\d|204|304)$', goto: done}
+            - {when: 'defined chunked', goto: chunk}
+            - {when: 'defined length', goto: sized}
+          otherwise: until-close
+    - name: sized
+      steps:
+        - {op: branch, cases: [{when: '${length} == 0', goto: done}]}
+        - {op: expect, framing: 'fixed:${length}', captures: [{var: http.body, as: text}], goto: done}
+    - name: chunk
+      maxVisits: 100000
+      steps:
+        - {op: expect, regex: '^([0-9a-fA-F]+)', captures: [{var: size, group: "1", as: hexint}]}
+        - {op: branch, cases: [{when: '${size} == 0', goto: trailers}]}
+        - {op: expect, framing: 'fixed:${size}+2', captures: [{var: piece, offset: "0", length: '${size}', as: text}]}
+        - {op: set, var: http.body, value: '${http.body}${piece}', goto: chunk}
+    - name: trailers
+      steps:
+        - {op: expect, regex: '^$', skip: '^.', closeOk: true, goto: done}
+    - name: until-close
+      steps:
+        - {op: expect, framing: all, closeOk: true, captures: [{var: http.body, as: text}], goto: done}
+    - name: done
+      steps:
+        - {op: log, message: 'HTTP ${http.status} ${http.reason}'}

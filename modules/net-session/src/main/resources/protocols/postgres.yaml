@@ -1,0 +1,137 @@
+id: postgres
+name: PostgreSQL startup
+rfc: PostgreSQL frontend/backend protocol 3.0, RFC 5802/7677 (SCRAM)
+defaultPort: 5432
+status: full
+summary: SSLRequest, StartupMessage, authentication (trust, cleartext, MD5, SCRAM-SHA-256), server parameters, one simple query, Terminate.
+coverage: SCRAM-SHA-256 without channel binding (no SCRAM-SHA-256-PLUS) and without SASLprep (ASCII passwords); the server signature is verified. The query returns the first column of the first row as text. No extended query protocol, no GSS/SSPI, no COPY.
+session:
+  framing: 'length:1,4,be,-4'
+  export: [pg.value, pg.serverVersion]
+  params:
+    - {name: user, required: true}
+    - {name: password, type: secret, default: ""}
+    - {name: database, default: postgres}
+    - {name: sslmode, default: disable, type: enum, options: [disable, prefer, require]}
+    - {name: query, default: SELECT 1, description: Simple query to run after login; empty skips}
+  states:
+    - name: ssl
+      steps:
+        - {op: branch, cases: [{when: '${sslmode} == disable || ${tls.active} == true', goto: startup}]}
+        - {op: send, name: SSLRequest, encoding: hex, payload: '00000008 04d2162f'}
+        - {op: expect, framing: 'fixed:1', captures: [{var: sslReply, as: text}]}
+        - op: branch
+          cases:
+            - {when: '${sslReply} == S', goto: ssl-upgrade}
+            - {when: '${sslmode} == require', goto: ssl-refused}
+          otherwise: startup
+    - name: ssl-refused
+      steps:
+        - {op: fail, message: 'the server does not accept TLS (sslmode require)'}
+    - name: ssl-upgrade
+      steps:
+        - {op: upgrade-tls}
+        - {op: goto, goto: startup}
+    - name: startup
+      steps:
+        - {op: send, name: StartupMessage, encoding: template, payload: '@{u32(add(len($body),4))}@[body]\x00\x03\x00\x00user\0${user}\0database\0${database}\0\0@[/body]'}
+        - {op: goto, goto: auth}
+    - name: auth
+      maxVisits: 10
+      steps:
+        - op: expect
+          name: authentication request
+          captures:
+            - {var: type, offset: "0", length: "1", as: text}
+            - {var: code, offset: "5", length: "4", as: uint}
+            - {var: salt, offset: "9", length: "4", as: hex}
+        - op: branch
+          cases:
+            - {when: '${type} == E', goto: error}
+            - {when: '${type} != R', goto: unexpected}
+            - {when: '${code} == 0', goto: ready}
+            - {when: '${code} == 3', goto: cleartext}
+            - {when: '${code} == 5', goto: md5}
+            - {when: '${code} == 10', goto: scram}
+          otherwise: unsupported
+    - name: unsupported
+      steps:
+        - {op: fail, message: 'unsupported authentication method (code ${code}); supported: trust, cleartext, md5, SCRAM-SHA-256'}
+    - name: unexpected
+      steps:
+        - {op: fail, message: 'unexpected message type ${type} during authentication'}
+    - name: cleartext
+      steps:
+        - {op: set, var: pg.auth, value: cleartext}
+        - {op: send, name: PasswordMessage, encoding: template, sensitive: true, payload: 'p@{u32(add(len($b),4))}@[b]${password}\0@[/b]', goto: auth}
+    - name: md5
+      steps:
+        - {op: set, var: pg.auth, value: md5}
+        - {op: send, name: PasswordMessage (md5), encoding: template, sensitive: true, payload: 'p@{u32(add(len($b),4))}@[b]md5@{hex(md5(concat(hex(md5("${password}${user}")),unhex("${salt}"))))}\0@[/b]', goto: auth}
+    - name: scram
+      steps:
+        - {op: set, var: pg.auth, value: scram-sha-256}
+        - {op: compute, var: cnonce, as: text, value: '@{base64(random(18))}'}
+        - {op: send, name: SASLInitialResponse, encoding: template, payload: 'p@{u32(add(len($b),4))}@[b]SCRAM-SHA-256\0@{u32(len($first))}@[first]n,,n=,r=${cnonce}@[/first]@[/b]'}
+        - op: expect
+          name: SASLContinue
+          regex: '^(?:R[\x00-\xff]{4}\x00\x00\x00\x0b|E)'
+          captures:
+            - {var: type, offset: "0", length: "1", as: text}
+            - {var: serverFirst, offset: "9", as: text}
+            - {var: snonce, regex: 'r=([^,]+)'}
+            - {var: ssalt, regex: ',s=([^,]+)'}
+            - {var: iterations, regex: ',i=(\d+)'}
+        - {op: branch, cases: [{when: '${type} == E', goto: error}]}
+        - {op: assert, name: server nonce extends the client nonce, when: '${snonce} startsWith ${cnonce}', required: true}
+        - {op: compute, var: salted, value: '@{pbkdf2("sha256","${password}",unbase64("${ssalt}"),${iterations|raw})}'}
+        - {op: compute, var: clientKey, value: '@{hmac("sha256",unhex("${salted}"),"Client Key")}'}
+        - {op: compute, var: authMessage, value: 'n=,r=${cnonce},${serverFirst},c=biws,r=${snonce}'}
+        - {op: compute, var: proof, as: text, value: '@{base64(xorbytes(unhex("${clientKey}"),hmac("sha256",sha256(unhex("${clientKey}")),unhex("${authMessage}"))))}'}
+        - {op: compute, var: expectedSignature, as: text, value: '@{base64(hmac("sha256",hmac("sha256",unhex("${salted}"),"Server Key"),unhex("${authMessage}")))}'}
+        - {op: send, name: SASLResponse, encoding: template, sensitive: true, payload: 'p@{u32(add(len($b),4))}@[b]c=biws,r=${snonce},p=${proof}@[/b]'}
+        - op: expect
+          name: SASLFinal
+          regex: '^(?:R[\x00-\xff]{4}\x00\x00\x00\x0c|E)'
+          captures:
+            - {var: type, offset: "0", length: "1", as: text}
+            - {var: serverSignature, regex: 'v=([A-Za-z0-9+/=]+)'}
+        - {op: branch, cases: [{when: '${type} == E', goto: error}]}
+        - {op: assert, name: server signature is valid, when: '${serverSignature} == ${expectedSignature}', required: true}
+        - {op: goto, goto: auth}
+    - name: ready
+      steps:
+        - op: expect
+          name: ReadyForQuery
+          regex: '^[ZE]'
+          skip: '^[SKN]'
+          collect: pg.parameters
+          captures:
+            - {var: type, offset: "0", length: "1", as: text}
+            - {var: pg.serverVersion, from: pg.parameters, regex: 'server_version\x00([^\x00]+)'}
+        - op: branch
+          cases:
+            - {when: '${type} == E', goto: error}
+            - {when: 'not ${query}', goto: terminate}
+        - {op: send, name: Query, encoding: template, payload: 'Q@{u32(add(len($b),4))}@[b]${query}\0@[/b]'}
+        - {op: expect, name: first row, regex: '^[DCZE]', skip: '^[TNS]', captures: [{var: type, offset: "0", length: "1", as: text}, {var: n, offset: "7", length: "4", as: uint}]}
+        - op: branch
+          cases:
+            - {when: '${type} == E', goto: error}
+            - {when: '${type} == Z', goto: terminate}
+            - {when: '${type} == C', goto: drain}
+            - {when: '${n} == 4294967295', goto: drain}
+        - {op: match, encoding: hex, value: '${last.hex}', captures: [{var: pg.value, offset: "11", length: '${n}', as: text}]}
+        - {op: goto, goto: drain}
+    - name: drain
+      steps:
+        - {op: expect, regex: '^[ZE]', skip: '^[^ZE]', captures: [{var: type, offset: "0", length: "1", as: text}]}
+        - {op: branch, cases: [{when: '${type} == E', goto: error}]}
+        - {op: goto, goto: terminate}
+    - name: error
+      steps:
+        - {op: match, encoding: hex, value: '${last.hex}', captures: [{var: pg.error, regex: '\x00M([^\x00]+)'}, {var: pg.sqlstate, regex: '\x00?C([0-9A-Z]{5})\x00'}]}
+        - {op: fail, message: 'server error ${pg.sqlstate}: ${pg.error}'}
+    - name: terminate
+      steps:
+        - {op: send, name: Terminate, encoding: hex, payload: '58 00000004'}

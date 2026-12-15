@@ -68,6 +68,13 @@ data class RunOptions(
      * issue is redacted from logs/errors/tests, and an unresolvable provider reference aborts the run with [SecretResolutionException].
      */
     val secretProviders: SecretProviders? = null,
+    /**
+     * The user's own TLS settings (`~/.lighthouse/tls.yaml`), the outermost trust layer (FR-TLS-02). Null leaves them out, which keeps
+     * embedded and test runs independent of the machine; `lh run` and the desktop app pass `TlsUserConfig.layer()`.
+     */
+    val tlsApp: lh.tls.TlsLayer? = null,
+    /** Command line overrides (`--insecure`, `--cacert`, `--no-system-trust-store`): the innermost layer, wins over every request. */
+    val tlsOverride: lh.model.TlsConfig? = null,
 )
 
 /** A `{{prefix:reference}}` handled by a secret provider could not be resolved (locked, ambiguous or missing). The message never contains secret values. */
@@ -247,7 +254,8 @@ class Runner(
         // script, the interpolated request, the post-response script and the tests all see the same `{{$guid}}`.
         val overlays = Overlays(state.folderOverlays.getOrPut(item.path.substringBeforeLast('/', "")) { LinkedHashMap() })
         val pinned = PinnedDynamics(state.dynamic)
-        fun redactor() = Redactor(state.secretValues(overlays))
+        val authSecrets = linkedSetOf<String>() // resolved secret auth fields (passwords, signing keys) of this request
+        fun redactor() = Redactor(state.secretValues(overlays) + authSecrets)
         suspend fun log(level: String, text: String) = emit(ExecEvent.Log(level, redactor().redact(text)))
         suspend fun fail(msg: String): ItemControl { emit(ExecEvent.Failed(redactor().redact(msg))); emit(ExecEvent.Completed); return ItemControl() }
 
@@ -315,14 +323,14 @@ class Runner(
         val unresolved = linkedSetOf<String>()
         fun i(s: String): String { val r = ctx.interpolate(s); unresolved += r.unresolved; unresolved += r.cyclic; return r.text }
 
-        var url = if (protocol == "net") urlRaw else i(urlRaw)
+        var url = if (protocol == "net" || protocol == "session") urlRaw else i(urlRaw)
         if (http != null) {
             http.pathParams.filter { it.enabled }.forEach { p -> url = UrlTools.substitutePathParam(url, p.key.removePrefix(":"), i(p.value)) }
             url = UrlTools.appendQuery(url, eff.query.filter { it.enabled }.map { i(it.key) to i(it.value) })
         }
 
         val resolvedHeaders = headers.map { it.copy(key = i(it.key), value = i(it.value)) }
-        val resolvedBody: Body = when (val b = body) {
+        var resolvedBody: Body = when (val b = body) {
             Body.None -> Body.None
             is Body.Text -> Body.Text(i(b.contentType), i(b.content))
             is Body.Form -> Body.Form(b.fields.filter { it.enabled }.map { it.copy(key = i(it.key), value = i(it.value)) })
@@ -334,9 +342,20 @@ class Runner(
 
         // ---- auth --------------------------------------------------------------------------------------------
         // gRPC targets are `host:port`; auth sees a synthetic http URL and cannot change the target.
-        val ar = AuthRequest(method, if (protocol == "grpc") "http://$url" else url, resolvedHeaders.map { it.key to it.value }.toMutableList(), (resolvedBody as? Body.Text)?.content?.toByteArray())
+        // Body-signing schemes (SigV4, OAuth 1.0, Hawk, Digest auth-int) see the exact bytes that go on the wire.
+        val authBody = AuthSchemes.bodyView(eff.auth, resolvedBody)
+        if (wired) resolvedBody = authBody.body
+        val ar = AuthRequest(method, if (protocol == "grpc") "http://$url" else url, resolvedHeaders.map { it.key to it.value }.toMutableList(), authBody.bytes, authBody.contentType)
+        val challengeAuth = http != null && AuthSchemes.isChallenge(eff.auth)
         try {
-            if (wired) auth.apply(eff.auth, ar, ::i)
+            if (wired) {
+                authSecrets += lh.model.AuthSecrets.values(eff.auth).map(::i).filter { it.isNotBlank() }
+                auth.apply(eff.auth, ar, ::i, opaqueBody = authBody.opaque, challengeCapable = http != null)?.let { log("warn", it) }
+                // OAuth 1.0 `body` placement appends its parameters to the form body.
+                val signed = ar.body
+                val rb = resolvedBody
+                if (signed != null && rb is Body.Text && !signed.contentEquals(authBody.bytes)) resolvedBody = rb.copy(content = String(signed, StandardCharsets.UTF_8))
+            }
         } catch (e: CancellationException) { throw e
         } catch (e: OAuthException) { return fail("auth failed: ${e.message}")
         } catch (e: Exception) { return fail("auth failed: ${e.message ?: e::class.simpleName}") }
@@ -369,8 +388,16 @@ class Runner(
                 if (protocol == "sse") wiredReq.copy(sse = wiredReq.sse?.copy(method = method, body = resolvedBody)) else wiredReq
             }
         }
-        val resolved = ResolvedRequest(sent, ctx.snapshot())
-        val wireUrl = finalUrl; val wireMethod = method; val wireHeaders = finalHeaders; val wireBody = resolvedBody
+        // TLS trust policy (FR-TLS-02): app settings, collection, folders, request, then command line overrides.
+        val tlsPolicy = try {
+            lh.tls.TlsLayers.resolve(
+                lh.storage.TlsInheritance.layers(plan.collection, item.path, sent, options.tlsApp) +
+                    listOfNotNull(options.tlsOverride?.let { lh.tls.TlsLayer(it, null, "command line") }),
+            )
+        } catch (e: IllegalArgumentException) { return fail(e.message ?: "invalid TLS settings") }
+        if (!tlsPolicy.verify) log("warn", lh.model.TlsPolicy.VERIFY_DISABLED_WARNING)
+        var resolved = ResolvedRequest(sent, ctx.snapshot(), tlsPolicy)
+        val wireUrl = finalUrl; val wireMethod = method; var wireHeaders = finalHeaders; val wireBody = resolvedBody
 
         // ---- send --------------------------------------------------------------------------------------------
         var response: HttpResponse? = null
@@ -378,21 +405,34 @@ class Runner(
         var completed = false
         val frames = StreamBody.Frames()
         val sendStarted = System.nanoTime()
-        try {
-            engine.execute(resolved).collect { e ->
-                when (e) {
-                    is ExecEvent.Completed -> completed = true
-                    is ExecEvent.Response -> { response = e.response; emit(e) }
-                    is ExecEvent.Failed -> { failed = true; emit(ExecEvent.Failed(redactor().redact(e.error), e.cause)) }
-                    is ExecEvent.Log -> emit(ExecEvent.Log(e.level, redactor().redact(e.text)))
-                    // Streamed frames carry whatever the peer sent: mask secrets before they reach reports or the console.
-                    is ExecEvent.Message -> {
-                        if (e.direction == Direction.IN) frames.add(e.payload)
-                        emit(ExecEvent.Message(e.direction, StreamBody.redact(e.payload, redactor()), e.atMs))
-                    }
-                    else -> emit(e)
+        suspend fun onEvent(e: ExecEvent) {
+            when (e) {
+                is ExecEvent.Completed -> completed = true
+                is ExecEvent.Response -> { response = e.response; emit(e) }
+                is ExecEvent.Failed -> { failed = true; emit(ExecEvent.Failed(redactor().redact(e.error), e.cause, e.tls)) }
+                is ExecEvent.Log -> emit(ExecEvent.Log(e.level, redactor().redact(e.text)))
+                // Streamed frames carry whatever the peer sent: mask secrets before they reach reports or the console.
+                is ExecEvent.Message -> {
+                    if (e.direction == Direction.IN) frames.add(e.payload)
+                    // Frames are masked like before auth secrets existed (secret variables only): what a server echoes back stays readable, as in HTTP bodies.
+                    emit(ExecEvent.Message(e.direction, StreamBody.redact(e.payload, Redactor(state.secretValues(overlays))), e.atMs))
                 }
+                else -> emit(e)
             }
+        }
+        try {
+            if (challengeAuth) {
+                // Digest / NTLM: the first exchange is held back; a 401 challenge is answered once, on the same kept-alive connection.
+                val first = ArrayList<ExecEvent>()
+                engine.execute(resolved).collect { first += it }
+                val challenge = first.firstNotNullOfOrNull { (it as? ExecEvent.Response)?.response }
+                if (challenge != null && auth.answerChallenge(eff.auth, ar, ::i, challenge.status, challenge.headers)) {
+                    log("info", "auth: answering the server's ${if (eff.auth is lh.model.AuthSpec.Ntlm) "NTLM" else "Digest"} challenge")
+                    wireHeaders = ar.headers.map { KeyValue(it.first, it.second) }
+                    resolved = ResolvedRequest(sent.copy(http = sent.http?.copy(headers = wireHeaders)), ctx.snapshot(), tlsPolicy)
+                    engine.execute(resolved).collect { onEvent(it) }
+                } else first.forEach { onEvent(it) }
+            } else engine.execute(resolved).collect { onEvent(it) }
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) { failed = true; emit(ExecEvent.Failed(redactor().redact(e.message ?: e::class.simpleName.orEmpty()), e)) }
         if (frames.dropped > 0) log("warn", "stream: ${frames.dropped} frame(s) beyond the in-memory limit were not kept for assertions and scripts")
@@ -408,6 +448,9 @@ class Runner(
             emit(ExecEvent.Completed)
             return ItemControl(nextSet = nextSet, next = next)
         }
+
+        // A negotiation session exports captured variables to the runtime scope (SessionSpec.export; header set by the session engine only).
+        if (protocol == "session") state.apply(r.headers.filter { it.first.startsWith("x-session-export-") }.map { VarUpdate(Scope.RUNTIME, it.first.removePrefix("x-session-export-"), it.second) }, overlays)
 
         // ---- post-response, assertions, tests ------------------------------------------------------------------
         val sentView = ScriptRequestView(wireMethod, wireUrl, wireHeaders.map { it.key to it.value }, (wireBody as? Body.Text)?.content)

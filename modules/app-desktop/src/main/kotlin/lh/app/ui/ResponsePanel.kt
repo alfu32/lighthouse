@@ -52,6 +52,9 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
     private val errorArea = JTextArea().apply { isEditable = false; lineWrap = true; wrapStyleWord = true; font = Themes.monospace(12); foreground = Color(0xcf222e) }
     private val noticeLabel = JLabel(" ").apply { foreground = Color(0x9a6700) }
     private val tabs = JTabbedPane()
+    /** The trust card of a request that failed on the server's certificate (FR-TLS). */
+    val tlsHost = TlsFailureHost(controller)
+    private var tlsDismissed: ResponseState? = null
     private var current: ResponseView? = null
 
     init {
@@ -66,6 +69,7 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
             add(noticeLabel, BorderLayout.NORTH)
             add(JScrollPane(errorArea), BorderLayout.CENTER)
         }, "failed")
+        cards.add(JPanel(BorderLayout()).apply { add(tlsHost, BorderLayout.CENTER) }, "tls")
         cards.add(buildDone(), "done")
 
         add(JPanel(FlowLayout(FlowLayout.LEFT, 12, 4)).apply {
@@ -124,7 +128,12 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
                 statusLabel.text = "Error"; statusLabel.foreground = Themes.statusColor(500); metaLabel.text = " "; truncatedLabel.text = " "
                 errorArea.text = state.message
                 noticeLabel.text = state.prepared?.let { p -> (p.unresolved.takeIf { it.isNotEmpty() }?.let { "Unresolved variables: ${it.joinToString()}   " } ?: "") + p.warnings.joinToString("   ") } ?: " "
-                show("failed")
+                val tls = state.tls?.takeIf { state !== tlsDismissed }
+                if (tls != null) {
+                    statusLabel.text = "Certificate not trusted"
+                    tlsHost.show(tls, tab, onCancel = { tlsDismissed = state; show("failed") }) { controller.send(tab) }
+                    show("tls")
+                } else show("failed")
             }
             is ResponseState.Done -> {
                 val v = state.view

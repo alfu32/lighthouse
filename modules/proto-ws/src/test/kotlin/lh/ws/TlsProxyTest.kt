@@ -32,7 +32,8 @@ class TlsProxyTest {
             s.enqueueWs(EchoListener())
             val events = kotlinx.coroutines.runBlocking { WebSocketEngine().run(spec(s.wssUrl())) }
             val f = assertNotNull(events.failure, events.toString())
-            assertTrue(f.error.startsWith("TLS error"), f.error)
+            assertNotNull(f.tls, f.error)
+            assertTrue(f.error.contains("lh tls trust 127.0.0.1:${s.port}"), f.error)
         }
     }
 

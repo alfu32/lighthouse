@@ -28,13 +28,6 @@ import java.util.Base64
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.KeyManager
 import javax.net.ssl.KeyManagerFactory
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLEngine
-import javax.net.ssl.TrustManager
-import javax.net.ssl.TrustManagerFactory
-import javax.net.ssl.X509ExtendedTrustManager
-import javax.net.ssl.X509TrustManager
-import java.net.Socket
 
 /**
  * Engine-wide WebSocket options. TLS and proxy reuse http-engine's public option types, with a deliberate subset of its
@@ -44,6 +37,8 @@ data class WsEngineConfig(
     val connectTimeoutMs: Long = 30_000,
     val writeTimeoutMs: Long = 30_000,
     val tls: TlsOptions = TlsOptions(),
+    /** Base trust policy (FR-TLS) for connections that carry none of their own; null = default policy plus [TlsOptions.caCertPem]. */
+    val trust: lh.model.TlsPolicy? = null,
     val proxy: ProxyOptions = ProxyOptions.System,
     val userAgent: String = "Lighthouse/0.1",
 )
@@ -51,12 +46,13 @@ data class WsEngineConfig(
 /**
  * Builds the OkHttp client for one connection to [host].
  *
- * Supported: verify on/off, extra CA PEM files, client certificates (PKCS#12, or PEM chain + PKCS#8 / PKCS#1-RSA key; the first
+ * Server trust follows the shared policy of `lh.tls` ([policy], or the engine's base policy when null), the same as every other engine.
+ * Supported: client certificates (PKCS#12, or PEM chain + PKCS#8 / PKCS#1-RSA key; the first
  * entry whose `host` pattern matches [host]), TLS protocol/cipher restrictions, system / none / manual HTTP and SOCKS proxy
  * (HTTP proxy auth supported; no-proxy list supports exact, `.suffix`, `*.suffix`, `*`, no CIDR).
  * Not supported (unlike http-engine): SOCKS credentials, CIDR no-proxy rules, SEC1 EC and encrypted PEM keys.
  */
-fun buildWsClient(cfg: WsEngineConfig, host: String = "", pingIntervalMs: Long = 0): OkHttpClient {
+fun buildWsClient(cfg: WsEngineConfig, host: String = "", pingIntervalMs: Long = 0, policy: lh.model.TlsPolicy? = null): OkHttpClient {
     val b = OkHttpClient.Builder()
         .connectTimeout(cfg.connectTimeoutMs, TimeUnit.MILLISECONDS)
         .writeTimeout(cfg.writeTimeoutMs, TimeUnit.MILLISECONDS)
@@ -66,15 +62,7 @@ fun buildWsClient(cfg: WsEngineConfig, host: String = "", pingIntervalMs: Long =
         .protocols(listOf(Protocol.HTTP_1_1))
     applyProxy(b, cfg.proxy)
     val t = cfg.tls
-    val customTls = !t.verify || t.caCertPem.isNotEmpty() || t.clientCerts.isNotEmpty()
-    if (customTls) {
-        val trust: X509TrustManager = if (!t.verify) TrustAll else composeTrust(t.caCertPem)
-        val kms = keyManagers(t.clientCerts.firstOrNull { hostMatches(it.host, host) })
-        val ctx = SSLContext.getInstance("TLS")
-        ctx.init(kms, arrayOf<TrustManager>(trust), null)
-        b.sslSocketFactory(ctx.socketFactory, trust)
-        if (!t.verify) b.hostnameVerifier { _, _ -> true }
-    }
+    lh.tls.OkHttpTls.apply(b, policy ?: basePolicy(cfg), keyManagers(t.clientCerts.firstOrNull { hostMatches(it.host, host) }))
     if (t.protocols != null || t.cipherSuites != null) {
         val spec = ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS).apply {
             t.protocols?.let { tlsVersions(*it.toTypedArray()) }
@@ -83,6 +71,12 @@ fun buildWsClient(cfg: WsEngineConfig, host: String = "", pingIntervalMs: Long =
         b.connectionSpecs(listOf(spec, ConnectionSpec.CLEARTEXT))
     }
     return b.build()
+}
+
+/** The engine's own trust policy: [WsEngineConfig.trust] (or the default), `tls.verify = false` and `tls.caCertPem` folded in. */
+fun basePolicy(cfg: WsEngineConfig): lh.model.TlsPolicy {
+    val p = cfg.trust ?: lh.model.TlsPolicy.DEFAULT
+    return p.copy(verify = p.verify && cfg.tls.verify, trustedCerts = (p.trustedCerts + cfg.tls.caCertPem.map { it.toAbsolutePath().normalize().toString() }).distinct())
 }
 
 internal fun hostMatches(pattern: String?, host: String): Boolean {
@@ -133,40 +127,6 @@ private class ManualProxySelector(private val p: ProxyOptions.Manual) : ProxySel
 }
 
 // ---- TLS ---------------------------------------------------------------------------------------------------------------------
-
-private object TrustAll : X509ExtendedTrustManager() {
-    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
-    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
-    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) {}
-    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) {}
-    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) {}
-    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) {}
-    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-}
-
-private fun systemTrust(): X509TrustManager {
-    val f = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-    f.init(null as KeyStore?)
-    return f.trustManagers.filterIsInstance<X509TrustManager>().first()
-}
-
-/** System roots plus the given PEM CA files. */
-private fun composeTrust(caFiles: List<Path>): X509TrustManager {
-    val system = systemTrust()
-    if (caFiles.isEmpty()) return system
-    val ks = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
-    var n = 0
-    for (f in caFiles) for (c in readCertificates(f)) ks.setCertificateEntry("lh-ca-${n++}", c)
-    val tf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(ks) }
-    val custom = tf.trustManagers.filterIsInstance<X509TrustManager>().first()
-    return object : X509TrustManager {
-        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = system.checkClientTrusted(chain, authType)
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-            try { system.checkServerTrusted(chain, authType) } catch (e: java.security.cert.CertificateException) { custom.checkServerTrusted(chain, authType) }
-        }
-        override fun getAcceptedIssuers(): Array<X509Certificate> = system.acceptedIssuers + custom.acceptedIssuers
-    }
-}
 
 internal fun readCertificates(file: Path): List<X509Certificate> =
     Files.newInputStream(file).use { CertificateFactory.getInstance("X.509").generateCertificates(it) }.filterIsInstance<X509Certificate>()

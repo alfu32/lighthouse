@@ -15,11 +15,16 @@ class JUnitReporter : Reporter {
         val errors = report.erroredItems
         append("""<?xml version="1.0" encoding="UTF-8"?>""").append('\n')
         append("""<testsuites name="${esc(report.name)}" tests="$tests" failures="$failures" errors="$errors" time="${secs(report.durationMs)}">""").append('\n')
+        report.tlsWarning?.let { append("  <!-- ").append(esc(it)).append(" -->\n") }
         for ((suite, items) in suites) {
             val sTests = items.sumOf { caseCount(it) }
             val sFail = items.sumOf { it.failedTests }
             val sErr = items.count { it.error != null }
             append("""  <testsuite name="${esc(suite)}" tests="$sTests" failures="$sFail" errors="$sErr" skipped="0" timestamp="${java.time.Instant.ofEpochMilli(report.startedAtEpochMs)}" time="${secs(items.sumOf { it.durationMs })}">""").append('\n')
+            report.tlsWarning?.let { w ->
+                append("    <properties><property name=\"lighthouse.warning\" value=\"").append(esc(w)).append("\"/>")
+                append("<property name=\"lighthouse.tlsVerifyDisabled\" value=\"").append(items.count { it.tlsVerifyDisabled }).append("\"/></properties>\n")
+            }
             for (i in items) {
                 val cls = esc(listOfNotNull(suite, i.name.takeIf { i.iteration > 1 }?.let { "$it#${i.iteration}" } ?: i.name).joinToString("."))
                 if (i.error != null) {

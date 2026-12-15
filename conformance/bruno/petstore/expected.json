@@ -40,7 +40,8 @@
                 "maxRedirects": 3,
                 "timeoutMs": 2500,
                 "verifyTls": null,
-                "proxy": null
+                "proxy": null,
+                "tls": null
               },
               "inheritBody": false
             },
@@ -49,6 +50,12 @@
             "websocket": null,
             "sse": null,
             "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": null,
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
             "auth": {
               "type": "none"
             },
@@ -145,7 +152,8 @@
                     "maxRedirects": null,
                     "timeoutMs": null,
                     "verifyTls": null,
-                    "proxy": null
+                    "proxy": null,
+                    "tls": null
                   },
                   "inheritBody": false
                 },
@@ -154,6 +162,12 @@
                 "websocket": null,
                 "sse": null,
                 "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
                 "auth": {
                   "type": "inherit"
                 },
@@ -191,7 +205,8 @@
                     "maxRedirects": null,
                     "timeoutMs": null,
                     "verifyTls": null,
-                    "proxy": null
+                    "proxy": null,
+                    "tls": null
                   },
                   "inheritBody": false
                 },
@@ -200,6 +215,12 @@
                 "websocket": null,
                 "sse": null,
                 "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
                 "auth": {
                   "type": "basic",
                   "username": "admin",
@@ -267,7 +288,8 @@
                     "maxRedirects": null,
                     "timeoutMs": null,
                     "verifyTls": null,
-                    "proxy": null
+                    "proxy": null,
+                    "tls": null
                   },
                   "inheritBody": false
                 },
@@ -276,6 +298,12 @@
                 "websocket": null,
                 "sse": null,
                 "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
                 "auth": {
                   "type": "apikey",
                   "name": "X-API-Key",
@@ -337,7 +365,8 @@
                 "maxRedirects": null,
                 "timeoutMs": null,
                 "verifyTls": null,
-                "proxy": null
+                "proxy": null,
+                "tls": null
               },
               "inheritBody": false
             },
@@ -346,6 +375,12 @@
             "websocket": null,
             "sse": null,
             "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": null,
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
             "auth": {
               "type": "oauth2",
               "config": {
@@ -408,7 +443,8 @@
                 "maxRedirects": null,
                 "timeoutMs": null,
                 "verifyTls": null,
-                "proxy": null
+                "proxy": null,
+                "tls": null
               },
               "inheritBody": false
             },
@@ -417,8 +453,16 @@
             "websocket": null,
             "sse": null,
             "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": null,
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
             "auth": {
-              "type": "inherit"
+              "type": "digest",
+              "username": "ada",
+              "password": "x"
             },
             "vars": [],
             "scripts": {
@@ -520,11 +564,6 @@
       "severity": "WARNING",
       "where": "form-login.bru",
       "message": "unsupported block 'timeline' ignored"
-    },
-    {
-      "severity": "WARNING",
-      "where": "form-login.bru",
-      "message": "auth mode 'digest' is not supported; the request will inherit auth instead"
     },
     {
       "severity": "WARNING",

@@ -1,0 +1,47 @@
+id: redis
+name: Redis (RESP)
+rfc: RESP2 (redis.io/docs/reference/protocol-spec)
+defaultPort: 6379
+status: full
+summary: PING, optional AUTH, SET then GET of one key.
+coverage: RESP2 request encoding (arrays of bulk strings) and decoding of simple strings, errors and one bulk string reply. No pipelining, pub/sub or RESP3.
+session:
+  framing: 'delimiter:\r\n'
+  export: [redis.value]
+  params:
+    - {name: username, default: "", description: ACL user (Redis 6+); empty uses the legacy single-argument AUTH}
+    - {name: password, type: secret, default: "", description: Empty skips AUTH}
+    - {name: key, default: 'lh:probe'}
+    - {name: value, default: hello, description: Empty skips SET}
+  states:
+    - name: auth
+      steps:
+        - op: branch
+          cases:
+            - {when: 'not ${password}', goto: ping}
+            - {when: 'not ${username}', goto: auth-legacy}
+        - {op: send, encoding: template, sensitive: true, payload: '*3\r\n$4\r\nAUTH\r\n$@{str(len("${username}"))}\r\n${username}\r\n$@{str(len("${password}"))}\r\n${password}\r\n'}
+        - {op: expect, regex: '^\+OK', otherwise: error, goto: ping}
+    - name: auth-legacy
+      steps:
+        - {op: send, encoding: template, sensitive: true, payload: '*2\r\n$4\r\nAUTH\r\n$@{str(len("${password}"))}\r\n${password}\r\n'}
+        - {op: expect, regex: '^\+OK', otherwise: error, goto: ping}
+    - name: ping
+      steps:
+        - {op: send, payload: '*1\r\n$4\r\nPING\r\n'}
+        - {op: expect, regex: '^\+PONG', otherwise: error}
+        - {op: branch, cases: [{when: 'not ${value}', goto: get}]}
+        - {op: send, encoding: template, payload: '*3\r\n$3\r\nSET\r\n$@{str(len("${key}"))}\r\n${key}\r\n$@{str(len("${value}"))}\r\n${value}\r\n'}
+        - {op: expect, regex: '^\+OK', otherwise: error, goto: get}
+    - name: get
+      steps:
+        - {op: send, encoding: template, payload: '*2\r\n$3\r\nGET\r\n$@{str(len("${key}"))}\r\n${key}\r\n'}
+        - {op: expect, regex: '^\$(-?\d+)', captures: [{var: n, group: "1"}], otherwise: error}
+        - {op: branch, cases: [{when: '${n} < 0', goto: nil}]}
+        - {op: expect, framing: 'fixed:${n}+2', captures: [{var: redis.value, offset: "0", length: '${n}', as: text}]}
+    - name: nil
+      steps:
+        - {op: log, message: 'key ${key} does not exist'}
+    - name: error
+      steps:
+        - {op: fail, message: 'redis replied: ${last}'}

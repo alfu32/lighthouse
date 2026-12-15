@@ -67,11 +67,12 @@ class GrpcEngine(private val schemas: GrpcSchemaService = GrpcSchemaService()) :
         var call: ClientCall<DynamicMessage, DynamicMessage>? = null
         var finished = false
         try {
-            channel = try { GrpcChannels.open(spec) } catch (e: Exception) {
+            channel = try { GrpcChannels.open(spec, request.tls) } catch (e: Exception) {
                 emit(ExecEvent.Failed("Invalid gRPC request: ${e.message}", e)); return@flow
             }
-            if (spec.insecureSkipVerify && GrpcChannels.endpoint(spec).tls) {
-                emit(ExecEvent.Log("warn", "TLS certificate verification is disabled for this request"))
+            // the runner logs this itself when it resolved the policy
+            if (request.tls == null && spec.insecureSkipVerify && GrpcChannels.endpoint(spec).tls) {
+                emit(ExecEvent.Log("warn", lh.model.TlsPolicy.VERIFY_DISABLED_WARNING))
             }
             val ch = channel
             val schema = try {
@@ -142,7 +143,11 @@ class GrpcEngine(private val schemas: GrpcSchemaService = GrpcSchemaService()) :
                         val s = item.status
                         val transportFailure = headers == null && received.isEmpty() &&
                             (s.code == Status.Code.UNAVAILABLE || s.code == Status.Code.DEADLINE_EXCEEDED)
-                        if (transportFailure) { emit(ExecEvent.Failed(describe(s), s.cause)); return@flow }
+                        if (transportFailure) {
+                            val (host, port) = GrpcChannels.peer(spec)
+                            emit(lh.tls.TlsErrors.failedEvent(s.asRuntimeException(), host, port, describe(s)).let { f -> if (f.tls != null) f.copy(cause = s.cause) else ExecEvent.Failed(describe(s), s.cause) })
+                            return@flow
+                        }
                         if (item.trailers.keys().isNotEmpty()) emit(ExecEvent.Log("info", "trailers\n" + render(item.trailers)))
                         val hdrs = ArrayList<Pair<String, String>>()
                         headers?.let { hdrs += pairs(it) }
@@ -166,7 +171,8 @@ class GrpcEngine(private val schemas: GrpcSchemaService = GrpcSchemaService()) :
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            emit(ExecEvent.Failed(describe(e), e))
+            val (host, port) = runCatching { GrpcChannels.peer(spec) }.getOrDefault("" to -1)
+            emit(lh.tls.TlsErrors.failedEvent(e, host.ifEmpty { null }, port, describe(e)))
         } finally {
             if (!finished) call?.cancel("cancelled by client", null)
             channel?.shutdownNow()

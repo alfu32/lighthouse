@@ -45,5 +45,5 @@ val RecordedRequest.bodyBytes: ByteArray get() = body?.toByteArray() ?: ByteArra
 
 fun List<ExecEvent>.assertTlsFailure() {
     val f = failure
-    kotlin.test.assertTrue(f != null && f.error.startsWith("TLS error"), "expected a TLS error but got: ${f?.error} (events=$this)")
+    kotlin.test.assertTrue(f != null && (f.tls != null || f.error.startsWith("TLS error")), "expected a TLS error but got: ${f?.error} (events=$this)")
 }

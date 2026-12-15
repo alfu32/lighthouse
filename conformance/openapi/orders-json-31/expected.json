@@ -1,0 +1,306 @@
+{
+  "format": "openapi",
+  "collection": {
+    "name": "Orders API",
+    "root": {
+      "name": "Orders API",
+      "description": null,
+      "seq": null,
+      "items": [
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "getOrder",
+            "protocol": "http",
+            "http": {
+              "method": "GET",
+              "url": "{{baseUrl}}/orders/:id",
+              "headers": [],
+              "query": [
+                {
+                  "key": "expand",
+                  "value": "items,customer",
+                  "enabled": false,
+                  "secret": false
+                }
+              ],
+              "pathParams": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "enabled": true,
+                  "secret": false
+                }
+              ],
+              "body": {
+                "type": "none"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null,
+                "tls": null
+              },
+              "inheritBody": false
+            },
+            "graphql": null,
+            "grpc": null,
+            "websocket": null,
+            "sse": null,
+            "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": null,
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
+            "auth": {
+              "type": "inherit"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": "operationId: getOrder"
+          },
+          "examples": [
+            {
+              "name": "200 An order",
+              "status": 200,
+              "statusText": "An order",
+              "headers": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json",
+                  "enabled": true,
+                  "secret": false
+                }
+              ],
+              "body": "{\n  \"id\": \"00000000-0000-0000-0000-000000000000\",\n  \"total\": 1.5,\n  \"paid\": false,\n  \"state\": \"new\",\n  \"kind\": \"order\",\n  \"lines\": [\n    {\n      \"sku\": \"string\",\n      \"qty\": 1\n    }\n  ],\n  \"created\": \"2024-01-01T00:00:00Z\",\n  \"parent\": null\n}"
+            }
+          ],
+          "seq": null
+        },
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "replaceOrder",
+            "protocol": "http",
+            "http": {
+              "method": "PUT",
+              "url": "{{baseUrl}}/orders/:id",
+              "headers": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json",
+                  "enabled": true,
+                  "secret": false
+                }
+              ],
+              "query": [],
+              "pathParams": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "enabled": true,
+                  "secret": false
+                }
+              ],
+              "body": {
+                "type": "text",
+                "contentType": "application/json",
+                "content": "{\n  \"id\": \"00000000-0000-0000-0000-000000000000\",\n  \"total\": 1.5,\n  \"paid\": false,\n  \"state\": \"new\",\n  \"kind\": \"order\",\n  \"lines\": [\n    {\n      \"sku\": \"string\",\n      \"qty\": 1\n    }\n  ],\n  \"created\": \"2024-01-01T00:00:00Z\",\n  \"parent\": null\n}"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null,
+                "tls": null
+              },
+              "inheritBody": false
+            },
+            "graphql": null,
+            "grpc": null,
+            "websocket": null,
+            "sse": null,
+            "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": null,
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
+            "auth": {
+              "type": "oauth2",
+              "config": {
+                "grant_type": "authorization_code",
+                "pkce": "true",
+                "client_id": "{{client_id}}",
+                "issuer": "https://id.orders.test",
+                "scope": "orders"
+              }
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": "operationId: replaceOrder"
+          },
+          "examples": [
+            {
+              "name": "default Whatever",
+              "status": 200,
+              "statusText": "Whatever",
+              "headers": [],
+              "body": null
+            }
+          ],
+          "seq": null
+        },
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "getOrder (GET /orders)",
+            "protocol": "http",
+            "http": {
+              "method": "GET",
+              "url": "{{baseUrl}}/orders",
+              "headers": [],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "none"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null,
+                "tls": null
+              },
+              "inheritBody": false
+            },
+            "graphql": null,
+            "grpc": null,
+            "websocket": null,
+            "sse": null,
+            "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": null,
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
+            "auth": {
+              "type": "oauth2",
+              "config": {
+                "grant_type": "authorization_code",
+                "authorization_url": "https://id.orders.test/authorize",
+                "token_url": "https://id.orders.test/token",
+                "client_id": "{{client_id}}",
+                "pkce": "true",
+                "scope": "orders"
+              }
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": "operationId: getOrder"
+          },
+          "examples": [
+            {
+              "name": "200 List",
+              "status": 200,
+              "statusText": "List",
+              "headers": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json",
+                  "enabled": true,
+                  "secret": false
+                }
+              ],
+              "body": "[\n  {\n    \"id\": \"00000000-0000-0000-0000-000000000000\",\n    \"total\": 1.5,\n    \"paid\": false,\n    \"state\": \"new\",\n    \"kind\": \"order\",\n    \"lines\": [\n      {\n        \"sku\": \"string\",\n        \"qty\": 1\n      }\n    ],\n    \"created\": \"2024-01-01T00:00:00Z\",\n    \"parent\": null\n  }\n]"
+            }
+          ],
+          "seq": null
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": [
+        {
+          "key": "baseUrl",
+          "value": "http://localhost",
+          "enabled": true,
+          "secret": false
+        }
+      ],
+      "body": null,
+      "query": []
+    }
+  },
+  "environments": [],
+  "diagnostics": [
+    {
+      "severity": "INFO",
+      "where": "Orders API",
+      "message": "no absolute server URL; set the 'baseUrl' variable"
+    },
+    {
+      "severity": "INFO",
+      "where": "Orders API",
+      "message": "'webhooks' are not imported"
+    },
+    {
+      "severity": "WARNING",
+      "where": "GET /orders/{id}",
+      "message": "external $ref 'other.yaml#/components/parameters/Trace' is not resolved"
+    },
+    {
+      "severity": "INFO",
+      "where": "PUT /orders/{id}",
+      "message": "request body has 2 media types; using 'application/json'"
+    },
+    {
+      "severity": "INFO",
+      "where": "PUT /orders/{id}",
+      "message": "callbacks are not imported"
+    },
+    {
+      "severity": "INFO",
+      "where": "PUT /orders/{id}",
+      "message": "operation is marked deprecated"
+    },
+    {
+      "severity": "INFO",
+      "where": "GET /orders",
+      "message": "several security alternatives; using 'code' (earlier ones are not supported)"
+    }
+  ]
+}

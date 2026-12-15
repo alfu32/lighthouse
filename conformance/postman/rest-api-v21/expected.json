@@ -65,7 +65,8 @@
                     "maxRedirects": null,
                     "timeoutMs": null,
                     "verifyTls": null,
-                    "proxy": null
+                    "proxy": null,
+                    "tls": null
                   },
                   "inheritBody": false
                 },
@@ -74,6 +75,12 @@
                 "websocket": null,
                 "sse": null,
                 "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
                 "auth": {
                   "type": "inherit"
                 },
@@ -126,7 +133,8 @@
                     "maxRedirects": null,
                     "timeoutMs": null,
                     "verifyTls": null,
-                    "proxy": null
+                    "proxy": null,
+                    "tls": null
                   },
                   "inheritBody": false
                 },
@@ -135,6 +143,12 @@
                 "websocket": null,
                 "sse": null,
                 "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
                 "auth": {
                   "type": "inherit"
                 },
@@ -177,7 +191,8 @@
                     "maxRedirects": null,
                     "timeoutMs": null,
                     "verifyTls": null,
-                    "proxy": null
+                    "proxy": null,
+                    "tls": null
                   },
                   "inheritBody": false
                 },
@@ -186,6 +201,12 @@
                 "websocket": null,
                 "sse": null,
                 "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
                 "auth": {
                   "type": "inherit"
                 },
@@ -244,7 +265,8 @@
                     "maxRedirects": null,
                     "timeoutMs": null,
                     "verifyTls": null,
-                    "proxy": null
+                    "proxy": null,
+                    "tls": null
                   },
                   "inheritBody": false
                 },
@@ -253,6 +275,12 @@
                 "websocket": null,
                 "sse": null,
                 "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
                 "auth": {
                   "type": "inherit"
                 },
@@ -328,7 +356,8 @@
                     "maxRedirects": null,
                     "timeoutMs": null,
                     "verifyTls": null,
-                    "proxy": null
+                    "proxy": null,
+                    "tls": null
                   },
                   "inheritBody": false
                 },
@@ -337,6 +366,12 @@
                 "websocket": null,
                 "sse": null,
                 "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
                 "auth": {
                   "type": "none"
                 },
@@ -372,7 +407,8 @@
                     "maxRedirects": null,
                     "timeoutMs": null,
                     "verifyTls": null,
-                    "proxy": null
+                    "proxy": null,
+                    "tls": null
                   },
                   "inheritBody": false
                 },
@@ -381,6 +417,12 @@
                 "websocket": null,
                 "sse": null,
                 "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
                 "auth": {
                   "type": "oauth2",
                   "config": {
@@ -424,7 +466,8 @@
                     "maxRedirects": null,
                     "timeoutMs": null,
                     "verifyTls": null,
-                    "proxy": null
+                    "proxy": null,
+                    "tls": null
                   },
                   "inheritBody": false
                 },
@@ -433,6 +476,12 @@
                 "websocket": null,
                 "sse": null,
                 "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
                 "auth": {
                   "type": "apikey",
                   "name": "X-API-Key",
@@ -471,7 +520,8 @@
                     "maxRedirects": null,
                     "timeoutMs": null,
                     "verifyTls": null,
-                    "proxy": null
+                    "proxy": null,
+                    "tls": null
                   },
                   "inheritBody": false
                 },
@@ -480,8 +530,16 @@
                 "websocket": null,
                 "sse": null,
                 "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
                 "auth": {
-                  "type": "inherit"
+                  "type": "digest",
+                  "username": "u",
+                  "password": ""
                 },
                 "vars": [],
                 "scripts": {
@@ -533,7 +591,8 @@
                 "maxRedirects": null,
                 "timeoutMs": null,
                 "verifyTls": null,
-                "proxy": null
+                "proxy": null,
+                "tls": null
               },
               "inheritBody": false
             },
@@ -542,6 +601,12 @@
             "websocket": null,
             "sse": null,
             "net": null,
+            "session": null,
+            "socketio": null,
+            "soap": null,
+            "mqtt": null,
+            "mcp": null,
+            "ai": null,
             "auth": {
               "type": "inherit"
             },
@@ -607,11 +672,6 @@
       "severity": "INFO",
       "where": "Petstore API/Auth/Login (form)",
       "message": "1 form field descriptions were not imported"
-    },
-    {
-      "severity": "WARNING",
-      "where": "Petstore API/Auth/Digest (unsupported)",
-      "message": "auth type 'digest' is not supported; the request will inherit auth instead"
     },
     {
       "severity": "INFO",

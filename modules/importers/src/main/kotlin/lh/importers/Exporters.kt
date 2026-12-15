@@ -37,6 +37,16 @@ object CurlExporter {
             is AuthSpec.Bearer -> headers += KeyValue("Authorization", "Bearer ${a.token}")
             is AuthSpec.ApiKey -> if (a.location == "query") query = query + KeyValue(a.name, a.value) else headers += KeyValue(a.name, a.value)
             is AuthSpec.OAuth2 -> d.warn(where, "OAuth 2.0 authentication cannot be expressed as a curl option; obtain a token and add an Authorization header")
+            is AuthSpec.Digest -> args += "--digest -u ${q("${a.username}:${a.password}")}"
+            is AuthSpec.Ntlm -> args += "--ntlm -u ${q("${if (a.domain.isEmpty()) "" else a.domain + "\\"}${a.username}:${a.password}")}"
+            is AuthSpec.AwsV4 -> {
+                args += "--aws-sigv4 ${q("aws:amz:${a.region}:${a.service}")} -u ${q("${a.accessKey}:${a.secretKey}")}"
+                if (a.sessionToken.isNotEmpty()) headers += KeyValue("X-Amz-Security-Token", a.sessionToken)
+                if (a.placement == "query") d.warn(where, "AWS Signature query (presigned URL) placement cannot be expressed as a curl option; exported as header signing")
+                if (a.unsignedPayload) headers += KeyValue("X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD")
+            }
+            is AuthSpec.OAuth1 -> d.warn(where, "OAuth 1.0 signatures are computed per request and cannot be expressed as a curl option; copy the Authorization header from a sent request")
+            is AuthSpec.Hawk -> d.warn(where, "Hawk signatures are computed per request and cannot be expressed as a curl option; copy the Authorization header from a sent request")
             AuthSpec.Inherit, AuthSpec.NoAuth -> {}
         }
         when (val b = http.body) {
@@ -54,7 +64,8 @@ object CurlExporter {
         val o = http.options
         if (o.followRedirects == true) parts += "-L"
         o.maxRedirects?.let { parts += "--max-redirs $it" }
-        if (o.verifyTls == false) parts += "-k"
+        if (o.verifyTls == false || o.tls?.verify == false) parts += "-k"
+        o.tls?.trustedCerts?.firstOrNull()?.let { parts += "--cacert ${q(it)}" }
         o.timeoutMs?.let { ms -> parts += "--max-time ${if (ms % 1000 == 0L) (ms / 1000).toString() else (ms / 1000.0).toString()}" }
         o.proxy?.let { parts += "-x ${q(it)}" }
         when {
@@ -289,6 +300,7 @@ object PostmanExporter {
             val m = a.config.entries.map { (k, v) -> postmanOAuthKey(k) to (if (k == "grant_type" && v == "password") "password_credentials" else v) }
             buildJsonObject { put("type", "oauth2"); put("oauth2", params(*m.toTypedArray())) }
         }
+        else -> AuthMapping.toPostman(a, where, d)
     }
 
     private fun postmanOAuthKey(k: String) = when (k) {
@@ -341,9 +353,11 @@ object BrunoExporter {
             is Body.Multipart -> "multipartForm"
             is Body.File -> "file"
         }
+        val extraAuth = AuthMapping.toBruno(r.auth, r.name, d)
         val authMode = when (r.auth) {
             AuthSpec.Inherit -> "inherit"; AuthSpec.NoAuth -> "none"; is AuthSpec.Basic -> "basic"
             is AuthSpec.Bearer -> "bearer"; is AuthSpec.ApiKey -> "apikey"; is AuthSpec.OAuth2 -> "oauth2"
+            else -> extraAuth?.first ?: "inherit"
         }
         sb.append("${http.method.lowercase()} {\n  url: ${joinUrlQuery(http.url, http.query)}\n  body: $bodyKind\n  auth: $authMode\n}\n\n")
         sb.append(dict("params:query", http.query))
@@ -360,7 +374,7 @@ object BrunoExporter {
             is AuthSpec.Bearer -> sb.append("auth:bearer {\n  token: ${a.token}\n}\n\n")
             is AuthSpec.ApiKey -> sb.append("auth:apikey {\n  key: ${a.name}\n  value: ${a.value}\n  placement: ${if (a.location == "query") "queryparams" else "header"}\n}\n\n")
             is AuthSpec.OAuth2 -> sb.append(dict("auth:oauth2", a.config.map { (k, v) -> KeyValue(k, v) }))
-            else -> {}
+            else -> extraAuth?.let { sb.append(it.second) }
         }
         when (val b = http.body) {
             is Body.Text -> sb.append(textBlock("body:$bodyKind", b.content))
@@ -411,6 +425,7 @@ object BrunoExporter {
             is AuthSpec.Bearer -> sb.append("auth {\n  mode: bearer\n}\n\nauth:bearer {\n  token: ${a.token}\n}\n\n")
             is AuthSpec.ApiKey -> sb.append("auth {\n  mode: apikey\n}\n\nauth:apikey {\n  key: ${a.name}\n  value: ${a.value}\n  placement: ${if (a.location == "query") "queryparams" else "header"}\n}\n\n")
             is AuthSpec.OAuth2 -> sb.append("auth {\n  mode: oauth2\n}\n\n").append(dict("auth:oauth2", a.config.map { (k, v) -> KeyValue(k, v) }))
+            else -> AuthMapping.toBruno(a, f.name, d)?.let { (mode, block) -> sb.append("auth {\n  mode: $mode\n}\n\n").append(block) }
         }
         sb.append(dict("vars:pre-request", f.vars))
         sb.append(textBlock("script:pre-request", f.scripts.pre))

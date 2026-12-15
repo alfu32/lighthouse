@@ -235,6 +235,65 @@ object Functions {
                 ByteArray((b.size * n).toInt()).also { out -> for (k in 0 until n.toInt()) System.arraycopy(b, 0, out, k * b.size, b.size) }
             }
             "str" -> num(name, args, 0).toString().toByteArray(Charsets.US_ASCII)
+            // ---- additions for negotiation sessions (challenge/response, counters, clocks) ----
+            "int" -> String(bytes(name, args, 0), Charsets.US_ASCII).trim().let { t -> t.toLongOrNull() ?: throw IllegalArgumentException("int: '$t' is not a decimal number") }
+            "uint", "uintbe" -> bytes(name, args, 0).let { b -> require(b.size in 1..8) { "$name: 1 to 8 bytes" }; Pack.readUInt(b, 0, b.size, Endian.BIG) }
+            "uintle" -> bytes(name, args, 0).let { b -> require(b.size in 1..8) { "$name: 1 to 8 bytes" }; Pack.readUInt(b, 0, b.size, Endian.LITTLE) }
+            "add" -> num(name, args, 0) + num(name, args, 1)
+            "sub" -> num(name, args, 0) - num(name, args, 1)
+            "mul" -> num(name, args, 0) * num(name, args, 1)
+            "slice" -> {
+                val b = bytes(name, args, 0); val off = num(name, args, 1).toInt()
+                val n = if (args.size > 2) num(name, args, 2).toInt() else b.size - off
+                require(off >= 0 && n >= 0 && off + n <= b.size) { "slice($off, $n) outside ${b.size} bytes" }
+                b.copyOfRange(off, off + n)
+            }
+            "xorbytes" -> {
+                val x = bytes(name, args, 0); val y = bytes(name, args, 1)
+                require(x.size == y.size) { "xorbytes: lengths differ (${x.size} and ${y.size})" }
+                ByteArray(x.size) { (x[it].toInt() xor y[it].toInt()).toByte() }
+            }
+            "pbkdf2" -> {
+                // pbkdf2(alg, password, salt, iterations[, bytes]) with HMAC-<alg>; SCRAM's Hi() is pbkdf2 with the digest length
+                val alg = String(bytes(name, args, 0), Charsets.US_ASCII).uppercase().replace("-", "")
+                val iterations = num(name, args, 3).toInt()
+                require(iterations in 1..10_000_000) { "pbkdf2: iterations out of range" }
+                val bits = if (args.size > 4) num(name, args, 4).toInt() * 8 else when (alg) { "SHA1" -> 160; "SHA256" -> 256; "SHA384" -> 384; "SHA512" -> 512; else -> throw IllegalArgumentException("pbkdf2: unknown digest '$alg'") }
+                val chars = String(bytes(name, args, 1), Charsets.UTF_8).toCharArray()
+                javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmac$alg").generateSecret(javax.crypto.spec.PBEKeySpec(chars, bytes(name, args, 2), iterations, bits)).encoded
+            }
+            "random" -> num(name, args, 0).let { n -> require(n in 0..65536) { "random: 0 to 65536 bytes" }; ByteArray(n.toInt()).also { java.security.SecureRandom().nextBytes(it) } }
+            "ip" -> {
+                // textual IPv4/IPv6 literal -> 4 or 16 bytes (never a DNS lookup)
+                val t = String(bytes(name, args, 0), Charsets.US_ASCII).trim()
+                require(t.isNotEmpty() && t.all { it.isDigit() || it == '.' || it == ':' || it in 'a'..'f' || it in 'A'..'F' }) { "ip: '$t' is not an IP literal" }
+                java.net.InetAddress.getByName(t).address
+            }
+            "dnsname" -> {
+                // "example.com" -> length-prefixed labels with the root label
+                val out = java.io.ByteArrayOutputStream()
+                String(bytes(name, args, 0), Charsets.UTF_8).trim().trimEnd('.').split('.').filter { it.isNotEmpty() }.forEach { l ->
+                    val lb = java.net.IDN.toASCII(l).toByteArray(Charsets.US_ASCII)
+                    require(lb.size in 1..63) { "dnsname: label '$l' must be 1 to 63 bytes" }
+                    out.write(lb.size); out.write(lb)
+                }
+                out.write(0); out.toByteArray()
+            }
+            "ber" -> {
+                // ber(tag, content): one BER/DER TLV with a definite length (short or long form)
+                val tag = num(name, args, 0); val content = bytes(name, args, 1)
+                require(tag in 0..255) { "ber: single-byte tags only" }
+                val out = java.io.ByteArrayOutputStream()
+                out.write(tag.toInt())
+                if (content.size < 128) out.write(content.size) else {
+                    val lenBytes = Pack.uint(content.size.toLong(), 4, Endian.BIG).dropWhile { it == 0.toByte() }
+                    out.write(0x80 or lenBytes.size); out.write(lenBytes.toByteArray())
+                }
+                out.write(content); out.toByteArray()
+            }
+            "isotime" -> java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS).toString().toByteArray(Charsets.US_ASCII)
+            "now" -> System.currentTimeMillis() / 1000
+            "nowms" -> System.currentTimeMillis()
             else -> throw IllegalArgumentException("unknown template function '$name'")
         }
     }

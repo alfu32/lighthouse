@@ -1,0 +1,42 @@
+id: syslog
+name: Syslog
+rfc: RFC 5424, RFC 3164 (BSD), RFC 6587 (TCP framing)
+defaultPort: 514
+status: full
+summary: Sends one syslog message over UDP or TCP (RFC 5424 or BSD format).
+coverage: One-way by design (syslog has no reply). TCP uses octet counting or LF framing. No TLS-specific handling beyond transport tls, no structured data.
+session:
+  transport: udp
+  params:
+    - {name: facility, default: "1", type: int, description: 0-23 (1 = user)}
+    - {name: severity, default: "6", type: int, description: 0-7 (6 = info)}
+    - {name: format, default: "5424", type: enum, options: ["5424", "3164"]}
+    - {name: hostname, default: lighthouse}
+    - {name: app, default: lh}
+    - {name: message, default: Lighthouse syslog test}
+    - {name: tcpFraming, default: octet, type: enum, options: [octet, lf], description: Only for transport tcp or tls}
+  states:
+    - name: build
+      steps:
+        - {op: compute, var: syslog.pri, as: text, value: '@{str(add(mul(${facility|raw},8),${severity|raw}))}'}
+        - {op: branch, cases: [{when: '${format} == 3164', goto: bsd}]}
+        - {op: compute, var: line, value: '<${syslog.pri}>1 @{isotime()} ${hostname} ${app} - - - ${message}', goto: send}
+    - name: bsd
+      steps:
+        - {op: compute, var: line, value: '<${syslog.pri}>${hostname} ${app}: ${message}', goto: send}
+    - name: send
+      steps:
+        - op: branch
+          cases:
+            - {when: '${transport} == udp', goto: send-udp}
+            - {when: '${tcpFraming} == lf', goto: send-lf}
+        - {op: send, encoding: template, payload: '@{str(len($m))} @[m]@{unhex("${line}")}@[/m]', goto: done}
+    - name: send-udp
+      steps:
+        - {op: send, encoding: hex, payload: '${line}', goto: done}
+    - name: send-lf
+      steps:
+        - {op: send, encoding: template, payload: '@{unhex("${line}")}\n', goto: done}
+    - name: done
+      steps:
+        - {op: set, var: syslog.sent, value: '${line|unhex}'}

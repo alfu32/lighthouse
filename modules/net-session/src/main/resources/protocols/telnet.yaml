@@ -1,0 +1,55 @@
+id: telnet
+name: Telnet option negotiation
+rfc: RFC 854, RFC 855
+defaultPort: 23
+status: handshake
+summary: Answers every option request with a refusal (DO gets WONT, WILL gets DONT) until the server sends text; captures the banner.
+coverage: Option negotiation with a refuse-all policy, subnegotiations are skipped. Captures the first text the server sends (telnet.banner) and the number of options negotiated. No login dialogue.
+session:
+  framing: 'fixed:1'
+  states:
+    - name: init
+      steps:
+        - {op: set, var: telnet.options, value: "0"}
+        - {op: set, var: telnet.banner, value: "", goto: negotiate}
+    - name: negotiate
+      maxVisits: 5000
+      steps:
+        - {op: expect, timeoutMs: 3000, closeOk: true, onTimeout: done, captures: [{var: b, as: uint}, {var: first, as: text}]}
+        - {op: branch, cases: [{when: '${last.hex} == ""', goto: done}, {when: '${b} != 255', goto: text}]}
+        - {op: expect, captures: [{var: cmd, as: uint}]}
+        - op: branch
+          cases:
+            - {when: '${cmd} == 253', goto: refuse-do}
+            - {when: '${cmd} == 251', goto: refuse-will}
+            - {when: '${cmd} == 252 || ${cmd} == 254', goto: skip-option}
+            - {when: '${cmd} == 250', goto: subnegotiation}
+          otherwise: negotiate
+    - name: refuse-do
+      maxVisits: 5000
+      steps:
+        - {op: expect, captures: [{var: opt, as: hex}]}
+        - {op: send, encoding: hex, payload: 'ff fc ${opt}'}
+        - {op: incr, var: telnet.options, goto: negotiate}
+    - name: refuse-will
+      maxVisits: 5000
+      steps:
+        - {op: expect, captures: [{var: opt, as: hex}]}
+        - {op: send, encoding: hex, payload: 'ff fe ${opt}'}
+        - {op: incr, var: telnet.options, goto: negotiate}
+    - name: skip-option
+      maxVisits: 5000
+      steps:
+        - {op: expect, goto: negotiate}
+    - name: subnegotiation
+      maxVisits: 5000
+      steps:
+        - {op: expect, framing: 'delimiter:\xff\xf0', goto: negotiate}
+    - name: text
+      steps:
+        - {op: set, var: telnet.banner, value: '${first}'}
+        - {op: expect, framing: none, timeoutMs: 1000, closeOk: true, onTimeout: done, captures: [{var: rest, as: text}]}
+        - {op: set, var: telnet.banner, value: '${first}${rest}', goto: done}
+    - name: done
+      steps:
+        - {op: log, message: '${telnet.options} option(s) refused'}

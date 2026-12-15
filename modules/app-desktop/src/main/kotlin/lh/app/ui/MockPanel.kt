@@ -39,6 +39,8 @@ class MockPanel(private val controller: AppController, private val model: MockMo
     private val copyBtn = JButton("Copy URL")
     private val message = JLabel(" ").apply { foreground = Themes.muted() }
     private var timer: Timer? = null
+    /** OAuth 2.0 / OIDC provider section (start/stop, endpoints, request log, device approvals). */
+    val idpPanel = lh.app.mock.IdpPanel(controller.scope, { controller.workspace.activeRoot.value })
     private var syncing = false
 
     init {
@@ -53,7 +55,10 @@ class MockPanel(private val controller: AppController, private val model: MockMo
             add(JPanel(BorderLayout()).apply { add(JLabel("Request log").apply { font = font.deriveFont(Font.BOLD) }, BorderLayout.WEST); add(clearBtn, BorderLayout.EAST) }, BorderLayout.NORTH)
             add(JSplitPane(JSplitPane.VERTICAL_SPLIT, JScrollPane(logTable), JScrollPane(logDetail)).apply { border = null; resizeWeight = 0.7; dividerLocation = 240 }, BorderLayout.CENTER)
         }
-        add(JSplitPane(JSplitPane.VERTICAL_SPLIT, top, logs).apply { border = null; resizeWeight = 0.0; dividerLocation = 150 }, BorderLayout.CENTER)
+        add(javax.swing.JTabbedPane().apply {
+            addTab("Mock servers", JSplitPane(JSplitPane.VERTICAL_SPLIT, top, logs).apply { border = null; resizeWeight = 0.0; dividerLocation = 150 })
+            addTab("Mock IdP", idpPanel)
+        }, BorderLayout.CENTER)
         add(message, BorderLayout.SOUTH)
 
         listOf(30, 160, 80, 220, 70, 80).forEachIndexed { i, w -> mocksTable.columnModel.getColumn(i).preferredWidth = w }
@@ -114,7 +119,7 @@ class MockPanel(private val controller: AppController, private val model: MockMo
         logDetail.caretPosition = 0
     }
 
-    fun dispose() { timer?.stop(); model.close() }
+    fun dispose() { timer?.stop(); model.close(); idpPanel.dispose() }
 
     private class MocksTableModel : AbstractTableModel() {
         var rows = emptyList<MockRow>()

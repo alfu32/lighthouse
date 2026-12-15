@@ -9,7 +9,11 @@ class AuthRequest(
     var url: String,
     val headers: MutableList<Pair<String, String>> = mutableListOf(),
     var body: ByteArray? = null,
+    /** Content type the engine will send for [body] when there is no explicit `Content-Type` header (form and text bodies). */
+    var bodyContentType: String? = null,
 ) {
+    /** The `Content-Type` header, else the body's own type. */
+    fun contentType(): String? = header("Content-Type") ?: bodyContentType
     /** Parses [url] tolerating raw spaces typed by users (encoded as %20). */
     fun uri(): java.net.URI = java.net.URI(url.replace(" ", "%20"))
     fun header(name: String): String? = headers.firstOrNull { it.first.equals(name, ignoreCase = true) }?.second

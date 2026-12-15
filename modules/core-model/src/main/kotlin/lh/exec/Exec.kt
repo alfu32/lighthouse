@@ -4,7 +4,12 @@ import kotlinx.coroutines.flow.Flow
 import lh.model.Request
 
 /** Resolved, interpolated request handed to an engine. Headers keep insertion order. */
-data class ResolvedRequest(val request: Request, val variables: Map<String, String>)
+data class ResolvedRequest(
+    val request: Request,
+    val variables: Map<String, String>,
+    /** Effective TLS trust policy (resolved by the runner from user config + collection + folder + request); null = the engine's own default. */
+    val tls: lh.model.TlsPolicy? = null,
+)
 
 data class HttpResponse(
     val status: Int,
@@ -29,7 +34,12 @@ sealed interface ExecEvent {
     data class Message(val direction: Direction, val payload: ByteArray, val atMs: Long) : ExecEvent
     data class Log(val level: String, val text: String) : ExecEvent
     data class TestResult(val name: String, val passed: Boolean, val message: String? = null) : ExecEvent
-    data class Failed(val error: String, val cause: Throwable? = null) : ExecEvent
+    data class Failed(
+        val error: String,
+        val cause: Throwable? = null,
+        /** Set when the failure was a certificate/trust problem (see [TlsFailure]). */
+        val tls: TlsFailure? = null,
+    ) : ExecEvent
     data object Completed : ExecEvent
 }
 

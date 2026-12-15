@@ -59,7 +59,9 @@ class RequestPreparerTest {
         assertEquals("Bearer abc", header(AuthSpec.Bearer("abc")))
         assertEquals("Bearer inherited", header(AuthSpec.Inherit, CollectionConfig(name = "c", auth = AuthSpec.Bearer("inherited"))))
         val q = RequestPreparer.prepare(eff(Request(name = "r", auth = AuthSpec.ApiKey("k", "v", "query"), http = HttpSpec("GET", "http://x"))), null)
-        assertEquals(listOf(KeyValue("k", "v")), q.resolved.request.http!!.query)
+        // like the send path, the preview folds query parameters (incl. auth ones) into the URL
+        assertEquals("http://x?k=v", q.resolved.request.http!!.url)
+        assertEquals(emptyList(), q.resolved.request.http!!.query)
         val h = RequestPreparer.prepare(eff(Request(name = "r", auth = AuthSpec.ApiKey("X-Key", "v"), http = HttpSpec("GET", "http://x"))), null)
         assertEquals("v", h.resolved.request.http!!.headers.single { it.key == "X-Key" }.value)
     }

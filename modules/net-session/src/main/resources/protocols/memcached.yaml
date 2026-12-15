@@ -1,0 +1,33 @@
+id: memcached
+name: Memcached (text protocol)
+rfc: memcached protocol.txt
+defaultPort: 11211
+status: full
+summary: version, set then get of one key, quit.
+coverage: Text protocol only (no binary or meta commands, no SASL).
+session:
+  framing: 'delimiter:\r\n'
+  export: [memcached.value]
+  params:
+    - {name: key, default: lh_probe}
+    - {name: value, default: hello, description: Empty skips set}
+    - {name: flags, default: "0", type: int}
+    - {name: exptime, default: "60", type: int}
+  states:
+    - name: version
+      steps:
+        - {op: send, payload: 'version\r\n'}
+        - {op: expect, regex: '^VERSION (.*)', captures: [{var: memcached.version, group: "1"}]}
+        - {op: branch, cases: [{when: 'not ${value}', goto: get}]}
+        - {op: send, encoding: template, payload: 'set ${key} ${flags} ${exptime} @{str(len("${value}"))}\r\n${value}\r\n'}
+        - {op: expect, regex: '^STORED', goto: get}
+    - name: get
+      steps:
+        - {op: send, payload: 'get ${key}\r\n'}
+        - {op: expect, regex: '^(VALUE \S+ (\d+) (\d+)|END)', captures: [{var: memcached.flags, group: "2"}, {var: n, group: "3"}]}
+        - {op: branch, cases: [{when: '${last} == END', goto: quit}]}
+        - {op: expect, framing: 'fixed:${n}+2', captures: [{var: memcached.value, offset: "0", length: '${n}', as: text}]}
+        - {op: expect, regex: '^END', goto: quit}
+    - name: quit
+      steps:
+        - {op: send, payload: 'quit\r\n'}

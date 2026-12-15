@@ -46,6 +46,8 @@ data class ItemResult(
     val messages: List<StreamMessage> = emptyList(),
     val messagesIn: Int = 0,
     val messagesOut: Int = 0,
+    /** The request was sent with TLS certificate verification switched off (FR-TLS-07). */
+    val tlsVerifyDisabled: Boolean = false,
 ) {
     val passed: Boolean get() = error == null && tests.all { it.passed }
     val failedTests: Int get() = tests.count { !it.passed }
@@ -62,6 +64,10 @@ data class RunReport(
     val erroredItems: Int get() = items.count { it.error != null }
     val durationMs: Long get() = items.sumOf { it.durationMs }
     val passed: Boolean get() = items.all { it.passed }
+    /** Requests sent with TLS certificate verification switched off. */
+    val tlsVerifyDisabled: Int get() = items.count { it.tlsVerifyDisabled }
+    /** One-line warning shown by every reporter when [tlsVerifyDisabled] > 0, else null. */
+    val tlsWarning: String? get() = tlsVerifyDisabled.takeIf { it > 0 }?.let { "WARNING: TLS certificate verification was DISABLED for $it request(s)" }
     /** Exit code contract of FR-RUN-02: 0 pass, 1 test failures or request errors. */
     val exitCode: Int get() = if (passed) 0 else 1
 }
@@ -73,11 +79,12 @@ object ReportCollector {
         var error: String? = null
         val tests = mutableListOf<TestCase>(); val logs = mutableListOf<String>()
         val messages = mutableListOf<StreamMessage>(); var messagesIn = 0; var messagesOut = 0
+        var tlsOff = false
         events.catch { error = error ?: (it.message ?: it::class.simpleName) }.collect { e ->
             when (e) {
                 is ExecEvent.Response -> { status = e.response.status; statusText = e.response.statusText; dur = e.response.timings.totalMs; size = e.response.sizeBytes }
                 is ExecEvent.TestResult -> tests += TestCase(e.name, e.passed, e.message)
-                is ExecEvent.Log -> logs += "[${e.level}] ${e.text}"
+                is ExecEvent.Log -> { logs += "[${e.level}] ${e.text}"; if (e.text == lh.model.TlsPolicy.VERIFY_DISABLED_WARNING) tlsOff = true }
                 is ExecEvent.Failed -> error = e.error
                 is ExecEvent.Message -> {
                     if (e.direction == Direction.IN) messagesIn++ else messagesOut++
@@ -86,7 +93,7 @@ object ReportCollector {
                 else -> {}
             }
         }
-        return ItemResult(name, folder, iteration, status, statusText, dur, size, tests, error, logs, messages, messagesIn, messagesOut)
+        return ItemResult(name, folder, iteration, status, statusText, dur, size, tests, error, logs, messages, messagesIn, messagesOut, tlsOff)
     }
 
     private fun streamMessage(e: ExecEvent.Message): StreamMessage {

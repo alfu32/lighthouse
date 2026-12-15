@@ -29,12 +29,28 @@ class JdkTokenHttp(
     private val client: HttpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build(),
     private val timeout: Duration = Duration.ofSeconds(30),
 ) : TokenHttp {
+    companion object {
+        /**
+         * A client that judges server certificates by [policy] (FR-TLS): the same trust decision as every protocol engine, for
+         * discovery, token, JWKS, device and revocation calls. Redirects are not followed.
+         */
+        fun withPolicy(policy: lh.model.TlsPolicy, timeout: Duration = Duration.ofSeconds(30)): JdkTokenHttp =
+            JdkTokenHttp(HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).sslContext(lh.tls.TlsTrust.cached(policy).sslContext).build(), timeout)
+    }
+
     override suspend fun send(request: TokenHttpRequest): TokenHttpResponse = withContext(Dispatchers.IO) {
         val builder = HttpRequest.newBuilder(URI.create(request.url)).timeout(timeout)
         request.headers.forEach { (k, v) -> builder.header(k, v) }
         val publisher = request.body?.let { HttpRequest.BodyPublishers.ofString(it) } ?: HttpRequest.BodyPublishers.noBody()
         builder.method(request.method.uppercase(), publisher)
-        val resp = client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
+        val resp = try {
+            client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
+        } catch (e: java.io.IOException) {
+            val uri = runCatching { URI.create(request.url) }.getOrNull()
+            val port = uri?.let { if (it.port > 0) it.port else 443 } ?: -1
+            val f = lh.tls.TlsErrors.failureOf(e, uri?.host, port) ?: throw e
+            throw OAuthException("tls_error", f.message, cause = e, tlsFailure = f)
+        }
         TokenHttpResponse(
             status = resp.statusCode(),
             headers = resp.headers().map().flatMap { (k, vs) -> vs.map { k to it } },

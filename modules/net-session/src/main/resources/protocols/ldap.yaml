@@ -1,0 +1,33 @@
+id: ldap
+name: LDAP simple bind
+rfc: RFC 4511
+defaultPort: 389
+status: full
+summary: BindRequest (simple, anonymous or DN + password), BindResponse result code, optional StartTLS first, UnbindRequest.
+coverage: LDAPv3 simple bind and the StartTLS extended operation. No SASL binds, no search. Diagnostic messages are not decoded; the result code is (49 = invalid credentials).
+session:
+  framing: ber
+  export: [ldap.resultCode]
+  params:
+    - {name: dn, default: "", description: Bind DN; empty binds anonymously}
+    - {name: password, type: secret, default: ""}
+    - {name: starttls, default: "false", type: bool}
+  states:
+    - name: start
+      steps:
+        - {op: branch, cases: [{when: '${starttls} != true || ${tls.active} == true', goto: bind}]}
+        - {op: send, name: StartTLS, encoding: template, payload: '@{ber(0x30,concat(ber(2,u8(1)),ber(0x77,ber(0x80,"1.3.6.1.4.1.1466.20037"))))}'}
+        - {op: expect, regex: '\x78[\x00-\xff]{1,5}?\x0a\x01([\x00-\xff])', captures: [{var: ldap.startTlsResult, group: "1", as: uint}]}
+        - {op: assert, name: StartTLS accepted, when: '${ldap.startTlsResult} == 0', required: true}
+        - {op: upgrade-tls}
+        - {op: goto, goto: bind}
+    - name: bind
+      steps:
+        - {op: send, name: BindRequest, encoding: template, sensitive: true, payload: '@{ber(0x30,concat(ber(2,u8(2)),ber(0x60,concat(ber(2,u8(3)),ber(4,"${dn}"),ber(0x80,"${password}")))))}'}
+        - {op: expect, name: BindResponse, regex: '\x61[\x00-\xff]{1,5}?\x0a\x01([\x00-\xff])', captures: [{var: ldap.resultCode, group: "1", as: uint}]}
+        - {op: send, name: UnbindRequest, encoding: hex, payload: '30 05 02 01 03 42 00'}
+        - {op: branch, cases: [{when: '${ldap.resultCode} == 0', goto: bound}]}
+        - {op: fail, message: 'bind failed: LDAP result code ${ldap.resultCode} (49 = invalid credentials, 53 = unwilling to perform, 8 = stronger authentication required)'}
+    - name: bound
+      steps:
+        - {op: log, message: 'bind succeeded'}

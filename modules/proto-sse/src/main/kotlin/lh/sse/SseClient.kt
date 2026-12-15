@@ -65,9 +65,16 @@ data class SseLimits(
  */
 class SseClient(
     private val http: OkHttpClient = defaultClient(),
+    /** Trust policy for streams that are given none (FR-TLS); null keeps [http] as configured. */
+    private val tls: lh.model.TlsPolicy? = null,
 ) {
-    fun stream(spec: SseSpec, limits: SseLimits = SseLimits.of(spec)): Flow<SseSignal> = channelFlow {
-        val run = Run(spec, limits, System.nanoTime())
+    /** [tls] is the trust policy of this stream (the runner's resolved policy); null falls back to the client's own. */
+    fun stream(spec: SseSpec, limits: SseLimits = SseLimits.of(spec), tls: lh.model.TlsPolicy? = null): Flow<SseSignal> = channelFlow {
+        val policy = tls ?: this@SseClient.tls
+        val client = if (policy == null) http else try {
+            http.newBuilder().also { lh.tls.OkHttpTls.apply(it, policy) }.build()
+        } catch (e: IllegalArgumentException) { send(SseSignal.Failed(e.message ?: "invalid TLS settings", e)); return@channelFlow }
+        val run = Run(spec, limits, System.nanoTime(), client)
         val done = withTimeoutOrNull(limits.durationMs ?: Long.MAX_VALUE) {
             coroutineScope {
                 val canceller = launch { try { awaitCancellation() } finally { run.call?.cancel() } }
@@ -84,7 +91,7 @@ class SseClient(
         data class Dropped(val opened: Boolean, val error: Throwable?, val detail: String) : Outcome
     }
 
-    private inner class Run(val spec: SseSpec, val limits: SseLimits, val startNs: Long) {
+    private inner class Run(val spec: SseSpec, val limits: SseLimits, val startNs: Long, val http: OkHttpClient) {
         @Volatile var call: Call? = null
         val parser = SseParser(clock = ::elapsedMs)
         var events = 0
@@ -107,6 +114,9 @@ class SseClient(
                 if (outcome is Outcome.Done) return
                 outcome as Outcome.Dropped
                 coroutineContext.ensureActive()
+                // an untrusted certificate is never transient: fail with the chain instead of reconnecting
+                val trust = outcome.error?.let { e -> runCatching { built.request.url }.getOrNull()?.let { u -> lh.tls.TlsErrors.failureOf(e, u.host, u.port) } }
+                if (trust != null) { out.send(SseSignal.Failed(trust.message, outcome.error, trust)); return }
                 if (!everOpened) { out.send(SseSignal.Failed(outcome.detail, outcome.error)); return }
                 if (!spec.autoReconnect) {
                     if (outcome.error != null) out.send(SseSignal.Failed(outcome.detail, outcome.error))
@@ -239,6 +249,7 @@ class SseClient(
 
         /** Streaming-friendly client: no read/call timeout (idle streams are normal). */
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .also { lh.tls.OkHttpTls.apply(it, lh.model.TlsPolicy.DEFAULT) }
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .callTimeout(0, TimeUnit.MILLISECONDS)

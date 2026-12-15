@@ -1,0 +1,30 @@
+id: proxy-protocol
+name: PROXY protocol v1/v2
+rfc: haproxy proxy-protocol.txt
+defaultPort: 80
+status: full
+summary: Sends a PROXY protocol header (v1 text or v2 binary, TCP over IPv4), then an optional payload and reads the reply.
+coverage: TCP4 only (no TCP6/UNIX/UDP families), no v2 TLVs, command PROXY only (no LOCAL).
+session:
+  params:
+    - {name: version, default: "1", type: enum, options: ["1", "2"]}
+    - {name: sourceAddress, default: 192.0.2.10}
+    - {name: destinationAddress, default: 192.0.2.20}
+    - {name: sourcePort, default: "51000", type: int}
+    - {name: destinationPort, default: "80", type: int}
+    - {name: payload, default: "", description: Text sent after the header (escapes allowed); empty ends after the header}
+  states:
+    - name: header
+      steps:
+        - {op: branch, cases: [{when: '${version} == 2', goto: v2}]}
+        - {op: send, name: v1 header, payload: 'PROXY TCP4 ${sourceAddress} ${destinationAddress} ${sourcePort} ${destinationPort}\r\n', goto: payload}
+    - name: v2
+      steps:
+        - {op: send, name: v2 header, encoding: template, payload: '@{h("0d0a0d0a000d0a515549540a")}\x21\x11@{u16(12)}@{ip("${sourceAddress}")}@{ip("${destinationAddress}")}@{u16(${sourcePort|raw})}@{u16(${destinationPort|raw})}', goto: payload}
+    - name: payload
+      steps:
+        - {op: branch, cases: [{when: 'not ${payload}', goto: done}]}
+        - {op: send, payload: '${payload|raw}'}
+        - {op: expect, framing: none, closeOk: true, captures: [{var: proxy.reply, as: text}]}
+    - name: done
+      steps: []

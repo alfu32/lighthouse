@@ -149,7 +149,7 @@ internal class BruMapper(private val d: Diagnostics) {
             AuthSpec.ApiKey(it["key"].orEmpty(), it["value"].orEmpty(), if (it["placement"]?.startsWith("query") == true) "query" else "header")
         }
         "oauth2" -> AuthSpec.OAuth2(OAuthKeys.normalize(blocks.dict("auth:oauth2").map()))
-        else -> {
+        else -> AuthMapping.fromBruno(mode, blocks.dict("auth:$mode")?.map().orEmpty(), where, d) ?: run {
             d.warn(where, "auth mode '$mode' is not supported; the request will inherit auth instead")
             AuthSpec.Inherit
         }

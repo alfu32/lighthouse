@@ -38,6 +38,12 @@ data class MockStatus(
     val startedAt: Instant?,
     /** Last start/reload problem; cleared by a successful reload. */
     val lastError: String?,
+    /** True when the listener is HTTPS. */
+    val tls: Boolean = false,
+    /** PEM of the served leaf certificate (HTTPS only): what a client has to trust. */
+    val certificatePem: String? = null,
+    /** True when [certificatePem] was generated at start (self-signed), false when it was read from the mock's cert file. */
+    val certificateGenerated: Boolean = false,
 )
 
 sealed interface ManagerEvent {
@@ -72,6 +78,8 @@ class MockManager(
         @Volatile var startedAt: Instant? = null
         @Volatile var boundPort: Int = 0
         @Volatile var pending: ScheduledFuture<*>? = null
+        @Volatile var tls: MockTlsMaterial? = null
+        @Volatile var tlsDef: MockTlsDef? = null
     }
 
     private val lock = Any()
@@ -170,7 +178,18 @@ class MockManager(
     private fun hostsOverlap(a: String, b: String) = a == b || a == "0.0.0.0" || b == "0.0.0.0" || a == "::" || b == "::"
 
     private fun bind(entry: Entry, def: MockDef) {
-        val server = serverFactory.create(def.host, def.port, entry.runtime)
+        val tlsDef = def.tls?.takeIf { it.enabled }
+        val material = if (tlsDef == null) null else try {
+            // a hot reload that keeps the same tls block keeps the generated certificate (clients already trust it)
+            entry.tls?.takeIf { it.generated && tlsDef.cert == null && tlsDef == entry.tlsDef } ?: MockTls.material(tlsDef, def.host, entry.baseDir)
+        } catch (e: Exception) {
+            entry.state = MockState.FAILED
+            entry.lastError = "TLS: ${e.message}"
+            throw MockStartException("Cannot start mock '${def.name}': TLS: ${e.message}", e)
+        }
+        entry.tls = material
+        entry.tlsDef = tlsDef
+        val server = (if (material != null) TlsHttpServerFactory(material.context) else serverFactory).create(def.host, def.port, entry.runtime)
         try {
             server.start()
         } catch (e: BindException) {
@@ -197,8 +216,9 @@ class MockManager(
 
     private fun statusOf(name: String, e: Entry) = MockStatus(
         name = name, state = e.state, host = e.def.host, port = e.boundPort,
-        baseUrl = if (e.state == MockState.RUNNING) "http://${if (e.def.host == "0.0.0.0" || e.def.host == "::") "localhost" else e.def.host}:${e.boundPort}" else null,
+        baseUrl = if (e.state == MockState.RUNNING) "${if (e.tls != null) "https" else "http"}://${if (e.def.host == "0.0.0.0" || e.def.host == "::") "localhost" else e.def.host}:${e.boundPort}" else null,
         routes = e.runtime.routeCount, requestsServed = e.runtime.log.total, source = e.source, startedAt = e.startedAt, lastError = e.lastError,
+        tls = e.tls != null, certificatePem = e.tls?.certificatePem, certificateGenerated = e.tls?.generated == true,
     )
 
     // ---- hot reload ----
@@ -218,7 +238,7 @@ class MockManager(
                 _events.tryEmit(ManagerEvent.ReloadFailed(name, msg))
                 return
             }
-            val needsRebind = e.state != MockState.RUNNING || newDef.host != e.def.host || (newDef.port != 0 && newDef.port != e.boundPort)
+            val needsRebind = e.state != MockState.RUNNING || newDef.host != e.def.host || (newDef.port != 0 && newDef.port != e.boundPort) || newDef.tls?.takeIf { it.enabled } != e.tlsDef
             e.runtime.swap(newDef)
             e.def = newDef
             if (needsRebind) {

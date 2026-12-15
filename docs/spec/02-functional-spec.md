@@ -29,7 +29,7 @@ AC (FR-WS-09): importing the conformance corpus yields collections where each re
 | FR-HTTP-02 | Headers table with autocompletion, enable/disable, inherited headers shown read-only, computed headers preview. | P0 | R1 |
 | FR-HTTP-03 | Body types: none, JSON, XML, text, form-urlencoded, multipart (files), binary file, GraphQL, raw with content-type. | P0 | R1 |
 | FR-HTTP-04 | HTTP/1.1 and HTTP/2; redirects (follow, max, preserve method), timeouts (connect/read/total), keep-alive, gzip/br/deflate decoding. | P0 | R1 |
-| FR-HTTP-05 | TLS: verify toggle, custom CA bundle, client certificates (PEM/PKCS12) per host, TLS version/cipher options. | P0 | R1 |
+| FR-HTTP-05 | TLS: client certificates (PEM/PKCS12) per host, TLS version/cipher options. Server trust (verify toggle, trusted certificates) is FR-TLS (§2.1) and is shared by every protocol. | P0 | R1 |
 | FR-HTTP-06 | Proxy: system, manual (HTTP/SOCKS), per-collection, no-proxy list, proxy auth. | P0 | R1 |
 | FR-HTTP-07 | Cookie jar per workspace with UI, domain/path rules, import/export, scripts access. | P0 | R1 |
 | FR-HTTP-08 | Response viewer: pretty/raw/preview (HTML, image, PDF text), JSON/XML tree with fold, search, JSONPath/XPath/JMESPath filter, size/time/timing breakdown (DNS, connect, TLS, TTFB, download), headers, cookies, redirect chain. | P0 | R1 |
@@ -39,6 +39,24 @@ AC (FR-WS-09): importing the conformance corpus yields collections where each re
 | FR-HTTP-12 | Request chaining via variables or `lh.sendRequest(...)` in scripts. | P0 | R1 |
 | FR-HTTP-13 | HTTP/3 (QUIC) as an option when the engine supports it. | P2 | R3 |
 | FR-HTTP-14 | Request diff: compare two responses or a response against a saved example. | P2 | R2 |
+
+### 2.1 TLS server trust (FR-TLS)
+
+The user is never left to fix certificate trust outside the application (no JVM options, no keytool). Trust is a user option
+with two modes, identical for every protocol.
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-TLS-01 | Two modes. **Accept everything** (`verify: false`): any certificate and any host name. **Verify** (default): accept a server when ANY source validates it: the JVM trust store, the operating system store (`useSystemStore`, default on: Windows root store, macOS keychain, Linux CA bundle; a store that cannot be loaded is skipped and reported by `lh doctor`, never fatal), and ONE list of trusted certificates (`trustedCerts`: PEM, DER, PKCS#7, PKCS#12, JKS files or directories). | P0 | R1 |
+| FR-TLS-02 | The same `tls` block (`verify`, `useSystemStore`, `trustedCerts`) exists in the user's settings (`~/.lighthouse/tls.yaml`, certificates in `~/.lighthouse/certs/`), `lighthouse.yaml`, `_folder.yaml` and the request. Precedence request > folder > collection > user settings for the two switches (unset = inherit); `trustedCerts` accumulate. Collection paths are relative to the collection; the files hold public certificates only and are safe to commit. Command line options are the innermost layer. | P0 | R1 |
+| FR-TLS-03 | Meaning of a trusted certificate: one whose SHA-256 equals the server's leaf certificate is accepted outright (self-signed, expired or wrong host name included; a different certificate on that server fails again); any other is a trust anchor with normal chain, validity and host name checks. There are no separate "pins". | P0 | R1 |
+| FR-TLS-04 | A trust failure is reported with the full chain (leaf first: subject, issuer, validity, names, SHA-256, PEM), a reason (unknown issuer, self-signed, expired, not yet valid, host name mismatch, revoked, other) and one line that states the fix. No stack trace in `lh run`. The failure travels with the request result (`ExecEvent.Failed.tls`) so the UI can offer the fix in place. | P0 | R1 |
+| FR-TLS-05 | Convenience: "trust this certificate" from a failure stores the chosen chain entry as a PEM file and lists it in the chosen level (user settings, collection, folder), idempotently; the request is then resent. Same function behind `lh tls trust HOST[:PORT] [--to ...] [--yes]`. Removal by fingerprint (`lh tls untrust`). | P0 | R1 |
+| FR-TLS-06 | One policy for every outbound TLS connection: HTTP, GraphQL (queries and subscriptions), WebSocket, SSE, gRPC, raw TLS and STARTTLS, negotiated sessions, Socket.IO, MQTT, MCP, AI providers, and OAuth/OIDC calls (discovery, token, JWKS, device, revocation). Existing per-protocol fields (`verifyTls`, gRPC `insecureSkipVerify` / `caCertFile`, raw TLS `tls.verify` / `caCertPem`) feed the same policy. CLI: `--insecure`/`-k`, `--cacert FILE` (repeatable), `--no-system-trust-store`, `LH_TLS_INSECURE`, `LH_CACERT`; `lh tls inspect|trust|add|list|untrust|set`; `lh doctor` lists the trust sources and their sizes. | P0 | R1 |
+| FR-TLS-07 | Disabled verification is never silent: each affected request logs a warning, and console, JSON (`warnings`, `summary.tlsVerifyDisabled`, per item flag), JUnit, HTML, TAP and GitHub reports carry "TLS certificate verification was DISABLED for N request(s)". `lh run --require-tls-verify` refuses to start (exit 3) when any request of the run has verification disabled by any level. | P0 | R1 |
+| FR-TLS-08 | Desktop: Preferences > Security (mode, system store, trusted certificates of the user), a TLS section in collection and folder settings, and the failure prompt of FR-TLS-05 with the target chooser. | P0 | R1 |
+
+User guide: [docs/tls.md](../tls.md).
 
 ## 3. Variables, environments, secrets (FR-ENV)
 
@@ -64,6 +82,23 @@ AC (FR-WS-09): importing the conformance corpus yields collections where each re
 
 Types: None, Inherit, Basic, Bearer, API key (header/query/cookie), Digest, OAuth 1.0a, **OAuth 2.0**, **OpenID Connect**, AWS Signature v4, NTLM, Hawk, JWT bearer (sign with HS/RS/ES key), mTLS (via FR-HTTP-05), custom (script).
 
+User guide with YAML examples: [docs/auth.md](../auth.md).
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-AUTH-01 | Auth is set on a request, a folder or the collection (`auth:` with a `type`); `inherit` resolves request → folders → collection. Every value accepts `{{variables}}`. The editors show what an inheriting request resolves to and where it comes from. | P0 | R1 |
+| FR-AUTH-02 | Selectable types (collection YAML `type`): `none`, `inherit`, `basic`, `bearer`, `apikey`, `oauth2`, `digest`, `awsv4`, `oauth1`, `ntlm`, `hawk`. All are editable in the request editor and in the collection/folder settings editor with the same forms. | P0 | R1 |
+| FR-AUTH-03 | **One applier.** Authentication is computed in one place (`lh.runner.AuthSchemes`) used by `lh run`, the desktop send path and the desktop preview: the preview shows the headers/URL that a send produces. Not previewable by nature: OAuth 2.0 tokens (acquired at send time) and the answers to Digest/NTLM challenges. | P0 | R1 |
+| FR-AUTH-04 | **Digest** (RFC 7616/2617): MD5, MD5-sess, SHA-256, SHA-256-sess; qop `auth` and `auth-int`; SHA-256 preferred when several challenges are offered. The first `401` is answered once automatically; the nonce is cached per origin for the run and reused preemptively with an increasing `nc`; a stale nonce is renewed once; a rejected answer is returned as the `401` it is (no retry loop). | P0 | R1 |
+| FR-AUTH-05 | **AWS Signature v4**: header signing or query signing (presigned URL with expiry); session token; region/service (service guessed from `*.amazonaws.com` hosts when empty); payload hashing of the exact bytes sent, `UNSIGNED-PAYLOAD` on request and automatically for bodies that cannot be hashed (multipart, files over 64 MiB), with a log note. | P0 | R1 |
+| FR-AUTH-06 | **OAuth 1.0a** (RFC 5849): HMAC-SHA1, HMAC-SHA256, RSA-SHA1 (PKCS#8 PEM key), PLAINTEXT; parameters in the `Authorization` header, the query or a form body; optional realm, callback, verifier, fixed timestamp/nonce, `oauth_body_hash`. | P0 | R1 |
+| FR-AUTH-07 | **NTLM**: NTLMv2 (with LMv2), pure JVM; negotiate → challenge → authenticate on one kept-alive connection; domain and workstation; `DOMAIN\user` accepted in the user field. | P1 | R1 |
+| FR-AUTH-08 | **Hawk**: header scheme with `sha256`/`sha1`, optional payload hash, `ext`, `app`/`dlg`, fixed timestamp/nonce. Server response validation (`Server-Authorization`) is not performed. | P1 | R1 |
+| FR-AUTH-09 | Auth applies to every protocol that carries request headers through the shared inheritance path (HTTP, GraphQL, SSE, WebSocket handshake, SOAP, gRPC metadata, ...). Challenge-response schemes (Digest, NTLM) are answered on HTTP requests only; elsewhere a warning is logged (Digest still authenticates preemptively when the run already holds a nonce for the host). Raw TCP/UDP and scripted sessions carry no auth. | P0 | R1 |
+| FR-AUTH-10 | Secret fields (passwords, tokens, signing keys, secret keys) are flagged in the model (`lh.model.AuthSecrets`); their resolved values are masked in run logs and error messages (stream frames and response bodies are masked for secret variables only); code snippets hide typed-in credentials unless asked to include secrets. | P0 | R1 |
+| FR-AUTH-11 | Interchange: Postman (`digest`, `awsv4`, `oauth1`, `ntlm`, `hawk`), Insomnia (`digest`, `iam`, `oauth1`, `ntlm`, `hawk`), Bruno (`digest`, `awsv4`, `ntlm`) and curl (`--digest`, `--ntlm`, `--aws-sigv4`) are mapped both ways where the format has the scheme; everything that cannot be expressed is reported as a diagnostic, never dropped silently. | P0 | R1 |
+| FR-AUTH-12 | Code snippets: curl uses `--digest`, `--ntlm`, `--aws-sigv4`; every other target, and OAuth 1.0/Hawk in curl, starts with a comment naming the scheme that must be computed per request. | P1 | R1 |
+
 ### 4.1 OAuth 2.0 / OIDC (FR-OAUTH)
 
 | ID | Requirement | Pri | Rel |
@@ -71,7 +106,7 @@ Types: None, Inherit, Basic, Bearer, API key (header/query/cookie), Digest, OAut
 | FR-OAUTH-01 | Grants: authorization code (+PKCE S256/plain), client credentials, resource owner password (flagged deprecated), implicit (flagged deprecated), device authorization (RFC 8628), refresh token, token exchange (RFC 8693), JWT bearer assertion (RFC 7523). | P0 (all but token exchange P1) | R1 |
 | FR-OAUTH-02 | **OIDC discovery**: given an issuer URL fetch `/.well-known/openid-configuration` (and OAuth AS metadata RFC 8414 fallback); auto-fill endpoints, supported scopes/grants/algs; refresh cached metadata on demand. | P0 | R1 |
 | FR-OAUTH-03 | Authorization code flow opens the **system browser**; redirect captured by a loopback listener (`http://127.0.0.1:{port}/callback`, random or fixed port) or a manual "paste redirected URL" fallback (for headless/CI use). | P0 | R1 |
-| FR-OAUTH-04 | Client authentication: `client_secret_basic`, `client_secret_post`, `private_key_jwt`, `client_secret_jwt`, `none`, mTLS (RFC 8705). | P0 (jwt variants P1) | R1 |
+| FR-OAUTH-04 | Client authentication: `client_secret_basic`, `client_secret_post`, `private_key_jwt`, `client_secret_jwt`, `none`, mTLS (RFC 8705). Collection keys: `client_auth_method`; for `private_key_jwt` the signing key in `private_key` (PKCS#8 PEM, RSA or EC, or a private JWK), `client_assertion_alg` (default by key: RS256, ES256/384/512), `client_assertion_kid`, `client_assertion_audience` (default: the token endpoint); `client_secret_jwt` signs with HS256 from `client_secret`. | P0 (jwt variants P1) | R1 |
 | FR-OAUTH-05 | Token manager: store access/refresh/id tokens per (collection, config, user); auto-refresh before expiry (skew configurable); manual refresh/clear; secrets stored per FR-ENV-03. | P0 | R1 |
 | FR-OAUTH-06 | **Token inspector**: decode JWT header/claims, show exp/nbf/iat as human time, validate signature via JWKS (discovered), validate `iss`, `aud`, `nonce`, `at_hash`/`c_hash` for ID tokens. | P0 | R1 |
 | FR-OAUTH-07 | OIDC: nonce/state handling, `userinfo` call, `end_session` logout, `prompt`/`login_hint`/`acr_values`/`max_age` params, request objects (JAR) optional. | P1 | R1 |
@@ -184,8 +219,8 @@ Common model: a **request** has a `protocol` field; each protocol provides edito
 | FR-SSE | **Server-Sent Events** | Connect (GET/POST), event stream with id/event/data/retry fields, Last-Event-ID resume, filtering, auto-reconnect. | P0 | R2 |
 | FR-SOAP | **SOAP/XML** | WSDL 1.1/2.0 import (operations → requests), envelope builder from XSD with sample generation, WS-Security UsernameToken, MTOM optional, XML pretty/validate, XPath assertions. | P1 | R3 |
 | FR-MQTT | **MQTT** 3.1.1/5 | Connect (TCP/TLS/WS), subscribe with QoS/topics/wildcards, publish with retain/QoS/properties, will, session persistence, message log, payload decoders (JSON/hex/Protobuf). | P1 | R3 |
-| FR-MCP | **MCP** | Connect to MCP servers (stdio **not** spawned unless user opts in explicitly; Streamable HTTP/SSE transports by default); list/call tools, read resources, get prompts; schema-driven argument forms; session log. | P1 | R3 |
-| FR-AI | **LLM APIs** | Provider templates (Anthropic, OpenAI-compatible, Gemini, Ollama), streaming display, message/system/tool editors, token/latency stats, variable-driven prompts, assertion on output; works in runner. | P1 | R3 |
+| FR-MCP | **MCP** | MCP client for testing servers (revision 2025-06-18; Streamable HTTP with session id and stream resumption, and the 2024-11-05 HTTP+SSE transport; **no stdio**: Lighthouse never starts executables). `initialize` handshake with version negotiation; tools/resources/prompts list, call, read, get; ping, completion, logging level, raw methods; arguments validated against the tool's JSON Schema (warnings); server requests answered (`roots/list`, sampling and elicitation by policy); notifications as messages; OAuth discovery (RFC 9728/8414) feeding the existing OAuth 2 flows; schema-driven argument forms; session log. See docs/ai-mcp.md. | P1 | R3 |
+| FR-AI | **LLM APIs** | Providers: Anthropic Messages, OpenAI-compatible Chat Completions (Ollama, vLLM, LM Studio), Responses-style, raw passthrough. Messages with text/image/tool parts, parameters, tools and tool choice, streaming with deltas as messages, canned tool results for multi-turn conversations (max turns), keys only via variables/secrets. Provider-neutral view (text, tool calls, stop reason, usage, latency, time to first token) for `ai.*` assertions and `lh.ai` in scripts; works in the runner. Gemini-native adapter not included (use its OpenAI-compatible endpoint or raw). See docs/ai-mcp.md. | P1 | R3 |
 | FR-NET | **TCP/UDP** | Raw and structured socket requests, multistep negotiation designer, well-known protocol library. Full requirements in §8.1. | P1 | R2 (raw) / R3 (designer, library) |
 
 ### 8.1 TCP/UDP: raw, custom and negotiated protocols (FR-NET)

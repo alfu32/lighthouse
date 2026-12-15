@@ -11,6 +11,8 @@ dependencies {
     testImplementation(projects.reporters)
     testImplementation(projects.protoGrpc)      // GrpcSchemaService builds the descriptors the test gRPC server serves
     testImplementation(projects.protoNet)       // framers/checksums for the raw TCP echo server
+    testImplementation(projects.protoMqtt)      // packet codec for the fake MQTT broker
+    testImplementation(projects.protoSocketio)  // packet codec for the fake Socket.IO server
     testImplementation(libs.kotlinx.serialization.json)
     testImplementation(libs.okhttp.mockwebserver3)
     testImplementation(libs.okhttp.tls)
@@ -27,3 +29,10 @@ tasks.withType<Test> {
     dependsOn(":cli:installDist")
     systemProperty("lh.cli.installDir", project(":cli").layout.buildDirectory.dir("install/lh").get().asFile.absolutePath)
 }
+
+// Fake MCP server and fake LLM providers, shared with the proto-mcp / proto-ai unit tests.
+kotlin.sourceSets["test"].kotlin.srcDir("../proto-mcp/src/testFixtures/kotlin")
+kotlin.sourceSets["test"].kotlin.srcDir("../proto-ai/src/testFixtures/kotlin")
+// Fake MQTT broker and fake Socket.IO server, shared with the proto-mqtt / proto-socketio unit tests.
+kotlin.sourceSets["test"].kotlin.srcDir("../proto-mqtt/src/testFixtures/kotlin")
+kotlin.sourceSets["test"].kotlin.srcDir("../proto-socketio/src/testFixtures/kotlin")

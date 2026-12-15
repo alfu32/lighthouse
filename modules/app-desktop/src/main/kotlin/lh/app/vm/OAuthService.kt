@@ -43,10 +43,29 @@ class OAuthService(
     /** What the user must do right now (open this URL, enter this device code). Null when nothing is pending. */
     val prompt: StateFlow<String?> = _prompt
 
-    private fun http() = TracingHttp(EngineTokenHttp(engine), trace)
+    private val lastTlsFailure = java.util.concurrent.atomic.AtomicReference<lh.exec.TlsFailure?>()
+
+    /**
+     * The certificate failure of the most recent token or discovery call, handed out once. The runner reports a failed token
+     * acquisition as plain text ("auth failed: ..."); the response panel asks here so it can still offer the trust card.
+     */
+    fun takeTlsFailure(): lh.exec.TlsFailure? = lastTlsFailure.getAndSet(null)
+
+    /**
+     * Trust policy for token and discovery calls of a collection (key as in [runtime]): the app's and the collection's certificate
+     * handling, so a certificate trusted from the card also makes the identity provider reachable. Null = the engine's default.
+     */
+    @Volatile var tlsPolicy: (collection: String) -> lh.model.TlsPolicy? = { null }
+
+    private fun http(collection: String): lh.auth.TokenHttp {
+        val inner = TracingHttp(EngineTokenHttp(engine, tls = runCatching { tlsPolicy(collection) }.getOrNull()), trace)
+        return lh.auth.TokenHttp { request ->
+            try { inner.send(request).also { lastTlsFailure.set(null) } } catch (e: OAuthException) { e.tlsFailure?.let(lastTlsFailure::set); throw e }
+        }
+    }
 
     /** Runtime used by the runner for requests: shares store, trace and prompt with the auth tab. */
-    fun runtime(collection: String): OAuthRuntime = OAuthRuntime(http(), collection, store, browser, prompt = { _prompt.value = it })
+    fun runtime(collection: String): OAuthRuntime = OAuthRuntime(http(collection), collection, store, browser, prompt = { _prompt.value = it })
 
     fun newTrace() { trace = FlowTrace(); _prompt.value = null }
 
@@ -56,7 +75,7 @@ class OAuthService(
 
     /** Maps the raw auth-tab settings to a token key (may call OIDC discovery when only an issuer is configured). */
     suspend fun resolve(collection: String, raw: Map<String, String>): Resolved {
-        val r = OAuthConfigMapper.resolve(raw, OidcDiscovery(http()), collection)
+        val r = OAuthConfigMapper.resolve(raw, OidcDiscovery(http(collection)), collection)
         return Resolved(TokenKey(collection, r.config.id, r.user), r.config, r.grant)
     }
 
@@ -77,7 +96,7 @@ class OAuthService(
     suspend fun refresh(collection: String, raw: Map<String, String>): TokenSet {
         newTrace()
         val r = resolve(collection, raw)
-        val manager = TokenManager(store, FlowTokenRefresher(OAuthFlows(http())))
+        val manager = TokenManager(store, FlowTokenRefresher(OAuthFlows(http(collection))))
         return manager.forceRefresh(r.key, r.config)
     }
 

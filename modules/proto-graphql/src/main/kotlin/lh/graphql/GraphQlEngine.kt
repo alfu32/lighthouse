@@ -48,6 +48,7 @@ class GraphQlEngine(
     private val http: HttpEngine by lazy { config.http ?: HttpEngine() }
     private val subClient: OkHttpClient by lazy {
         config.subscriptionClient ?: OkHttpClient.Builder()
+            .also { lh.tls.OkHttpTls.apply(it, lh.model.TlsPolicy.DEFAULT) }
             .connectTimeout(config.connectTimeoutMs, TimeUnit.MILLISECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .pingInterval(30, TimeUnit.SECONDS)
@@ -96,6 +97,10 @@ class GraphQlEngine(
         if (operation?.operation == OperationDefinition.Operation.SUBSCRIPTION) {
             emit(ExecEvent.Log("info", "subscription over ${spec.subscriptionTransport}"))
             val params = SubscriptionParams(spec.url, headers.map { it.key to it.value }, payload)
+            // subscriptions follow the same trust policy as queries (FR-TLS)
+            val subClient = try {
+                request.tls?.let { p -> subClient.newBuilder().also { lh.tls.OkHttpTls.apply(it, p) }.build() } ?: subClient
+            } catch (e: IllegalArgumentException) { emit(ExecEvent.Failed(e.message ?: "invalid TLS settings")); return@flow }
             val stream = when (spec.subscriptionTransport.lowercase()) {
                 "sse", "graphql-sse" -> Transports.sse(subClient, params, config.maxSubscriptionEvents, config.subscriptionTimeoutMs)
                 "graphql-ws", "subscriptions-transport-ws" -> Transports.webSocket(subClient, params, true, config.maxSubscriptionEvents, config.subscriptionTimeoutMs)
@@ -115,7 +120,7 @@ class GraphQlEngine(
             query = emptyList(), pathParams = emptyList(),
             body = Body.Text("application/json", bodyText),
         )
-        http.execute(ResolvedRequest(Request(name = request.request.name, protocol = "http", http = httpSpec), request.variables)).collect { e ->
+        http.execute(ResolvedRequest(Request(name = request.request.name, protocol = "http", http = httpSpec), request.variables, request.tls)).collect { e ->
             when (e) {
                 is ExecEvent.Started -> {}
                 is ExecEvent.Response -> {

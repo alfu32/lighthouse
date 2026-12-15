@@ -329,7 +329,8 @@ class NetEngineTest {
         TcpServer.echo(cert).use { srv ->
             val bad = run(spec(srv.port, "x", transport = "tls"))
             assertNotNull(bad.failure)
-            assertTrue(bad.failure!!.error.contains("TLS"), bad.failure!!.error)
+            assertEquals(lh.exec.TlsFailureReason.SELF_SIGNED, bad.failure!!.tls?.reason, bad.failure!!.error)
+            assertTrue(bad.failure!!.error.contains("lh tls trust 127.0.0.1:${srv.port}"), bad.failure!!.error)
             val ok = run(spec(srv.port, "x", transport = "tls").copy(tls = NetTls(verify = false)))
             ok.assertOk()
             assertEquals("x", String(ok.response.body))
@@ -339,11 +340,15 @@ class NetEngineTest {
     @Test
     fun tlsHostnameMismatchFailsEvenWithTrustedCa(@TempDir dir: Path) {
         // certificate is valid for a different IP only
-        val cert = okhttp3.tls.HeldCertificate.Builder().commonName("other").addSubjectAlternativeName("10.9.8.7").build()
-        val pem = writePem(dir, "ca.pem", cert)
+        val ca = okhttp3.tls.HeldCertificate.Builder().certificateAuthority(0).commonName("net test ca").build()
+        val cert = okhttp3.tls.HeldCertificate.Builder().commonName("other").addSubjectAlternativeName("10.9.8.7").signedBy(ca).build()
+        val pem = writePem(dir, "ca.pem", ca)
         TcpServer.echo(cert).use { srv ->
             val ev = run(spec(srv.port, "x", transport = "tls").copy(tls = NetTls(caCertPem = listOf(pem.toString()))))
-            assertNotNull(ev.failure)
+            assertEquals(lh.exec.TlsFailureReason.HOSTNAME_MISMATCH, ev.failure?.tls?.reason, ev.failure?.error)
+            // FR-TLS-03: listing the server's own certificate trusts exactly that certificate, whatever name it carries
+            val exact = run(spec(srv.port, "x", transport = "tls").copy(tls = NetTls(caCertPem = listOf(writePem(dir, "leaf.pem", cert).toString()))))
+            exact.assertOk()
             val lenient = run(spec(srv.port, "x", transport = "tls").copy(tls = NetTls(verify = false)))
             lenient.assertOk()
         }

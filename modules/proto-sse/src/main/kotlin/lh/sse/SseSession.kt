@@ -30,6 +30,8 @@ class SseSession(
     private val client: SseClient = SseClient(),
     private val limits: SseLimits = SseLimits.of(spec),
     private val maxBuffered: Int = 5000,
+    /** Trust policy of this stream (FR-TLS); null uses the client's own. */
+    private val tls: lh.model.TlsPolicy? = null,
 ) {
     private val _state = MutableStateFlow<SseState>(SseState.Idle)
     val state: StateFlow<SseState> = _state.asStateFlow()
@@ -53,7 +55,7 @@ class SseSession(
         _state.value = SseState.Connecting(1)
         job = scope.launch {
             try {
-                client.stream(spec, limits).collect { s ->
+                client.stream(spec, limits, tls).collect { s ->
                     when (s) {
                         is SseSignal.Connecting -> _state.value = SseState.Connecting(s.attempt)
                         is SseSignal.Opened -> _state.value = if (s.status == 200) SseState.Open(s.attempt, s.status) else _state.value

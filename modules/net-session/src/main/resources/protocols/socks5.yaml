@@ -1,0 +1,66 @@
+id: socks5
+name: SOCKS5 negotiation
+rfc: RFC 1928, RFC 1929 (username/password)
+defaultPort: 1080
+status: full
+summary: Method selection, optional username/password authentication, CONNECT to a domain name; captures the bound address.
+coverage: CONNECT with a domain name target (ATYP 3). No BIND, UDP ASSOCIATE or GSSAPI. The tunnel is open when the session reaches the state 'tunnel'; define that state in the request to keep talking through it.
+session:
+  framing: 'fixed:2'
+  params:
+    - {name: username, default: "", description: Empty offers only 'no authentication'}
+    - {name: password, type: secret, default: ""}
+    - {name: targetHost, required: true}
+    - {name: targetPort, required: true, type: int}
+  states:
+    - name: methods
+      steps:
+        - {op: branch, cases: [{when: '${username}', goto: methods-auth}]}
+        - {op: send, encoding: hex, payload: '05 01 00', goto: selected}
+    - name: methods-auth
+      steps:
+        - {op: send, encoding: hex, payload: '05 02 00 02', goto: selected}
+    - name: selected
+      steps:
+        - {op: expect, hex: '05', captures: [{var: socks.method, offset: "1", length: "1", as: uint}]}
+        - op: branch
+          cases:
+            - {when: '${socks.method} == 0', goto: connect}
+            - {when: '${socks.method} == 2', goto: auth}
+          otherwise: no-method
+    - name: no-method
+      steps:
+        - {op: fail, message: 'the proxy accepted none of the offered authentication methods (reply ${socks.method})'}
+    - name: auth
+      steps:
+        - {op: send, encoding: template, sensitive: true, payload: '\x01@{u8(len("${username}"))}${username}@{u8(len("${password}"))}${password}'}
+        - {op: expect, hex: '01 00', otherwise: auth-failed, goto: connect}
+    - name: auth-failed
+      steps:
+        - {op: fail, message: 'SOCKS5 authentication failed'}
+    - name: connect
+      steps:
+        - {op: send, encoding: template, payload: '\x05\x01\x00\x03@{u8(len("${targetHost}"))}${targetHost}@{u16(${targetPort|raw})}'}
+        - {op: expect, framing: 'fixed:4', hex: '05', captures: [{var: socks.reply, offset: "1", length: "1", as: uint}, {var: atyp, offset: "3", length: "1", as: uint}]}
+        - op: branch
+          cases:
+            - {when: '${socks.reply} != 0', goto: refused}
+            - {when: '${atyp} == 1', goto: bound-v4}
+            - {when: '${atyp} == 4', goto: bound-v6}
+          otherwise: bound-name
+    - name: refused
+      steps:
+        - {op: fail, message: 'SOCKS5 CONNECT refused: reply code ${socks.reply}'}
+    - name: bound-v4
+      steps:
+        - {op: expect, framing: 'fixed:6', captures: [{var: socks.boundAddress, offset: "0", length: "4", as: ipv4}, {var: socks.boundPort, offset: "4", length: "2", as: uint}], goto: tunnel}
+    - name: bound-v6
+      steps:
+        - {op: expect, framing: 'fixed:18', captures: [{var: socks.boundAddress, offset: "0", length: "16", as: ipv6}, {var: socks.boundPort, offset: "16", length: "2", as: uint}], goto: tunnel}
+    - name: bound-name
+      steps:
+        - {op: expect, framing: 'fixed:1', captures: [{var: n, as: uint}]}
+        - {op: expect, framing: 'fixed:${n}+2', captures: [{var: socks.boundAddress, offset: "0", length: '${n}', as: text}, {var: socks.boundPort, offset: '${n}', length: "2", as: uint}], goto: tunnel}
+    - name: tunnel
+      steps:
+        - {op: log, message: 'tunnel to ${targetHost}:${targetPort} is open'}

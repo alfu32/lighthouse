@@ -272,11 +272,45 @@ class GrpcEngineTest {
         // Wrong CA -> TLS error, no response.
         val bad = run(spec(s, "Unary", """{"text":"tls"}""") { it.copy(tls = true, caCertFile = p.strangerCert.path, deadlineMs = 10_000) })
         val f = bad.filterIsInstance<ExecEvent.Failed>().single()
-        assertTrue(f.error.contains("TLS error") || f.error.contains("UNAVAILABLE"), f.error)
+        assertEquals(lh.exec.TlsFailureReason.SELF_SIGNED, f.tls?.reason, f.error)
+        assertTrue(f.error.contains("lh tls trust 127.0.0.1:"), f.error)
         // Skip-verify works against an otherwise untrusted cert, and warns.
         val skip = run(spec(s, "Unary", """{"text":"tls"}""") { it.copy(tls = true, insecureSkipVerify = true) })
         assertEquals(0, skip.response().status)
         assertTrue(skip.filterIsInstance<ExecEvent.Log>().any { it.level == "warn" && it.text.contains("verification") })
+    }
+
+    // FR-TLS: the trust policy carried by the request decides, whatever the spec says.
+    @Test fun requestTrustPolicyDecides() = blocking {
+        val p = Pems(dir.root)
+        val s = server(serverCreds(p.serverCert, p.serverKey))
+        suspend fun call(policy: lh.model.TlsPolicy?, block: (GrpcSpec) -> GrpcSpec = { it }) =
+            engine.execute(ResolvedRequest(Request(name = "t", protocol = "grpc", grpc = spec(s, "Unary", """{"text":"tls"}""") { block(it.copy(tls = true, deadlineMs = 10_000)) }), emptyMap(), policy)).toList()
+
+        val bad = call(lh.model.TlsPolicy.DEFAULT).filterIsInstance<ExecEvent.Failed>().single()
+        assertEquals(lh.exec.TlsFailureReason.SELF_SIGNED, bad.tls?.reason, bad.error)
+        assertEquals(lh.tls.CertUtil.sha256(p.server.certificate), bad.tls!!.chain.first().sha256)
+        assertTrue(bad.error.contains("lh tls trust 127.0.0.1:") && !bad.error.contains('\n'), bad.error)
+        // the spec asks to skip verification, the policy says verify: the policy wins
+        assertNotNull(call(lh.model.TlsPolicy.DEFAULT) { it.copy(insecureSkipVerify = true) }.filterIsInstance<ExecEvent.Failed>().single().tls)
+        // exact certificate listed in the policy (as `lh tls trust` stores it)
+        assertEquals(0, call(lh.model.TlsPolicy(trustedCerts = listOf(p.serverCert.path))).response().status)
+        assertNotNull(call(lh.model.TlsPolicy(trustedCerts = listOf(p.strangerCert.path))).filterIsInstance<ExecEvent.Failed>().single().tls)
+        assertEquals(0, call(lh.model.TlsPolicy(verify = false)).response().status)
+    }
+
+    @Test fun trustPolicyChecksNamesForCaSignedServers() = blocking {
+        val ca = HeldCertificate.Builder().certificateAuthority(0).commonName("grpc test ca").build()
+        val wrong = HeldCertificate.Builder().commonName("wrong").addSubjectAlternativeName("other.example").signedBy(ca).build()
+        fun w(name: String, text: String): File = dir.root.resolve(name).toFile().also { it.writeText(text) }
+        val caFile = w("ca.pem", ca.certificatePem())
+        val s = server(serverCreds(w("wrong.pem", wrong.certificatePem()), w("wrong.key", wrong.privateKeyPkcs8Pem())))
+        suspend fun call(policy: lh.model.TlsPolicy, authority: String? = null) =
+            engine.execute(ResolvedRequest(Request(name = "t", protocol = "grpc", grpc = spec(s, "Unary", """{"text":"tls"}""") { it.copy(tls = true, deadlineMs = 10_000, authority = authority) }), emptyMap(), policy)).toList()
+        val trustCa = lh.model.TlsPolicy(trustedCerts = listOf(caFile.path))
+        val f = call(trustCa).filterIsInstance<ExecEvent.Failed>().single()
+        assertEquals(lh.exec.TlsFailureReason.HOSTNAME_MISMATCH, f.tls?.reason, f.error)
+        assertEquals(0, call(trustCa, authority = "other.example").response().status)
     }
 
     @Test fun mutualTlsRequiresClientCertificate() = blocking {

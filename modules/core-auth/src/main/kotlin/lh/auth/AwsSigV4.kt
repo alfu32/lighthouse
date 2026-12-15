@@ -25,6 +25,7 @@ object AwsSigV4 {
     fun sign(
         req: AuthRequest, creds: AwsCredentials, region: String, service: String,
         now: Instant = Instant.now(), includeContentSha256: Boolean = false, s3: Boolean = service == "s3",
+        unsignedPayload: Boolean = false,
     ) {
         val amzDate = amzFmt.format(now)
         val dateStamp = amzDate.substring(0, 8)
@@ -36,8 +37,8 @@ object AwsSigV4 {
         }
         req.setHeader("X-Amz-Date", amzDate)
         creds.sessionToken?.let { req.setHeader("X-Amz-Security-Token", it) }
-        val payloadHash = Codec.hex(Codec.digest("SHA-256", req.body ?: ByteArray(0)))
-        if (includeContentSha256) req.setHeader("X-Amz-Content-Sha256", payloadHash)
+        val payloadHash = if (unsignedPayload) UNSIGNED else Codec.hex(Codec.digest("SHA-256", req.body ?: ByteArray(0)))
+        if (includeContentSha256 || unsignedPayload || s3) req.setHeader("X-Amz-Content-Sha256", payloadHash)
 
         val signable = linkedMapOf<String, MutableList<String>>()
         signable.getOrPut("host") { mutableListOf() } += hostValue
@@ -64,6 +65,51 @@ object AwsSigV4 {
             "Authorization",
             "AWS4-HMAC-SHA256 Credential=${creds.accessKeyId}/$scope, SignedHeaders=$signedHeaders, Signature=$signature",
         )
+    }
+
+    const val UNSIGNED = "UNSIGNED-PAYLOAD"
+
+    /**
+     * Query-string signing ("presigned URL"): adds `X-Amz-*` query parameters to [req]'s URL, signs only `host`, and uses
+     * `UNSIGNED-PAYLOAD` unless [signPayload] (S3 presigned URLs are always unsigned-payload).
+     */
+    fun presign(
+        req: AuthRequest, creds: AwsCredentials, region: String, service: String,
+        now: Instant = Instant.now(), expiresSeconds: Int = 900, s3: Boolean = service == "s3", signPayload: Boolean = false,
+    ) {
+        val amzDate = amzFmt.format(now)
+        val dateStamp = amzDate.substring(0, 8)
+        val scope = "$dateStamp/$region/$service/aws4_request"
+        val uri0 = req.uri()
+        val hostValue = req.header("Host") ?: buildString {
+            append(uri0.host)
+            val defaultPort = if (uri0.scheme.equals("https", true)) 443 else 80
+            if (uri0.port != -1 && uri0.port != defaultPort) append(':').append(uri0.port)
+        }
+        val extra = mutableListOf(
+            "X-Amz-Algorithm" to "AWS4-HMAC-SHA256", "X-Amz-Credential" to "${creds.accessKeyId}/$scope",
+            "X-Amz-Date" to amzDate, "X-Amz-Expires" to expiresSeconds.toString(), "X-Amz-SignedHeaders" to "host",
+        )
+        // S3 signs the session token as a query parameter; other services add it after signing.
+        if (creds.sessionToken != null && s3) extra += "X-Amz-Security-Token" to creds.sessionToken
+        fun append(k: String, v: String) {
+            val frag = req.url.indexOf('#').takeIf { it >= 0 }
+            val base = frag?.let { req.url.substring(0, it) } ?: req.url
+            val tail = frag?.let { req.url.substring(it) } ?: ""
+            req.url = base + (if (base.contains('?')) "&" else "?") + uriEncode(k) + "=" + uriEncode(v) + tail
+        }
+        extra.forEach { (k, v) -> append(k, v) }
+        val uri = req.uri()
+        val payloadHash = if (signPayload && !s3) Codec.hex(Codec.digest("SHA-256", req.body ?: ByteArray(0))) else UNSIGNED
+        val canonicalRequest = listOf(
+            req.method.uppercase(), canonicalPath(uri.rawPath, s3), canonicalQuery(uri.rawQuery), "host:$hostValue\n", "host", payloadHash,
+        ).joinToString("\n")
+        val stringToSign = "AWS4-HMAC-SHA256\n$amzDate\n$scope\n" +
+            Codec.hex(Codec.digest("SHA-256", canonicalRequest.toByteArray(StandardCharsets.UTF_8)))
+        var k = Codec.hmac("HmacSHA256", "AWS4${creds.secretAccessKey}".toByteArray(StandardCharsets.UTF_8), dateStamp.toByteArray())
+        for (part in listOf(region, service, "aws4_request")) k = Codec.hmac("HmacSHA256", k, part.toByteArray())
+        append("X-Amz-Signature", Codec.hex(Codec.hmac("HmacSHA256", k, stringToSign.toByteArray(StandardCharsets.UTF_8))))
+        if (creds.sessionToken != null && !s3) append("X-Amz-Security-Token", creds.sessionToken)
     }
 
     private fun canonicalPath(rawPath: String?, s3: Boolean): String {

@@ -155,15 +155,18 @@ class CollectionsPanel(private val controller: AppController, private val action
         when (n) {
             is Node.Col -> {
                 add(item("New request") { newRequest(n.root, "") })
+                add(javax.swing.JMenu("New request of type").apply { lh.app.proto.Protocols.all.forEach { p -> add(item(p.label) { newRequest(n.root, "", p.id) }) } })
                 add(item("New folder") { newFolder(n.root, "") })
                 add(item("Import into this collection…") { actions.importDialog(n.root) })
                 add(item("Environments…") { actions.manageEnvironments(n.root) })
                 add(item("Settings…") { openSettings(n) })
+                add(item("Generate code…") { actions.generateCode(n.root, null) })
                 addSeparator()
                 add(item("Close collection") { controller.closeTabsFor(n.root); controller.workspace.close(n.root); controller.persistSession() })
             }
             is Node.Folder -> {
                 add(item("New request") { newRequest(n.root, n.path) })
+                add(javax.swing.JMenu("New request of type").apply { lh.app.proto.Protocols.all.forEach { p -> add(item(p.label) { newRequest(n.root, n.path, p.id) }) } })
                 add(item("New folder") { newFolder(n.root, n.path) })
                 add(item("Settings…") { openSettings(n) })
                 addSeparator()
@@ -171,6 +174,7 @@ class CollectionsPanel(private val controller: AppController, private val action
             }
             is Node.Req -> {
                 add(item("Open") { controller.openRequest(n.root, n.path, preview = false) })
+                add(item("Generate code…") { actions.generateCode(n.root, n.path) })
                 addSeparator()
                 add(item("Rename…") { rename(n) }); add(item("Duplicate") { duplicate(n) })
                 add(item("Move to…") { move(n) }); add(item("Delete") { delete(n) })
@@ -190,10 +194,10 @@ class CollectionsPanel(private val controller: AppController, private val action
     private fun ask(title: String, initial: String = ""): String? =
         (JOptionPane.showInputDialog(this, title, "Lighthouse", JOptionPane.PLAIN_MESSAGE, null, null, initial) as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
-    fun newRequest(root: Path, folder: String) {
+    fun newRequest(root: Path, folder: String, protocol: String = "http") {
         val name = ask("Request name:", "New request") ?: return
         guarded {
-            val item = controller.workspace.createRequest(root, folder, name)
+            val item = lh.app.proto.ProtoFiles.create(controller, root, folder, name, protocol)
             controller.openRequest(root, item.path, preview = false)
         }
     }
@@ -262,7 +266,7 @@ class CollectionsPanel(private val controller: AppController, private val action
     private fun addItems(parent: DefaultMutableTreeNode, root: Path, items: List<Item>) {
         for (i in items) when (i) {
             is FolderItem -> DefaultMutableTreeNode(Node.Folder(root, i.path, i.name)).also { parent.add(it); addItems(it, root, i.children) }
-            is RequestItem -> parent.add(DefaultMutableTreeNode(Node.Req(root, i.path, i.name, i.request.http?.method ?: i.request.protocol.uppercase())))
+            is RequestItem -> parent.add(DefaultMutableTreeNode(Node.Req(root, i.path, i.name, lh.app.proto.Protocols.badge(i.request))))
         }
     }
 
@@ -293,7 +297,7 @@ class CollectionsPanel(private val controller: AppController, private val action
         private fun hex(c: java.awt.Color) = "#%06x".format(c.rgb and 0xffffff)
         fun methodHtml(method: String, name: String, selected: Boolean): String {
             val short = when (method.uppercase()) { "DELETE" -> "DEL"; "OPTIONS" -> "OPT"; "PATCH" -> "PAT"; else -> method.uppercase() }
-            val color = if (selected) "inherit" else hex(Themes.methodColor(method))
+            val color = if (selected) "inherit" else hex(lh.app.proto.ProtoBadge.ofBadge(method) ?: Themes.methodColor(method))
             return "<html><b><span style='color:$color'>${esc(short)}</span></b>&nbsp; ${esc(name)}</html>"
         }
     }

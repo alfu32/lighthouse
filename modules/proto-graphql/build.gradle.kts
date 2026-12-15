@@ -9,4 +9,5 @@ dependencies {
     api(libs.graphql.java)
 
     testImplementation(libs.okhttp.mockwebserver3)
+    testImplementation(libs.okhttp.tls)
 }

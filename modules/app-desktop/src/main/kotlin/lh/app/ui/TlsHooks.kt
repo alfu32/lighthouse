@@ -1,0 +1,182 @@
+package lh.app.ui
+
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
+import lh.app.vm.AppController
+import lh.app.vm.EffectiveTls
+import lh.app.vm.RequestTabModel
+import lh.app.vm.SecurityPrefsModel
+import lh.app.vm.TlsEdits
+import lh.app.vm.TlsLayer
+import lh.app.vm.TlsMode
+import lh.exec.TlsFailure
+import java.awt.BorderLayout
+import java.awt.Component
+import java.awt.Dimension
+import java.awt.Frame
+import java.nio.file.Path
+import javax.swing.BorderFactory
+import javax.swing.Box
+import javax.swing.ButtonGroup
+import javax.swing.JButton
+import javax.swing.JDialog
+import javax.swing.JLabel
+import javax.swing.JPanel
+import javax.swing.JRadioButton
+import javax.swing.JScrollPane
+import javax.swing.JTabbedPane
+import javax.swing.JTable
+import javax.swing.table.DefaultTableModel
+
+/** Preferences window. Its first page is Security (certificate handling for the whole app). */
+class PreferencesDialog(owner: Frame?, private val controller: AppController) : JDialog(owner, "Preferences", false) {
+    val tabs = JTabbedPane().apply { name = "preferences-tabs" }
+    val security = SecurityPrefsPanel(SecurityPrefsModel(controller.tls.backend) { controller.tls.changed() }, controller.scope)
+
+    init {
+        tabs.addTab("Security", security)
+        contentPane.add(tabs, BorderLayout.CENTER)
+        contentPane.add(JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT)).apply { add(JButton("Close").apply { addActionListener { dispose() } }) }, BorderLayout.SOUTH)
+        defaultCloseOperation = DISPOSE_ON_CLOSE
+        size = Dimension(860, 560)
+        setLocationRelativeTo(owner)
+    }
+
+    companion object {
+        /** Opens the preferences on the Security page (also the target of the status-bar badge). */
+        fun open(owner: Frame?, controller: AppController): PreferencesDialog = PreferencesDialog(owner, controller).also { it.isVisible = true }
+    }
+}
+
+/**
+ * Status-bar badge: an amber "TLS verification OFF" whenever the ACTIVE request's effective policy trusts everything, wherever that
+ * was decided (request, folder, collection or app). Hidden otherwise. A click opens Preferences > Security.
+ */
+class TlsBadge(private val controller: AppController, private val onClick: (() -> Unit)? = null) : JLabel() {
+    private var job: Job? = null
+
+    init {
+        name = "tls-badge"
+        isVisible = false
+        font = font.deriveFont(java.awt.Font.BOLD)
+        if (onClick != null) {
+            cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+            addMouseListener(object : java.awt.event.MouseAdapter() { override fun mouseClicked(e: java.awt.event.MouseEvent) { onClick.invoke() } })
+        }
+        controller.activeTab.collectOnEdt(controller.scope) { tab ->
+            job?.cancel()
+            if (tab == null) show(null)
+            else job = combine(tab.state, controller.tls.version, controller.workspace.collections) { _, _, _ -> tab }
+                .collectOnEdt(controller.scope) { show(runCatching { controller.tls.effective(it) }.getOrNull()) }
+        }
+    }
+
+    private fun show(eff: EffectiveTls?) {
+        val off = eff?.insecure == true
+        isVisible = off
+        if (!off) return
+        text = TlsUi.BADGE
+        icon = LockIcon(true, TlsUi.amber())
+        foreground = TlsUi.amber()
+        toolTipText = "Certificates are not checked for this request (set by the ${eff!!.verifyFrom.label()})."
+    }
+}
+
+/**
+ * The request editor's "TLS" tab: this request's own choice (Inherit / verify / trust everything), what applies in the end and where
+ * it comes from, and the trusted certificates that reach it. The tab title carries an amber open padlock while verification is skipped.
+ */
+class TlsRequestPanel(private val controller: AppController, private val tab: RequestTabModel) : JPanel(BorderLayout(0, 8)) {
+    val inheritRadio = JRadioButton(TlsUi.INHERIT).apply { name = "tls-inherit" }
+    val verifyRadio = JRadioButton(TlsUi.VERIFY).apply { name = "tls-verify" }
+    val allowAllRadio = JRadioButton(TlsUi.ALLOW_ALL).apply { name = "tls-allow-all" }
+    val effectiveLabel = JLabel(" ").apply { name = "tls-effective" }
+    val insecureLabel = JLabel("Insecure: the server's certificate is not checked for this request.", LockIcon(true, TlsUi.amber()), JLabel.LEFT).apply { name = "tls-insecure"; foreground = TlsUi.amber(); isVisible = false }
+    private val certsModel = object : DefaultTableModel(arrayOf<Any>("Trusted certificate", "From"), 0) { override fun isCellEditable(row: Int, column: Int) = false }
+    private var updating = false
+
+    init {
+        border = BorderFactory.createEmptyBorder(10, 12, 10, 12)
+        ButtonGroup().apply { add(inheritRadio); add(verifyRadio); add(allowAllRadio) }
+        add(Box.createVerticalBox().apply {
+            add(TlsUi.heading(TlsUi.HEADING))
+            listOf(inheritRadio, verifyRadio, allowAllRadio).forEach { add(it.apply { alignmentX = Component.LEFT_ALIGNMENT }) }
+            add(Box.createVerticalStrut(6))
+            add(effectiveLabel.apply { alignmentX = Component.LEFT_ALIGNMENT })
+            add(insecureLabel.apply { alignmentX = Component.LEFT_ALIGNMENT })
+            add(Box.createVerticalStrut(10))
+            add(TlsUi.heading(TlsUi.LIST_TITLE))
+            add(TlsUi.note("Managed in Preferences > Security and in the TLS tab of the collection and folder settings."))
+        }, BorderLayout.NORTH)
+        add(JScrollPane(JTable(certsModel).apply { name = "tls-effective-certs"; rowHeight = 22; isEnabled = false; preferredScrollableViewportSize = Dimension(400, 80) }), BorderLayout.CENTER)
+        inheritRadio.addActionListener { set(TlsMode.INHERIT) }
+        verifyRadio.addActionListener { set(TlsMode.VERIFY) }
+        allowAllRadio.addActionListener { set(TlsMode.ALLOW_ALL) }
+        combine(tab.state, controller.tls.version, controller.workspace.collections) { _, _, _ -> Unit }.collectOnEdt(controller.scope) { render() }
+    }
+
+    private fun set(mode: TlsMode) {
+        if (updating) return
+        tab.update { r -> r.http?.let { h -> r.copy(http = h.copy(options = TlsEdits.withRequestMode(h.options, mode))) } ?: r }
+    }
+
+    private fun render() {
+        updating = true
+        try {
+            val http = tab.draft.http
+            val eff = runCatching { controller.tls.effective(tab) }.getOrNull() ?: return
+            when (TlsEdits.mode(TlsEdits.requestLayer(http?.options))) {
+                TlsMode.INHERIT -> inheritRadio.isSelected = true
+                TlsMode.VERIFY -> verifyRadio.isSelected = true
+                TlsMode.ALLOW_ALL -> allowAllRadio.isSelected = true
+            }
+            listOf(inheritRadio, verifyRadio, allowAllRadio).forEach { it.isEnabled = http != null }
+            val above = if (eff.verifyFrom.layer == TlsLayer.REQUEST) "" else if (eff.verify) " (now: certificates are checked)" else " (now: trust everything)"
+            inheritRadio.text = TlsUi.INHERIT + above
+            effectiveLabel.text = eff.describe()
+            effectiveLabel.icon = LockIcon(eff.insecure, if (eff.insecure) TlsUi.amber() else Themes.muted())
+            effectiveLabel.foreground = if (eff.insecure) TlsUi.amber() else Themes.muted()
+            insecureLabel.isVisible = eff.insecure
+            certsModel.setDataVector(eff.certs.map { arrayOf<Any>(it.first, it.second.label()) }.toTypedArray(), arrayOf<Any>("Trusted certificate", "From"))
+            (parent as? JTabbedPane)?.let { p ->
+                val i = p.indexOfComponent(this)
+                if (i >= 0) { p.setIconAt(i, if (eff.insecure) LockIcon(true, TlsUi.amber(), 12) else null); p.setForegroundAt(i, if (eff.insecure) TlsUi.amber() else null); p.setToolTipTextAt(i, if (eff.insecure) TlsUi.BADGE else null) }
+            }
+        } finally { updating = false }
+    }
+}
+
+/**
+ * Hosts the trust card wherever a failure can show up (response panel, OAuth token panel, protocol editors): give it the failure
+ * and how to try again. Empty and invisible when there is nothing to show.
+ */
+class TlsFailureHost(private val controller: AppController) : JPanel(BorderLayout()) {
+    var card: TlsFailureCard? = null
+        private set
+    private var shown: TlsFailure? = null
+
+    init { name = "tls-failure-host"; isVisible = false }
+
+    /**
+     * Shows the card for [failure] (null hides it). [tab] is the request that failed (for "trust everything for this request"),
+     * [collectionRoot] its collection, [retry] sends again, [onCancel] is called when the user dismisses the card.
+     */
+    fun show(failure: TlsFailure?, tab: RequestTabModel?, collectionRoot: Path? = tab?.collectionRoot, onCancel: () -> Unit = {}, retry: () -> Unit) {
+        if (failure == null) { clear(); return }
+        if (failure === shown && card != null && isVisible) return
+        shown = failure
+        removeAll()
+        val c = TlsFailureCard(controller.tls.failureCard(failure, tab, collectionRoot, retry), onCancel = { clear(); onCancel() })
+        card = c
+        add(c, BorderLayout.CENTER)
+        isVisible = true
+        revalidate(); repaint()
+    }
+
+    fun clear() {
+        if (card == null && !isVisible) return
+        shown = null; card = null
+        removeAll(); isVisible = false
+        revalidate(); repaint()
+    }
+}

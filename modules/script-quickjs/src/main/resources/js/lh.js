@@ -347,6 +347,8 @@ const lh = {
   variables: legacyVariables, vars: variables, environment: scopes.environment, collectionVariables: scopes.collection, globals: scopes.global, iterationData: scopes.iterationData,
   request, response, test, expect: chai.expect, assert: chai.assert, sendRequest, cookies, info, execution, interpolate,
   setNextRequest: execution.setNextRequest, skipRequest: execution.skipRequest,
+  // Normalized view of an `ai` request (text, toolCalls, stopReason, usage, ...): the engine delivers it in the `lh-ai` response header.
+  get ai() { const h = response && response.headers.get('lh-ai'); return h ? JSON.parse(h) : undefined; },
   sleep: ms => new Promise(r => setTimeout(r, ms)),
   runRequest: async path => { if (!H.runRequest) throw new Error('runRequest is not available in this context'); const x = await H.runRequest(String(path)); return new LhResponse({ code: x.status, status: x.statusText, headers: x.headers.map(([key, value]) => ({ key, value })), bodyBase64: x.bodyBase64, responseTime: x.responseTime }); },
   env: { processEnv: Object.assign({}, ctx.processEnv || {}), collectionPath: ctx.collectionPath || '', environmentName: ctx.environmentName || '' },

@@ -16,6 +16,8 @@ class OAuthException(
     val uri: String? = null,
     val status: Int? = null,
     cause: Throwable? = null,
+    /** Set when the call failed because the server's certificate is not trusted (FR-TLS-04): the chain to show and offer for trusting. */
+    val tlsFailure: lh.exec.TlsFailure? = null,
 ) : RuntimeException(listOfNotNull(error, description).joinToString(": "), cause)
 
 internal object Codec {

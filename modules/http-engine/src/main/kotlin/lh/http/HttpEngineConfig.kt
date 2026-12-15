@@ -15,6 +15,11 @@ data class HttpEngineConfig(
     val preserveMethodOnRedirect: Boolean = false,
     val http2: Boolean = true,
     val tls: TlsOptions = TlsOptions(),
+    /**
+     * Base TLS trust policy (FR-TLS) for requests that do not carry their own ([lh.exec.ResolvedRequest.tls]); null = the default policy
+     * (JVM store + OS store) plus [TlsOptions.caCertPem]; [TlsOptions.verify] = false makes "trust everything" the base.
+     */
+    val trust: lh.model.TlsPolicy? = null,
     val proxy: ProxyOptions = ProxyOptions.System,
     /** null disables cookies entirely. */
     val cookieStore: CookieStore? = InMemoryCookieStore(),
