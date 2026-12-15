@@ -24,7 +24,7 @@ class RedirectDecodeTest {
     }
 
     @Test fun `follows a redirect chain and logs it`() = withServer { s ->
-        route(s) { when (it.url.encodedPath) { "/a" -> redirect(302, "/b"); "/b" -> redirect(301, "http://localhost:${s.port}/c"); else -> ok("end") } }
+        route(s) { when (it.url.encodedPath) { "/a" -> redirect(302, "/b"); "/b" -> redirect(301, "http://127.0.0.1:${s.port}/c"); else -> ok("end") } }
         val ev = HttpEngine().run(req(s.baseUrl("/a")))
         assertEquals("end", ev.response.text)
         assertEquals(2, ev.logs().count { it.startsWith("redirect:") })
@@ -60,7 +60,7 @@ class RedirectDecodeTest {
     }
 
     @Test fun `Authorization kept same-host and dropped cross-host`() = withServer { a -> withServer { b ->
-        route(a) { when (it.url.encodedPath) { "/same" -> redirect(302, "/dest"); "/cross" -> redirect(302, "http://localhost:${b.port}/dest"); else -> ok() } }
+        route(a) { when (it.url.encodedPath) { "/same" -> redirect(302, "/dest"); "/cross" -> redirect(302, "http://127.0.0.1:${b.port}/dest"); else -> ok() } }
         b.enqueue(ok())
         val e = HttpEngine(); val auth = listOf(h("Authorization", "Bearer t"))
         e.run(req(a.baseUrl("/same"), headers = auth)); a.take()

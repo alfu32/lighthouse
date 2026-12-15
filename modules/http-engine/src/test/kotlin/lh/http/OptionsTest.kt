@@ -25,7 +25,7 @@ class OptionsTest {
     }
 
     @Test fun `response lists redirect hops in order and keeps the log events`() = withServer { s ->
-        route(s) { when (it.url.encodedPath) { "/a" -> redirect(302, "/b"); "/b" -> redirect(301, "http://localhost:${s.port}/c"); else -> ok() } }
+        route(s) { when (it.url.encodedPath) { "/a" -> redirect(302, "/b"); "/b" -> redirect(301, "http://127.0.0.1:${s.port}/c"); else -> ok() } }
         val ev = HttpEngine().run(req(s.baseUrl("/a")))
         assertEquals(listOf(s.baseUrl("/b"), s.baseUrl("/c")), ev.response.redirects)
         assertEquals(2, ev.logs().count { it.startsWith("redirect:") })
@@ -83,15 +83,15 @@ class OptionsTest {
         val s = MockWebServer()
         s.protocolNegotiationEnabled = false
         s.useHttps(HandshakeCertificates.Builder().heldCertificate(cert).build().sslSocketFactory())
-        s.start()
+        s.start(java.net.InetAddress.getByName("127.0.0.1"), 0)
         return s
     }
 
     @Test fun `verifyTls false override accepts a self-signed server`() {
-        val s = tlsServer(HeldCertificate.Builder().addSubjectAlternativeName("localhost").build())
+        val s = tlsServer(HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build())
         try {
             s.enqueue(ok()); s.enqueue(ok())
-            val e = HttpEngine(); val url = "https://localhost:${s.port}/"
+            val e = HttpEngine(); val url = "https://127.0.0.1:${s.port}/"
             e.run(req(url)).assertTlsFailure()
             assertEquals(200, e.run(req(url, options = HttpOptions(verifyTls = false))).response.status)
             // the override must not stick to the engine
@@ -100,11 +100,11 @@ class OptionsTest {
     }
 
     @Test fun `verifyTls true override enforces verification on a lenient engine and honours engine CA`() {
-        val cert = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val cert = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
         val s = tlsServer(cert)
         try {
             s.enqueue(ok()); s.enqueue(ok())
-            val url = "https://localhost:${s.port}/"
+            val url = "https://127.0.0.1:${s.port}/"
             val lenient = HttpEngine(HttpEngineConfig(tls = TlsOptions(verify = false)))
             assertEquals(200, lenient.run(req(url)).response.status)
             lenient.run(req(url, options = HttpOptions(verifyTls = true))).assertTlsFailure()

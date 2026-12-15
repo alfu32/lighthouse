@@ -62,7 +62,7 @@ class BehaviourTest {
 
     @Test fun `connection refused reports a clear failure`() {
         val port = java.net.ServerSocket(0).use { it.localPort }
-        assertContains(HttpEngine().run(req("http://localhost:$port/")).failure!!.error, "Connection failed")
+        assertContains(HttpEngine().run(req("http://127.0.0.1:$port/")).failure!!.error, "Connection failed")
     }
 
     @Test fun `timings reflect server delay`() = withServer { s ->

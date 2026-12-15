@@ -20,15 +20,15 @@ class TlsTest {
         s.protocolNegotiationEnabled = false
         s.useHttps(b.build().sslSocketFactory())
         if (require) s.requireClientAuth()
-        s.start()
+        s.start(java.net.InetAddress.getByName("127.0.0.1"), 0)
         return s
     }
     private fun cert(vararg san: String) = HeldCertificate.Builder().apply { san.forEach { addSubjectAlternativeName(it) } }.build()
-    private fun url(s: MockWebServer) = "https://localhost:${s.port}/"
+    private fun url(s: MockWebServer) = "https://127.0.0.1:${s.port}/"
     private fun write(name: String, text: String) = tmp.resolve(name).also { Files.writeString(it, text) }
 
     @Test fun `self-signed server is rejected by default and accepted with verify off`() {
-        val s = server(cert("localhost"))
+        val s = server(cert("127.0.0.1"))
         try {
             s.enqueue(ok())
             HttpEngine().run(req(url(s))).assertTlsFailure()
@@ -47,7 +47,7 @@ class TlsTest {
     }
 
     @Test fun `custom CA bundle is trusted and hostname still enforced`() {
-        val good = cert("localhost"); val wrongName = cert("not-localhost.example")
+        val good = cert("127.0.0.1"); val wrongName = cert("not-localhost.example")
         val ca = write("ca.pem", good.certificatePem())
         val s1 = server(good); val s2 = server(wrongName)
         try {
@@ -65,7 +65,7 @@ class TlsTest {
     }
 
     private class Mtls {
-        val serverCert = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val serverCert = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
         val clientCa = HeldCertificate.Builder().certificateAuthority(0).build()
         val clientCert = HeldCertificate.Builder().signedBy(clientCa).rsa2048().commonName("lh-client").build()
     }
@@ -114,7 +114,7 @@ class TlsTest {
                 caCertPem = listOf(write("ca.pem", m.serverCert.certificatePem())),
                 clientCerts = listOf(
                     ClientCertificate(host = "*.nomatch.example", certPem = bad, keyPem = badKey),
-                    ClientCertificate(host = "localhost", certPem = good, keyPem = goodKey),
+                    ClientCertificate(host = "127.0.0.1", certPem = good, keyPem = goodKey),
                 ),
             )
             s.enqueue(ok())
@@ -123,7 +123,7 @@ class TlsTest {
     }
 
     @Test fun `protocol version restriction is honoured`() {
-        val c = cert("localhost"); val s = server(c)
+        val c = cert("127.0.0.1"); val s = server(c)
         try {
             s.enqueue(ok())
             val tls = TlsOptions(caCertPem = listOf(write("ca.pem", c.certificatePem())), protocols = listOf("TLSv1.2"))

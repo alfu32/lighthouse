@@ -35,10 +35,10 @@ fun List<ExecEvent>.logs(): List<String> = filterIsInstance<ExecEvent.Log>().map
 fun ok(body: String = "ok") = MockResponse.Builder().code(200).body(body).build()
 
 fun MockWebServer.take(): RecordedRequest = takeRequest(5, TimeUnit.SECONDS) ?: error("no request received")
-fun MockWebServer.baseUrl(path: String = "/") = "http://localhost:$port$path"
+fun MockWebServer.baseUrl(path: String = "/") = "http://127.0.0.1:$port$path"
 
 /** Returns Unit on purpose: JUnit 5 silently skips test methods with a non-void return type. */
-inline fun withServer(block: (MockWebServer) -> Unit) { val s = MockWebServer(); s.start(); try { block(s) } finally { s.close() } }
+inline fun withServer(block: (MockWebServer) -> Unit) { val s = MockWebServer(); s.start(java.net.InetAddress.getByName("127.0.0.1"), 0); try { block(s) } finally { s.close() } }
 
 val RecordedRequest.bodyText: String get() = body?.utf8() ?: ""
 val RecordedRequest.bodyBytes: ByteArray get() = body?.toByteArray() ?: ByteArray(0)

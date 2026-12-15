@@ -108,7 +108,7 @@ class NativeLoaderTest {
     @Test fun defaultCacheDirsHonorsSystemProperty() {
         System.setProperty("lh.native.dir", "/tmp/lh-explicit")
         try {
-            assertEquals("/tmp/lh-explicit", NativeLoader.defaultCacheDirs().first().toString())
+            assertEquals(java.nio.file.Path.of("/tmp/lh-explicit").toString(), NativeLoader.defaultCacheDirs().first().toString())
         } finally { System.clearProperty("lh.native.dir") }
     }
 }

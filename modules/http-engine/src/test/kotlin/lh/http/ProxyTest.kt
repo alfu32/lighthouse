@@ -35,7 +35,7 @@ class ProxyTest {
 
     @Test fun `noProxy bypasses the proxy`() = withServer { target -> withServer { proxy ->
         target.enqueue(ok("direct"))
-        val e = HttpEngine(HttpEngineConfig(proxy = ProxyOptions.Manual(host = "localhost", port = proxy.port, noProxy = listOf("localhost"))))
+        val e = HttpEngine(HttpEngineConfig(proxy = ProxyOptions.Manual(host = "localhost", port = proxy.port, noProxy = listOf("127.0.0.1"))))
         assertEquals("direct", e.run(req(target.baseUrl())).response.text)
         assertEquals(0, proxy.requestCount)
     } }
@@ -141,7 +141,7 @@ class ProxyTest {
 
     @Test fun `per-request HTTP proxy override on a default engine`() = withServer { proxy ->
         proxy.enqueue(ok("override"))
-        val o = lh.model.HttpOptions(proxy = "http://localhost:${proxy.port}")
+        val o = lh.model.HttpOptions(proxy = "http://127.0.0.1:${proxy.port}")
         assertEquals("override", HttpEngine().run(req("http://target.invalid/x", options = o)).response.text)
         assertEquals("GET http://target.invalid/x HTTP/1.1", proxy.take().requestLine)
     }
@@ -164,7 +164,7 @@ class ProxyTest {
     }
 
     @Test fun `invalid per-request proxy fails the request`() {
-        val ev = HttpEngine().run(req("http://localhost:1/", options = lh.model.HttpOptions(proxy = "ftp://x:1")))
+        val ev = HttpEngine().run(req("http://127.0.0.1:1/", options = lh.model.HttpOptions(proxy = "ftp://x:1")))
         assertContains(ev.failure!!.error, "Unsupported proxy scheme")
     }
 }
