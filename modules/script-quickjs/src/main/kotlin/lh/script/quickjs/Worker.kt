@@ -136,7 +136,8 @@ internal class Worker(private val scope: CoroutineScope) {
     private val runIds = AtomicLong()
 
     // Large Java stack so QuickJS' own stack limit (not the JVM guard page) triggers first.
-    private val thread = Thread(null, ::loop, "lh-quickjs-$id", 16L shl 20).apply { isDaemon = true }
+    // EXPERIMENT knobs (debug branch only): -Dlh.exp.stack=<bytes>, -Dlh.exp.pretouch=<KB>
+    private val thread = Thread(null, ::loop, "lh-quickjs-$id", System.getProperty("lh.exp.stack")?.toLongOrNull() ?: (16L shl 20)).apply { isDaemon = true }
 
     fun start(): Worker { thread.start(); return this }
     fun submit(r: RunRequest) = requests.put(r)
@@ -149,7 +150,10 @@ internal class Worker(private val scope: CoroutineScope) {
         return false
     }
 
+    private fun touch(n: Int): Int = if (n <= 0) 0 else touch(n - 1) + 1
+
     private fun loop() {
+        System.getProperty("lh.exp.pretouch")?.toIntOrNull()?.let { kb -> touch(kb * 1024 / 80) }
         rt = Qjs.newRuntime()
         Callbacks.workers[id] = this
         Qjs.setInterruptHandler(rt, Qjs.interruptStub, MemorySegment.ofAddress(id))

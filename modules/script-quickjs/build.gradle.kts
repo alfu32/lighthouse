@@ -85,6 +85,7 @@ tasks.withType<Test> {
     systemProperty("lh.smoke.dir", smokeDir.path)
     systemProperty("lh.smoke", smokeFlag.get())
     providers.gradleProperty("smoke.only").orNull?.let { systemProperty("lh.smoke.only", it) }
+    for (k in listOf("lh.exp.stack", "lh.exp.pretouch")) providers.gradleProperty(k).orNull?.let { systemProperty(k, it) }
     val traceFlag = providers.gradleProperty("trace").orElse("false")
     doFirst {
         smokeDir.mkdirs(); hsErrDir.mkdirs()
