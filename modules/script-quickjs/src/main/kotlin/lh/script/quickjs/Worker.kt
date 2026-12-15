@@ -123,6 +123,10 @@ internal object Callbacks {
         try { if (Trace.on()) Trace.t("UPCALL interrupt"); if (workers[opaque.address()]?.shouldInterrupt() == true) 1 else 0 } catch (_: Throwable) { 1 }
 }
 
+private const val STACK_RESERVE = 16L shl 20
+private const val STACK_PRECOMMIT = 2L shl 20       // > the default QuickJS stack limit (1 MB) plus VM/upcall overhead
+private const val TOUCH_FRAME_ESTIMATE = 80L        // bytes per interpreted frame of touchStack, conservative
+
 /** One thread + one JSRuntime (QuickJS is single-threaded per runtime). A fresh JSContext per run. */
 internal class Worker(private val scope: CoroutineScope) {
     private val id = IDS.incrementAndGet()
@@ -136,8 +140,7 @@ internal class Worker(private val scope: CoroutineScope) {
     private val runIds = AtomicLong()
 
     // Large Java stack so QuickJS' own stack limit (not the JVM guard page) triggers first.
-    // EXPERIMENT knobs (debug branch only): -Dlh.exp.stack=<bytes>, -Dlh.exp.pretouch=<KB>
-    private val thread = Thread(null, ::loop, "lh-quickjs-$id", System.getProperty("lh.exp.stack")?.toLongOrNull() ?: (16L shl 20)).apply { isDaemon = true }
+    private val thread = Thread(null, ::loop, "lh-quickjs-$id", STACK_RESERVE).apply { isDaemon = true }
 
     fun start(): Worker { thread.start(); return this }
     fun submit(r: RunRequest) = requests.put(r)
@@ -150,10 +153,21 @@ internal class Worker(private val scope: CoroutineScope) {
         return false
     }
 
-    private fun touch(n: Int): Int = if (n <= 0) 0 else touch(n - 1) + 1
+    /**
+     * A thread with a large explicit stack size starts with a small committed stack. On Windows (observed on Server 2025,
+     * JDK 25) later growth taken from a VM-internal `__chkstk` probe inside a native->Java upcall can land on reserved
+     * memory with no guard page: a plain access violation that the kernel cannot dispatch on the exhausted stack, so the
+     * whole JVM dies with 0xC0000005 and no hs_err. Growing the stack once, in small sequential frames, at thread start
+     * keeps growth on the normal guard-page path and leaves [STACK_PRECOMMIT] bytes committed. Harmless elsewhere.
+     */
+    private fun precommitStack() {
+        try { touchStack((STACK_PRECOMMIT / TOUCH_FRAME_ESTIMATE).toInt()) } catch (_: Throwable) { /* best effort */ }
+    }
+
+    private fun touchStack(depth: Int): Int = if (depth <= 0) 0 else touchStack(depth - 1) + 1
 
     private fun loop() {
-        System.getProperty("lh.exp.pretouch")?.toIntOrNull()?.let { kb -> touch(kb * 1024 / 80) }
+        precommitStack()
         rt = Qjs.newRuntime()
         Callbacks.workers[id] = this
         Qjs.setInterruptHandler(rt, Qjs.interruptStub, MemorySegment.ofAddress(id))

@@ -13,8 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [baseline, stack-default, stack-4m, pretouch-1m]
-        attempt: [1, 2]
+        mode: [fix]
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -82,17 +82,14 @@ jobs:
         continue-on-error: true
         run: ./gradlew :script-quickjs:test --tests '*NativeSmokeTest*' -Psmoke.only=crash-native,crash-after-engine,crash-after-engine-java --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
       - name: "gradle-jvm repro (soak-only | engine-class | full-trace | full-notrace)"
-        if: matrix.mode == 'baseline' || matrix.mode == 'stack-default' || matrix.mode == 'stack-4m' || matrix.mode == 'pretouch-1m'
+        if: matrix.mode == 'fix'
         shell: bash
         continue-on-error: true
         run: |
           case "${{ matrix.mode }}" in
             procdump-full|control) ARGS="-Ptrace=true" ;;
             pageheap) ARGS="-Ptrace=true" ;;
-            baseline)      ARGS="" ;;
-            stack-default) ARGS="-Plh.exp.stack=0" ;;
-            stack-4m)      ARGS="-Plh.exp.stack=4194304" ;;
-            pretouch-1m)   ARGS="-Plh.exp.pretouch=1024" ;;
+            fix) ARGS="" ;;
           esac
           # page heap breaks Gradle's own native-platform.dll in the client JVM; run the client without Gradle native integration
           if [ "${{ matrix.mode }}" = "pageheap" ]; then export GRADLE_OPTS="-Dorg.gradle.native=false"; fi
