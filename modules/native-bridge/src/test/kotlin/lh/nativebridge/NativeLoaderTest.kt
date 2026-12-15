@@ -111,4 +111,19 @@ class NativeLoaderTest {
             assertEquals(java.nio.file.Path.of("/tmp/lh-explicit").toString(), NativeLoader.defaultCacheDirs().first().toString())
         } finally { System.clearProperty("lh.native.dir") }
     }
+
+    @Test fun unsupportedPlatformMessagePointsToTheUniversalJar() {
+        val manifest = """{"schema":1,"flavor":"linux-x86_64","libraries":[{"platform":"linux-x86_64","name":"libqjs.so","sha256":"x","size":1}]}"""
+        val l = NativeLoader(FakeLoader(mapOf("native/manifest.json" to manifest.toByteArray())), emptyList(), PlatformKey("macos", "aarch64"))
+        assertEquals(listOf("linux-x86_64"), l.bundledPlatforms())
+        val e = assertFailsWith<NativeLoadException> { l.bundled("libqjs.dylib") }
+        assertTrue(e.message!!.contains("not bundled for platform macos-aarch64"), e.message)
+        assertTrue(e.message!!.contains("bundles natives for: linux-x86_64") && e.message!!.contains("universal lighthouse-<version>-all.jar"), e.message)
+    }
+
+    @Test fun noManifestMeansNoPlatformList() {
+        val l = NativeLoader(FakeLoader(emptyMap()), emptyList(), key)
+        assertEquals(emptyList(), l.bundledPlatforms())
+        assertFalse(l.unsupportedPlatformHint().contains("bundles natives for"))
+    }
 }

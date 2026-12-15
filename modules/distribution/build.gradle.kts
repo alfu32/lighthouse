@@ -1,0 +1,261 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
+// Release artifacts (docs/spec/03-technical-spec.md §4, docs/packaging.md):
+//   lighthouse-<ver>-all.jar               every native the QuickJS release provides (universal)
+//   lighthouse-<ver>-<os>-<arch>.jar       one platform's natives (recommended download), from the SAME sources
+// Natives are shared libraries only (never executables); `verifyFatJars` enforces that on the produced jars and
+// `smokeTestFatJar` runs them with the real `java -jar`.
+plugins { id("lighthouse.fatjar") }
+
+dependencies {
+    // The dispatcher starts the CLI or the desktop app; everything either needs at runtime (proto engines, natives, ...) follows transitively.
+    implementation(projects.cli)
+    implementation(projects.appDesktop)
+    implementation(projects.coreModel)
+    implementation(projects.nativeBridge)
+    testImplementation(projects.storage)
+    testImplementation(projects.coreModel)
+}
+
+// The launcher (src/launcher/java) must load on ANY JVM to explain "needs Java 24+", so it is compiled for Java 8 in its own
+// dependency-free source set; everything else stays at the modules' bytecode level.
+val launcherSources = sourceSets.create("launcher")
+tasks.named<JavaCompile>(launcherSources.compileJavaTaskName) { options.release.set(8) }
+dependencies { testImplementation(launcherSources.output) }
+
+val lhVersion = providers.gradleProperty("lh.version").orElse("0.1.0-dev")
+val hasQuickJsZip = providers.gradleProperty("lh.quickjs.zip").map { it.isNotBlank() }.orElse(false)
+
+// Where :script-quickjs:extractQuickJsNatives writes native/<os>-<arch>/libqjs.<ext> (+ .sha256).
+val nativesRoot = rootProject.layout.projectDirectory.dir("modules/script-quickjs/build/generated/natives/native")
+val platformKeys = listOf("linux-x86_64", "linux-aarch64", "macos-x86_64", "macos-aarch64", "windows-x86_64", "windows-aarch64")
+
+// Same mapping as lh.nativebridge.PlatformKey.current(); -Plh.dist.platform overrides (cross-building a flavor on another OS).
+val hostPlatform: String = providers.gradleProperty("lh.dist.platform").orNull?.takeIf { it.isNotBlank() } ?: run {
+    val osName = System.getProperty("os.name", "").lowercase()
+    val os = when {
+        osName.startsWith("windows") -> "windows"
+        osName.startsWith("mac") || osName.contains("darwin") -> "macos"
+        else -> "linux"
+    }
+    val arch = when (System.getProperty("os.arch", "").lowercase()) {
+        "aarch64", "arm64" -> "aarch64"
+        "amd64", "x86_64", "x64" -> "x86_64"
+        else -> System.getProperty("os.arch", "unknown").lowercase()
+    }
+    "$os-$arch"
+}
+
+/** native/manifest.json for one flavor: which libraries (name, sha256, size) are inside, per platform. Deterministic. */
+fun registerNativeManifest(classifier: String, key: String?): TaskProvider<Task> {
+    val outDir = layout.buildDirectory.dir("generated/native-manifest/$classifier")
+    val version = lhVersion
+    val natives = nativesRoot
+    return tasks.register("nativeManifest-$classifier") {
+        dependsOn(":script-quickjs:extractQuickJsNatives")
+        inputs.files(fileTree(natives))
+        inputs.property("classifier", classifier)
+        inputs.property("version", version)
+        outputs.dir(outDir)
+        doLast {
+            val root = natives.asFile
+            val platforms = (root.listFiles() ?: emptyArray())
+                .filter { it.isDirectory && (key == null || it.name == key) }
+                .sortedBy { it.name }
+            val libs = platforms.flatMap { dir ->
+                dir.listFiles().orEmpty().filter { it.isFile && !it.name.endsWith(".sha256") }.sortedBy { it.name }.map { f ->
+                    val sha = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+                    """    {"platform": "${dir.name}", "name": "${f.name}", "sha256": "$sha", "size": ${f.length()}}"""
+                }
+            }
+            val json = buildString {
+                appendLine("{")
+                appendLine("""  "schema": 1,""")
+                appendLine("""  "flavor": "$classifier",""")
+                appendLine("""  "lighthouseVersion": "${version.get()}",""")
+                appendLine("""  "libraries": [""")
+                appendLine(libs.joinToString(",\n"))
+                appendLine("  ]")
+                appendLine("}")
+            }
+            val target = outDir.get().file("native/manifest.json").asFile
+            target.parentFile.mkdirs()
+            target.writeText(json)
+        }
+    }
+}
+
+/** Everything the universal and the per-platform jars share. [key] null = universal. */
+fun ShadowJar.configureFatJar(classifier: String, key: String?, manifestTask: TaskProvider<Task>) {
+    group = "distribution"
+    description = if (key == null) "Universal fat JAR with every native platform" else "Fat JAR for $key only"
+    archiveBaseName.set("lighthouse")
+    archiveVersion.set(lhVersion)
+    archiveClassifier.set(classifier)
+    from(sourceSets.main.get().output)
+    from(sourceSets.named("launcher").get().output)
+    configurations.set(listOf(project.configurations.getByName("runtimeClasspath")))
+    dependsOn(manifestTask)
+    from(layout.buildDirectory.dir("generated/native-manifest/$classifier"))
+    if (key != null) {
+        // Only this platform's natives (plus the manifest we generate): no other platform's library may ride along.
+        exclude { el ->
+            val p = el.relativePath.pathString
+            p.startsWith("native/") && p != "native/manifest.json" && !p.startsWith("native/$key/")
+        }
+    }
+
+    // Signed dependencies (bcprov!) break once repackaged: drop signatures. Module descriptors are meaningless in a fat jar.
+    exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/*.EC", "META-INF/INDEX.LIST")
+    exclude("module-info.class", "META-INF/versions/*/module-info.class")
+    exclude("META-INF/maven/**", "META-INF/DEPENDENCIES")
+    // ServiceLoader registrations (lh.exec.ProtocolEngine from five modules, grpc providers, ...) are MERGED, not overwritten.
+    mergeServiceFiles()
+    // Licence and notice texts are concatenated (Apache-2.0 requires NOTICE content to travel with the binary).
+    append("META-INF/NOTICE")
+    append("META-INF/NOTICE.txt")
+    append("META-INF/LICENSE")
+    append("META-INF/LICENSE.txt")
+    // Duplicates: files a transformer merges must see EVERY copy (INCLUDE); for all other entries the first copy wins and
+    // later ones are dropped, so the zip never holds two entries with one name. verifyShadingConflicts fails the build when
+    // such a drop would discard DIFFERENT content, except for the explicitly listed benign cases.
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    eachFile {
+        val p = relativePath.pathString
+        val merged = p.startsWith("META-INF/services/") || p == "META-INF/NOTICE" || p == "META-INF/NOTICE.txt" || p == "META-INF/LICENSE" || p == "META-INF/LICENSE.txt"
+        if (!merged) duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    }
+
+    isZip64 = true
+    manifest {
+        attributes(
+            "Main-Class" to "lh.dist.Launcher",
+            "Multi-Release" to "true",
+            "Enable-Native-Access" to "ALL-UNNAMED",
+            "Implementation-Title" to "Lighthouse",
+            "Implementation-Version" to lhVersion.get(),
+            "Lighthouse-Flavor" to classifier,
+        )
+    }
+    val manifestJson = layout.buildDirectory.file("generated/native-manifest/$classifier/native/manifest.json")
+    doFirst {
+        // SHA of the natives (spec §4.2): the manifest lists every library's own sha256, so its digest pins them all.
+        val sha = MessageDigest.getInstance("SHA-256").digest(manifestJson.get().asFile.readBytes()).joinToString("") { "%02x".format(it) }
+        manifest.attributes(mapOf("Lighthouse-Natives-Sha256" to sha))
+    }
+}
+
+val allManifest = registerNativeManifest("all", null)
+tasks.shadowJar { configureFatJar("all", null, allManifest) }
+
+val platformJars: Map<String, TaskProvider<ShadowJar>> = platformKeys.associateWith { key ->
+    val manifestTask = registerNativeManifest(key, key)
+    tasks.register<ShadowJar>("fatJar-$key") {
+        configureFatJar(key, key, manifestTask)
+        // Nothing to ship for a platform the QuickJS source did not provide.
+        val keyDir = nativesRoot.dir(key)
+        onlyIf { keyDir.asFile.isDirectory }
+    }
+}
+
+tasks.register("fatJars") {
+    group = "distribution"
+    description = "Builds the universal jar and every per-platform jar (the release set)"
+    dependsOn(tasks.shadowJar)
+    platformJars.values.forEach { dependsOn(it) }
+}
+
+// `build` produces what CI smoke-tests: the universal jar and this host's platform jar.
+tasks.assemble {
+    dependsOn(tasks.shadowJar)
+    platformJars[hostPlatform]?.let { dependsOn(it) }
+}
+
+// Explicit duplicate policy: an entry present in several inputs is fine only if shading merges/drops it (services, notices,
+// signatures, module descriptors, maven metadata) or the bytes are identical. A same-named entry with DIFFERENT bytes would
+// make the winner arbitrary, so it fails the build. Scans the inputs, not the output, so nothing is hidden by shading.
+val verifyShadingConflicts = tasks.register("verifyShadingConflicts") {
+    group = "verification"
+    description = "Fails if two shaded inputs contain the same entry with different content and shading does not merge it"
+    val shadedInputs: FileCollection = configurations.runtimeClasspath.get()
+    val marker = layout.buildDirectory.file("verification/shading-conflicts.txt")
+    inputs.files(shadedInputs)
+    outputs.file(marker)
+    doLast {
+        // Merged or dropped by the shading configuration (services merged; notices appended; the rest excluded).
+        val mergedOrDropped = listOf(
+            Regex("META-INF/services/.+"), Regex("META-INF/(NOTICE|LICENSE)(\\.txt)?"), Regex("META-INF/MANIFEST\\.MF"),
+            Regex("META-INF/.*\\.(SF|DSA|RSA|EC)"), Regex("META-INF/INDEX\\.LIST"), Regex("META-INF/DEPENDENCIES"),
+            Regex("module-info\\.class"), Regex("META-INF/versions/[^/]+/module-info\\.class"), Regex("META-INF/maven/.*"),
+        )
+        // Different bytes, same name, first copy wins, and that is harmless (each with the reason):
+        val benign = listOf(
+            Regex("META-INF/proguard/.+") to "ProGuard rule snippets shipped by guava and graphql-java; only read by ProGuard",
+            Regex("(META-INF/versions/[^/]+/)?OSGI-INF/.+") to "OSGi bundle metadata and localisation; only read by an OSGi container",
+            Regex("google/protobuf/[a-z_]+\\.proto") to "well-known .proto sources: protobuf-java and Wire each bundle a copy (identical apart from comments, except a newer descriptor.proto in Wire, which parses them); the Wire copy is the intended winner and JarContentTest asserts it",
+        )
+        val seen = HashMap<String, Pair<String, String>>()
+        val conflicts = sortedMapOf<String, MutableSet<String>>()
+        val benignHits = sortedMapOf<String, Int>()
+        var identical = 0
+        shadedInputs.files.filter { it.isFile && it.name.endsWith(".jar") }.forEach { jar ->
+            ZipFile(jar).use { zip ->
+                zip.entries().asSequence().filter { !it.isDirectory }.forEach { e ->
+                    if (mergedOrDropped.any { r -> r.matches(e.name) }) return@forEach
+                    val sig = "${e.crc}/${e.size}"
+                    val prev = seen.putIfAbsent(e.name, sig to jar.name) ?: return@forEach
+                    if (prev.first == sig) { identical++; return@forEach }
+                    val why = benign.firstOrNull { (r, _) -> r.matches(e.name) }
+                    if (why != null) benignHits.merge(why.second, 1, Int::plus)
+                    else conflicts.getOrPut(e.name) { sortedSetOf(prev.second) }.add(jar.name)
+                }
+            }
+        }
+        val report = buildString {
+            appendLine("identical duplicates (first copy wins, harmless): $identical")
+            benignHits.forEach { (why, n) -> appendLine("benign differing duplicates: $n  ($why)") }
+            appendLine("conflicting duplicates: ${conflicts.size}")
+            conflicts.forEach { (n, jars) -> appendLine("  $n  <- ${jars.joinToString(", ")}") }
+        }
+        marker.get().asFile.also { it.parentFile.mkdirs() }.writeText(report)
+        if (conflicts.isNotEmpty()) throw GradleException("shading would drop DIFFERENT content for ${conflicts.size} entries:\n" + report)
+        logger.lifecycle(report.trim())
+    }
+}
+tasks.withType<ShadowJar>().configureEach { dependsOn(verifyShadingConflicts) }
+
+// ---- verification: static checks on the jars and real `java -jar` smoke runs -------------------------------------------------
+// Both need the built jars, so they are separate tasks (not part of the module's plain `test`) that `check` pulls in.
+tasks.test { exclude("**/JarContentTest*", "**/FatJarSmokeTest*") }
+
+// -Plh.verify.allFlavors, or CI=true (set by GitHub Actions), makes verifyFatJars scan EVERY per-platform jar (what ships), not just this host's.
+val verifyEveryFlavor = providers.gradleProperty("lh.verify.allFlavors").map { true }.orElse(providers.environmentVariable("CI").map { true }).orElse(false).get()
+
+fun registerJarTest(taskName: String, text: String, testClass: String, everyFlavor: Boolean) = tasks.register<Test>(taskName) {
+    group = "verification"
+    description = text
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter { includeTestsMatching(testClass) }
+    val allJar = tasks.shadowJar.flatMap { it.archiveFile }
+    val flavorJars = (if (everyFlavor) platformJars.values.toList() else listOfNotNull(platformJars[hostPlatform])).map { jar -> jar.flatMap { it.archiveFile } }
+    dependsOn(tasks.shadowJar)
+    (if (everyFlavor) platformJars.values.toList() else listOfNotNull(platformJars[hostPlatform])).forEach { dependsOn(it) }
+    inputs.files(allJar)
+    flavorJars.forEach { inputs.files(it) }
+    val version = lhVersion
+    val natives = hasQuickJsZip
+    doFirst {
+        // The universal jar always; plus the per-platform jars that were built (a flavor whose QuickJS natives do not exist is skipped).
+        val jars = listOf(allJar.get().asFile) + flavorJars.map { it.get().asFile }.filter { it.isFile }
+        systemProperty("lh.smoke.jars", jars.joinToString(File.pathSeparator) { it.absolutePath })
+        systemProperty("lh.smoke.version", version.get())
+        systemProperty("lh.smoke.requireNatives", natives.get().toString())
+    }
+}
+val verifyFatJars = registerJarTest("verifyFatJars", "Scans the produced jars: shared libraries only (no executables), flavor split, merged services, manifest", "lh.dist.JarContentTest", verifyEveryFlavor)
+val smokeTestFatJar = registerJarTest("smokeTestFatJar", "Runs the produced jars with the real `java -jar`: version, doctor, a scripted collection run, ServiceLoader", "lh.dist.FatJarSmokeTest", everyFlavor = false)
+smokeTestFatJar.configure { mustRunAfter(verifyFatJars) }
+tasks.check { dependsOn(verifyFatJars, smokeTestFatJar) }

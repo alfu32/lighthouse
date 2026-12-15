@@ -20,6 +20,9 @@ object NativeDoctor {
         checks += DoctorCheck("java", true, "${System.getProperty("java.version")} (${System.getProperty("java.vm.name")})")
         checks += DoctorCheck("java>=22 (FFM final)", Runtime.version().feature() >= 22, "feature release ${Runtime.version().feature()}")
         checks += DoctorCheck("platform", true, "${System.getProperty("os.name")} ${System.getProperty("os.arch")} -> ${loader.platform}")
+        loader.bundledPlatforms().takeIf { it.isNotEmpty() }?.let { have ->
+            checks += DoctorCheck("bundled natives", loader.platform.toString() in have, "this jar carries: ${have.joinToString(", ")}")
+        }
         val nativeAccess = NativeLoader::class.java.module.isNativeAccessEnabled
         checks += DoctorCheck("native access", nativeAccess, if (nativeAccess) "enabled" else "not enabled; add --enable-native-access=ALL-UNNAMED or Enable-Native-Access manifest attribute")
         loader.cacheDirs.forEach { dir ->
@@ -28,7 +31,7 @@ object NativeDoctor {
         }
         expectedLibraries.forEach { name ->
             if (!loader.isBundled(name)) {
-                checks += DoctorCheck("library $name", false, "not bundled for ${loader.platform} (resource ${loader.resourcePath(name)})")
+                checks += DoctorCheck("library $name", false, "not bundled for ${loader.platform} (resource ${loader.resourcePath(name)}). ${loader.unsupportedPlatformHint()}")
                 return@forEach
             }
             try {

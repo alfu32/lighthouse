@@ -10,6 +10,10 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
@@ -40,11 +44,29 @@ class NativeLoader(
 
     fun isBundled(fileName: String): Boolean = classLoader.getResource(resourcePath(fileName)) != null
 
+    /**
+     * Platforms the running jar carries natives for, read from `native/manifest.json` (written by the fat-JAR build;
+     * 03 §4.2). Empty when there is no manifest, e.g. on a plain development classpath.
+     */
+    fun bundledPlatforms(): List<String> = runCatching {
+        classLoader.getResourceAsStream("$resourceRoot/manifest.json")?.use { stream ->
+            Json.parseToJsonElement(stream.readBytes().toString(Charsets.UTF_8)).jsonObject["libraries"]?.jsonArray
+                ?.mapNotNull { it.jsonObject["platform"]?.jsonPrimitive?.content }?.distinct()?.sorted()
+        }
+    }.getOrNull().orEmpty()
+
+    /** What to tell a user whose platform is not in this jar (per-platform fat JARs carry exactly one). */
+    fun unsupportedPlatformHint(): String {
+        val have = bundledPlatforms()
+        val bundled = if (have.isEmpty()) "" else "This jar bundles natives for: ${have.joinToString(", ")}. "
+        return bundled + "Download the universal lighthouse-<version>-all.jar, or the jar built for $platform, from the release page."
+    }
+
     /** Bundled bytes and their verified sha256. */
     fun bundled(fileName: String): Pair<ByteArray, String> {
         val res = resourcePath(fileName)
         val bytes = classLoader.getResourceAsStream(res)?.use { it.readBytes() }
-            ?: throw NativeLoadException("native library '$fileName' is not bundled for platform $platform (missing resource $res)")
+            ?: throw NativeLoadException("native library '$fileName' is not bundled for platform $platform (missing resource $res). ${unsupportedPlatformHint()}")
         val sha = sha256Hex(bytes)
         classLoader.getResourceAsStream("$res.sha256")?.use { it.readBytes().toString(Charsets.UTF_8).trim().lowercase() }?.let { expected ->
             if (expected != sha) throw NativeLoadException("integrity check failed for $res: bundled sha256 $sha != expected $expected")

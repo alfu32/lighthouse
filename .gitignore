@@ -3,7 +3,8 @@ build/
 .kotlin/
 *.secrets
 .idea/
-dist/
+# top-level output only: a bare "dist/" also matched the lh.dist package directories of :distribution
+/dist/
 
 # KeePass databases are secrets, never commit
 *.kdbx

@@ -89,54 +89,62 @@ Rules:
 
 ## 4. Native binaries and fat-JAR packaging
 
+> **As built (module `:distribution`; how-to in [docs/packaging.md](../packaging.md)).** The design below was written before the QuickJS-NG fork shipped its own FFI libraries; where the built system differs from the original plan, the difference is stated.
+
 ### 4.1 What is embedded
 
 All native artifacts are **shared libraries** (no executables):
 
 | Library | Source | Purpose | Platforms |
 |---|---|---|---|
-| `lhjs.dll` / `liblhjs.so` / `liblhjs.dylib` | our C shim + quickjs-ng | JavaScript engine | win-x64, win-arm64, linux-x64, linux-arm64, macos-x64, macos-arm64 |
-| `sqlitejdbc.dll` etc. | xerial sqlite-jdbc (already packaged) | history/cookies/tokens | same set (supplied by dependency) |
-| Optional: `lhcrypto` | only if a JDK API gap is found (e.g. NTLM, Hawk) | | on demand |
+| `libqjs.so` / `libqjs.dylib` / `libqjs.dll` | `alfu32/quickjs` release `quickjs-ffi-libraries.zip` (QuickJS-NG, FFI build; ships `dlls/<arch>/qjs.<ext>`, renamed to the `libqjs.*` name on extraction) | JavaScript engine, bound through the JDK FFM API | linux, macos, windows × x86_64, aarch64 (six) |
+| FlatLaf `…/natives/*` and JNA `com/sun/jna/*/jnidispatch` | third-party dependencies (window decorations; terminal detection through Clikt/Mordant) | desktop look-and-feel, CLI colours | as shipped by those libraries; they stay in their own resource folders and are never used by us directly |
 
-Everything else (HTTP, gRPC, Excel, YAML, Git, TLS) is pure JVM. No process spawning of extracted binaries, anywhere (also a security property).
+Everything else (HTTP, gRPC, YAML, Git, TLS) is pure JVM. **No executable ships and nothing extracted is ever spawned**, anywhere (also a security property); `:distribution:verifyFatJars` enforces this on every build (see 4.6). The only subprocess Lighthouse starts is `lh mock start`, a detached JVM of its own jar. *Differences from the original plan:* the shim is the fork's FFI library rather than our own `lhjs`; `sqlite-jdbc` is not used (state is plain files); no `lhcrypto` was needed.
 
 ### 4.2 Fat-JAR layout
 
 ```
-lighthouse-<ver>-all.jar
-├─ META-INF/MANIFEST.MF           Main-Class, Multi-Release: true, Enable-Native-Access: ALL-UNNAMED,
-│                                  Implementation-Version, SHA of natives
-├─ lh/...                         all Kotlin classes (shaded, relocated where conflicts)
-├─ native/<os>-<arch>/lhjs.(dll|so|dylib)  + native/manifest.json  (name, sha256, size, abi=N)
-├─ js/ (bundled, pinned JS: chai, lodash, crypto-js, dayjs, ajv, uuid, compat shims)  + js/manifest.json
-├─ templates/ (codegen), schemas/, i18n/, THIRD_PARTY_NOTICES
+lighthouse-<ver>-all.jar            universal: natives for all six platforms
+lighthouse-<ver>-<os>-<arch>.jar    one platform's natives (recommended download), same classes otherwise
+├─ META-INF/MANIFEST.MF             Main-Class lh.dist.Launcher, Multi-Release: true, Enable-Native-Access: ALL-UNNAMED,
+│                                    Implementation-Title/-Version, Lighthouse-Flavor, Lighthouse-Natives-Sha256
+├─ lh/...  io/... com/... kotlin/...  all classes (not relocated: no real conflicts were found, see 4.6)
+├─ native/<os>-<arch>/libqjs.(so|dylib|dll) + libqjs.<ext>.sha256
+├─ native/manifest.json              schema, flavor, lighthouseVersion, libraries[{platform,name,sha256,size}]
+└─ META-INF/services/*               merged ServiceLoader registrations (all protocol engines, gRPC providers, …)
 ```
 
-Build flavors from the same sources: `-all` (every OS/arch) and `-<os>-<arch>` (one set; recommended download).
+*Differences from the original plan:* no `abi=N` field and no ABI-version call, because the upstream library exports no ABI-version symbol and we did not invent one; integrity is the sha256 in the manifest and sidecar. The bundled, pinned JS libraries (chai, ajv, crypto-js, …) are the `js/` resources of `script-quickjs`, packaged as `js/` in the jar; the report schema is an ordinary class-path resource (`lh/report/report.schema.json`). Signature files (`META-INF/*.SF|RSA|DSA|EC`), `INDEX.LIST`, `module-info.class` and `META-INF/maven/**` are dropped; `NOTICE`/`LICENSE` files are concatenated.
+
+Build flavors from the same sources: `-all` (every platform) and `-<os>-<arch>` (one set). **OQ-4 is resolved: both are produced and published**, the universal jar being about 47 MB and each platform jar about 44 MB (the dependencies dominate: the five extra platforms add about 3 MB compressed).
 
 ### 4.3 NativeLoader (module `native-bridge`)
 
-1. Resolve platform key from `os.name`/`os.arch`, with override `-Dlh.native.platform`.
-2. Read `native/manifest.json`; verify the expected SHA-256 (also guards against tampering and partial extraction).
-3. Extract to a **content-addressed cache dir**: `${lh.native.dir ?: $XDG_CACHE_HOME or %LOCALAPPDATA%}/lighthouse/native/<sha256>/`. If present and hash matches ⇒ reuse (no re-extract). Extraction is atomic (temp + rename) and lock-guarded (multiple `lh` processes in CI).
+1. Resolve the platform key from `os.name`/`os.arch`, with override `-Dlh.native.platform`.
+2. Find `native/<key>/libqjs.<ext>` and its `.sha256` sidecar in the jar. If the platform is not bundled, fail with a message naming the platforms the jar does carry (read from `native/manifest.json`) and pointing to the universal jar.
+3. Extract to a **content-addressed cache dir** `<base>/<sha256>/libqjs.<ext>`, where `<base>` is the first usable of `-Dlh.native.dir`, `$LH_NATIVE_DIR` (both used as given), the per-user cache (`$XDG_CACHE_HOME` or `~/.cache`, `~/Library/Caches`, `%LOCALAPPDATA%`, each plus `lighthouse/native`), then `java.io.tmpdir/lighthouse-native-<user>`. If the file is present and its hash matches, reuse it (no re-extract). Extraction is atomic (temp + rename).
 4. Load via FFM: `SymbolLookup.libraryLookup(path, Arena.global())`; never `System.load` into the system search path.
-5. ABI check: call `lhjs_abi_version()`; mismatch ⇒ fail with a clear error.
-6. Failure diagnostics (noexec mount, read-only FS, AV quarantine, missing VC runtime on Windows, glibc too old) are surfaced by `lh doctor` with remedies. Fallback order: configured dir → user cache → `java.io.tmpdir`.
-7. Windows: shim built statically against the C runtime (`/MT` or zig/mingw static) to avoid a VC++ redistributable dependency; DLL is Authenticode-signed in release.
-8. macOS: dylib is ad-hoc/notarized signed; extraction retains signature.
+5. Failure diagnostics (noexec mount, read-only FS, AV quarantine, missing runtime, glibc too old) are surfaced by `lh doctor` with remedies. A directory that cannot be written or loaded from is skipped for the next one in the order above.
+6. *Not built:* a static-C-runtime guarantee and Authenticode / notarization signing of the libraries (they are the fork's release binaries as published).
 
-### 4.4 Building natives reproducibly
+### 4.4 Building the natives
 
-- Source of truth: `native/` (quickjs-ng pinned by commit, our shim ≈ 500 LOC).
-- CI cross-compiles all six targets with `zig cc` (single toolchain, no per-OS runners required for compile), runs ABI tests natively on each OS in a CI matrix, records SHA-256 into `native/prebuilt/manifest.json`, and publishes as a CI artifact consumed by `:distribution`.
-- Local dev can use prebuilt artifacts (`./gradlew fetchNatives`) or build the host target (`:native:buildHost`).
+- Source of truth: the `alfu32/quickjs` release asset `quickjs-ffi-libraries.zip` (pinned to the version in the workflows, currently 0.16.2). Build input is `-Plh.quickjs.zip=<zip>` (CI and releases) or `-Plh.quickjs.jar=<embed jar>` (local development); `:script-quickjs:extractQuickJsNatives` unpacks the shared libraries only, skipping any executable or static library, and records a sha256 sidecar for each.
+- Cross-compilation of the natives is therefore the fork's responsibility, not this build's; Lighthouse's CI runs the load test (`lh doctor`, a scripted run) on Linux, Windows and macOS.
 
 ### 4.5 JVM requirements and launch
 
-- `java -jar lighthouse.jar` (GUI default), `java -jar lighthouse.jar run …` (CLI subcommand; GUI classes not touched), or wrapper scripts `lh`/`lh.cmd`.
+- `java -jar lighthouse-<ver>-<flavor>.jar` runs the CLI (`run`, `doctor`, `import`, `mock`, `version`, …); with no arguments it opens the desktop app, or prints the CLI help when no display is available; `gui [folder]` opens the desktop explicitly. The launcher classes load on any JVM from Java 8 on and, on a JVM older than the bytecode level of the modules, print "Lighthouse needs Java 24 or newer" with an install hint instead of an `UnsupportedClassVersionError`. The desktop classes are not touched by CLI commands.
 - Manifest `Enable-Native-Access: ALL-UNNAMED` removes the FFM warning/denial.
-- The jar requires a JDK/JRE 25. Optional `jpackage`/`jlink` bundles are produced separately and are not the primary deliverable.
+- Requirement: Java 24 or newer (the bytecode level; the build uses a JDK 25 toolchain and only 25 is tested). Optional `jpackage`/`jlink` bundles are separate and not yet produced.
+- `java -jar <jar> --lh-selfcheck` prints the version, platform, jar path and the merged ServiceLoader registrations, for diagnosing a packaging problem.
+
+### 4.6 Verification (module `:distribution`)
+
+- `verifyShadingConflicts` scans the runtime classpath before packaging: identical duplicates are fine; differing duplicates must be on a named allowlist (OSGi metadata, ProGuard rule snippets and the well-known `.proto` copies shipped by both protobuf-java and Wire, where Wire's newer copy wins); anything else fails the build. The report is written to `modules/distribution/build/verification/shading-conflicts.txt`.
+- `verifyFatJars` (part of `check`): no duplicate zip entries or signatures; under `native/` only the expected `libqjs` files, sidecars and `manifest.json`; every native file is a real shared object (ELF `ET_DYN`, Mach-O `MH_DYLIB`, PE with the DLL flag; an executable of the same format fails); third-party natives only in the allowlisted FlatLaf and JNA folders and with the same format check; **no `.exe`, `.bat`, `.sh`, extension-less `qjs` or native executable content anywhere**; the manifest matches the actual hashes and sizes; per-platform jars carry exactly one platform. In CI (`CI=true`) every per-platform jar is scanned, locally only the host's (`-Plh.verify.allFlavors=true` to force).
+- `smokeTestFatJar` (part of `check`): runs the produced jars with the real `java -jar` and a throw-away native cache: injected version, `doctor` loading the library from the hash-named cache (cold and warm), a collection with a QuickJS test script run against a local server, merged ServiceLoader registrations, the headless no-argument and `gui` behaviour, and the unsupported-platform message.
 
 ## 5. Core design
 
@@ -391,7 +399,7 @@ Agent-assisted development guardrails: each module has a `README` with its publi
 
 ## 12. CI/CD and release
 
-- GitHub Actions: `build` (Gradle, unit), `natives` (zig cross-compile + per-OS load tests), `conformance`, `integration` (Testcontainers), `license-sbom`, `package` (fat JARs: universal + per-OS, checksums, signatures), `smoke` (run released JAR on each OS), `release` (GitHub Releases, optional Homebrew/Scoop/Winget manifests, Docker image).
+- GitHub Actions: `build` (Gradle build and tests on Linux, Windows and macOS; includes the fat-JAR checks `verifyFatJars` and `smokeTestFatJar` on each OS, see 4.6) and `release` on a `v*` tag (build and checks at the tag's version, then the universal and six per-platform JARs plus `SHA256SUMS`, notes and screenshots published to a GitHub Release; tags containing `-` are pre-releases). *Planned, not built:* `natives` cross-compile, `conformance`, `integration` (Testcontainers), `license-sbom`, signatures, Homebrew/Scoop/Winget manifests, Docker image.
 - Versioning: semver; file format and CLI contracts versioned independently (documented).
 
 ## 13. Performance budgets (initial)

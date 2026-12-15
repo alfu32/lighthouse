@@ -17,11 +17,20 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/qjs"
           gh release download 0.16.2 -R alfu32/quickjs -p quickjs-ffi-libraries.zip -D "$RUNNER_TEMP/qjs" --clobber
+      # The release is the fat JARs: universal (all six platforms' natives) and one per platform. `build` runs the jar checks
+      # (:distribution:verifyFatJars over every flavor, :distribution:smokeTestFatJar with the real `java -jar`) at this version.
       - name: Build, test, package
         run: |
-          ./gradlew build :cli:distZip -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" -Plh.version="${GITHUB_REF_NAME#v}" --console=plain
-          mkdir -p out && cp modules/cli/build/distributions/*.zip out/
-          (cd out && sha256sum *.zip > SHA256SUMS)
+          VERSION="${GITHUB_REF_NAME#v}"
+          ./gradlew build :distribution:fatJars -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" -Plh.version="$VERSION" --console=plain
+          mkdir -p out && cp modules/distribution/build/libs/lighthouse-"$VERSION"-*.jar out/
+          test "$(ls out/lighthouse-*.jar | wc -l)" -eq 7   # universal + linux/macos/windows x x86_64/aarch64
+          (cd out && sha256sum *.jar > SHA256SUMS)
+      - name: Check the file that will be published
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          test "$(java -jar out/lighthouse-"$VERSION"-all.jar version)" = "lh $VERSION"
+          java -jar out/lighthouse-"$VERSION"-all.jar doctor
       - uses: actions/upload-artifact@v4
         with: { name: dist, path: out }
   publish:

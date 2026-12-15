@@ -23,12 +23,17 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/qjs"
           gh release download 0.16.2 -R alfu32/quickjs -p quickjs-ffi-libraries.zip -D "$RUNNER_TEMP/qjs" --clobber
-      - name: Build and test
+      # `build` includes :distribution:verifyFatJars (scans the universal jar and all six per-platform jars: shared libraries only,
+      # no executables, merged services) and :distribution:smokeTestFatJar (real `java -jar` on this OS: version, doctor with native
+      # extraction, a scripted collection run). The odd version proves the injected version reaches `lh version` from inside the jar.
+      - name: Build, test, verify and smoke-test the fat JARs
         shell: bash
-        run: ./gradlew build -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
+        run: ./gradlew build -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" -Plh.version=0.0.0-ci --console=plain
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: reports-${{ matrix.os }}
-          path: '**/build/reports/tests/**'
+          path: |
+            **/build/reports/tests/**
+            modules/distribution/build/verification/**

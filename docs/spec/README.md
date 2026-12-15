@@ -43,7 +43,7 @@ Status: **DRAFT v0.1 for review.** Next step after approval: task breakdown and 
 | OQ-1 | (DEFERRED with Excel mock) Excel `Access` sheet layout: matrix (users × sheets) or long form (user, sheet, perms)? | Support both, auto-detect; document matrix as canonical |
 | OQ-2 | Server codegen = resource server only, or also an authorization-server skeleton? | Resource server + AS config stubs |
 | OQ-3 | Are the non-Users/non-Access worksheets each a REST "resource" (CRUD by sheet name)? | Yes: `/{sheetName}` with row 1 as headers |
-| OQ-4 | Single universal JAR (all OS natives, large) or one JAR per OS? | Both from the same build: universal + per-OS |
+| OQ-4 | ~~Single universal JAR or one JAR per OS?~~ **RESOLVED: both** from the same build (universal ≈ 47 MB, per-platform ≈ 44 MB each); see tech spec §4 and docs/packaging.md | — |
 | OQ-5 | Is a GPL-free policy acceptable, with Apache-2.0/BSD/ISC allowed alongside MIT? | Yes (MIT-only is impractical: OkHttp, grpc-java, POI are Apache-2.0) |
 | OQ-6 | ~~Editor sharing~~ **RESOLVED: yes.** Extract the `../orchestra` editor into a shared `lh-editor` module, MIT | — |
 | OQ-8 | ~~`../quickjs` dependency~~ **RESOLVED: yes.** Lighthouse depends on the fork and may extend its C API, upstreaming to it | — |
