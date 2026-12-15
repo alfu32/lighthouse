@@ -67,7 +67,7 @@ class SessionTest {
             val echo = EchoListener(); s.enqueueWs(echo)
             val ws = WebSocketSession(spec(s.wsUrl()))
             ws.connect()
-            echo.socket!!.close(1008, "policy")
+            echo.serverSocket().close(1008, "policy")
             withTimeout(5000) { ws.awaitEnd() }
             val st = ws.state.value
             assertIs<WsState.Closed>(st)

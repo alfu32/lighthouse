@@ -27,7 +27,10 @@ open class EchoListener : WebSocketListener() {
     val binaries = LinkedBlockingQueue<ByteString>()
     val closing = LinkedBlockingQueue<Pair<Int, String>>()
     @Volatile var socket: WebSocket? = null
-    override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) { socket = webSocket }
+    private val opened = java.util.concurrent.CountDownLatch(1)
+    override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) { socket = webSocket; opened.countDown() }
+    /** The server-side socket. The client can finish connecting before the server's onOpen has run (slow CI), so wait. */
+    fun serverSocket(): WebSocket { check(opened.await(5, TimeUnit.SECONDS)) { "server side never opened" }; return socket!! }
     override fun onMessage(webSocket: WebSocket, text: String) { texts.add(text); webSocket.send("echo:$text") }
     override fun onMessage(webSocket: WebSocket, bytes: ByteString) { binaries.add(bytes); webSocket.send(bytes) }
     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { closing.add(code to reason); webSocket.close(code, reason) }
