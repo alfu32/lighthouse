@@ -13,52 +13,61 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        attempt: [1, 2, 3]
+        mode: [alone, serial, parallel]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '25' }
       - uses: gradle/actions/setup-gradle@v4
+      - name: Enable Windows minidumps for java.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\dumps | Out-Null
+          $k = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item -Path $k -Force | Out-Null
+          Set-ItemProperty -Path $k -Name DumpFolder -Value 'C:\dumps'
+          Set-ItemProperty -Path $k -Name DumpType -Value 1 -Type DWord
+          Set-ItemProperty -Path $k -Name DumpCount -Value 5 -Type DWord
       - name: Fetch QuickJS natives
         shell: bash
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           mkdir -p "$RUNNER_TEMP/qjs"
           gh release download 0.16.2 -R alfu32/quickjs -p quickjs-ffi-libraries.zip -D "$RUNNER_TEMP/qjs" --clobber
-          ls -l "$RUNNER_TEMP/qjs"
-      - name: CI-equivalent full build (parallel modules, no build cache, fresh native cache)
-        id: fullbuild
+      - name: "mode=alone: only script-quickjs tests, fresh native cache, nothing else running"
+        if: matrix.mode == 'alone'
         shell: bash
         continue-on-error: true
-        run: ./gradlew build --continue --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --info --console=plain
-      - name: Windows Application Error events (faulting module/offset of unhandled crashes)
+        run: ./gradlew :script-quickjs:test --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
+      - name: "mode=serial: full build, modules one at a time"
+        if: matrix.mode == 'serial'
+        shell: bash
+        continue-on-error: true
+        run: ./gradlew build --continue --no-parallel --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
+      - name: "mode=parallel: full build, default parallelism (known failing)"
+        if: matrix.mode == 'parallel'
+        shell: bash
+        continue-on-error: true
+        run: ./gradlew build --continue --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
+      - name: Crash evidence summary
         if: always()
         shell: pwsh
         run: |
-          Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','Windows Error Reporting'} -MaxEvents 30 -ErrorAction SilentlyContinue |
-            ForEach-Object { "--- $($_.TimeCreated) $($_.ProviderName) id=$($_.Id)"; $_.Message }
-      - name: Native smoke scenarios (one JVM per scenario, staged logging)
-        shell: bash
-        continue-on-error: true
-        run: ./gradlew :native-bridge:test :script-quickjs:test --tests '*NativeSmokeTest*' --tests '*NativeLoaderTest*' -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --info --console=plain
-      - name: Full native-bridge and script-quickjs tests
-        shell: bash
-        continue-on-error: true
-        run: ./gradlew :native-bridge:test :script-quickjs:test --continue -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --info --console=plain
-      - name: Show crash logs inline
-        if: always()
-        shell: bash
-        run: |
-          for f in $(find . -name 'hs_err_pid*.log' -o -name 'progress-*.log' | head -40); do echo "=== $f"; head -60 "$f"; done
-      - name: Upload crash logs and reports
+          "== dumps"; Get-ChildItem C:\dumps -ErrorAction SilentlyContinue | Select-Object Name,Length | Format-Table | Out-String
+          "== hs_err"; Get-ChildItem -Recurse -Filter 'hs_err_pid*.log' -ErrorAction SilentlyContinue | Select-Object FullName,Length | Format-Table | Out-String
+          "== Application Error events"
+          Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2} -MaxEvents 15 -ErrorAction SilentlyContinue | ForEach-Object { "--- $($_.TimeCreated) $($_.ProviderName) id=$($_.Id)"; $_.Message }
+          "== test results with crashes"
+          Get-ChildItem -Recurse -Filter 'TEST-*.xml' modules -ErrorAction SilentlyContinue | ForEach-Object { $x = Select-String -Path $_.FullName -Pattern 'tests="(\d+)".*failures="(\d+)" errors="(\d+)"' | Select-Object -First 1; "$($_.Name): $($x.Matches[0].Value)" }
+      - name: Upload crash evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-qjs-debug-${{ matrix.attempt }}
+          name: windows-qjs-debug-${{ matrix.mode }}
           if-no-files-found: warn
           path: |
+            C:\dumps\*.dmp
             **/hs_err_pid*.log
             modules/*/build/hs_err/**
             modules/*/build/smoke/**
-            modules/*/build/reports/tests/**
             modules/*/build/test-results/**
