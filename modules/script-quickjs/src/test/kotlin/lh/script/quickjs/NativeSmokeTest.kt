@@ -22,7 +22,9 @@ class NativeSmokeTest {
         val java = File(System.getProperty("java.home"), if (windows) "bin/java.exe" else "bin/java").path
         val summary = mutableListOf<String>()
         val bad = mutableListOf<String>()
-        for (sc in NativeSmoke.scenarios) {
+        val only = System.getProperty("lh.smoke.only")?.split(',')?.filter { it.isNotBlank() }
+        // crash-* scenarios fault on purpose; they only run when explicitly selected (-Psmoke.only=crash-native,crash-java).
+        for (sc in NativeSmoke.scenarios.filter { if (only != null) it in only else !it.startsWith("crash-") }) {
             val progress = File(dir, "progress-$sc.log").also { it.delete() }
             val cmd = mutableListOf(java, "--enable-native-access=ALL-UNNAMED", "-XX:ErrorFile=${File(dir, "hs_err_${sc}_%p.log").path}", "-Dlh.smoke.log=${progress.path}")
             if (!sc.contains("-notrace")) cmd += "-Dlh.trace=${File(dir, "trace-$sc.bin").path}"
@@ -41,7 +43,10 @@ class NativeSmokeTest {
             out.lines().filter { it.isNotBlank() }.forEach { println("[$sc] $it") }
             val verdict = if (exit == 0) "PASS" else "FAIL(exit=$exit / 0x${exit.toUInt().toString(16)})"
             summary += "$sc: $verdict"
-            if (exit != 0) {
+            if (exit != 0 && sc.startsWith("crash-")) {
+                println("[$sc] deliberate crash: exit=0x${exit.toUInt().toString(16)}; hs_err present=${dir.listFiles { f -> f.name.startsWith("hs_err_${sc}_") }?.isNotEmpty()}")
+                Trace.tail(File(dir, "trace-$sc.bin").path, 12).forEach { println("[$sc] TRACE $it") }
+            } else if (exit != 0) {
                 val last = progress.takeIf { it.exists() }?.readLines()?.lastOrNull() ?: "<no progress recorded>"
                 bad += "$sc exit=$exit lastProgress='$last'"
                 println("[$sc] ---- native call trace, last 80 events before the process died ----")

@@ -55,7 +55,7 @@ object NativeSmoke {
         "memlimit", "stack", "engine-basic", "engine-hostfn", "engine-timeout", "engine-memory", "engine-stack",
         "soak-plain", "soak-host", "soak-host2",
         // Same engine test class as Gradle runs, replayed in a child JVM. Suffixes: -notrace (no lh.trace wrapper), -c1 (C1 only), -xint (interpreter only).
-        "junit-engine", "junit-engine-notrace", "junit-engine-notrace-c1", "junit-engine-notrace-xint", "soak-host2-notrace",
+        "crash-native", "crash-java", "junit-engine", "junit-engine-notrace", "junit-engine-notrace-c1", "junit-engine-notrace-xint", "soak-host2-notrace",
         // Gradle test executor conditions: -Xmx512m -ea, tiny heap (frequent GC), and explicit System.gc() every 50 runs.
         "junit-engine-notrace-xmx512", "soak-host2-notrace-xmx512", "soak-host2-notrace-xmx64", "soak-host2-notrace-gc", "soak-host2-notrace-xmx64-gc",
     )
@@ -97,6 +97,9 @@ object NativeSmoke {
         "soak-host" -> soak(pool = 1, runs = 1500, host = true)
         "soak-host2" -> soak(pool = 2, runs = 1500, host = true)
         "junit-engine" -> junitEngine()
+        // Deliberate faults: calibrate whether HotSpot's crash handler reports an AV inside the DLL / in Java on this runner.
+        "crash-native" -> { p("about to call JS_NewPromiseCapability(ctx=0x10)"); Qjs.newPromiseCapability(MemorySegment.ofAddress(0x10), Arena.global()); p("UNREACHABLE: survived bad native call") }
+        "crash-java" -> { p("about to read address 0x10"); MemorySegment.ofAddress(0x10).reinterpret(8).get(java.lang.foreign.ValueLayout.JAVA_LONG, 0); p("UNREACHABLE") }
         else -> error("unknown scenario $sc")
     }
 

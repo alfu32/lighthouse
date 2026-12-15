@@ -84,6 +84,7 @@ tasks.withType<Test> {
     jvmArgs("--enable-native-access=ALL-UNNAMED", "-XX:ErrorFile=${hsErrDir.path}/hs_err_pid%p.log")
     systemProperty("lh.smoke.dir", smokeDir.path)
     systemProperty("lh.smoke", smokeFlag.get())
+    providers.gradleProperty("smoke.only").orNull?.let { systemProperty("lh.smoke.only", it) }
     val traceFlag = providers.gradleProperty("trace").orElse("false")
     doFirst {
         smokeDir.mkdirs(); hsErrDir.mkdirs()

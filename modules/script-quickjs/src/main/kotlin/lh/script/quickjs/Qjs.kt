@@ -159,6 +159,7 @@ internal object Qjs {
     fun newPromiseCapability(ctx: MemorySegment, a: SegmentAllocator): Triple<JV, JV, JV> {
         val funcs = a.allocate(32)
         val promise = JV.of(NewPromiseCapability.invoke(a, ctx, funcs) as MemorySegment)
+        if (Trace.on()) Trace.t("RET JS_NewPromiseCapability")
         return Triple(promise, JV(funcs.get(JAVA_LONG, 0), funcs.get(JAVA_LONG, 8)), JV(funcs.get(JAVA_LONG, 16), funcs.get(JAVA_LONG, 24)))
     }
 

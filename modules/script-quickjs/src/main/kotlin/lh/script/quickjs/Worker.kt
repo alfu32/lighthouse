@@ -113,6 +113,7 @@ internal object Callbacks {
         } catch (t: Throwable) {
             try { Qjs.throwError(ctx, a, "host error: ${t.message ?: t.javaClass.simpleName}") } catch (_: Throwable) { JV.EXCEPTION }
         }
+        if (Trace.on()) Trace.t("UPCALL cfunctionData returning")
         return v.seg(a)
     }
 

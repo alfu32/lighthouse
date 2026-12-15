@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [soak-only, engine-class, full-trace, full-notrace]
+        mode: [calibrate, procdump-full]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -34,16 +34,25 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/qjs"
           gh release download 0.16.2 -R alfu32/quickjs -p quickjs-ffi-libraries.zip -D "$RUNNER_TEMP/qjs" --clobber
+      - name: Install procdump as the post-mortem debugger (captures unhandled exceptions in ANY process)
+        if: matrix.mode == 'procdump-full'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\pd | Out-Null
+          Invoke-WebRequest https://live.sysinternals.com/procdump64.exe -OutFile C:\pd\procdump64.exe
+          & C:\pd\procdump64.exe -accepteula -ma -i C:\dumps 2>&1 | Out-String
+      - name: "calibrate: does HotSpot report a deliberate AV in the DLL / in Java on this runner?"
+        if: matrix.mode == 'calibrate'
+        shell: bash
+        continue-on-error: true
+        run: ./gradlew :script-quickjs:test --tests '*NativeSmokeTest*' -Psmoke.only=crash-native,crash-java --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
       - name: "gradle-jvm repro (soak-only | engine-class | full-trace | full-notrace)"
-        if: matrix.mode != 'smoke'
+        if: matrix.mode == 'procdump-full'
         shell: bash
         continue-on-error: true
         run: |
           case "${{ matrix.mode }}" in
-            soak-only)     ARGS="--tests *soakManyRuns* -Ptrace=true" ;;
-            engine-class)  ARGS="--tests *QuickJsScriptEngineTest -Ptrace=true" ;;
-            full-trace)    ARGS="-Ptrace=true" ;;
-            full-notrace)  ARGS="" ;;
+            procdump-full) ARGS="-Ptrace=true" ;;
           esac
           ./gradlew :script-quickjs:test $ARGS --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
       - name: "mode=smoke: per-scenario child JVMs incl. soak scenarios; prints native call trace tail on crash"
