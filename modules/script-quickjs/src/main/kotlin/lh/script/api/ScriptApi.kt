@@ -44,6 +44,20 @@ data class ResponseView(
     val bodyBase64: String? = null,
     val responseTime: Long = 0,
     val size: Long? = null,
+    /** Frames of a streaming protocol (both directions, in order); empty for request/response protocols. */
+    val frames: List<FrameView> = emptyList(),
+)
+
+/**
+ * One frame of a streamed exchange as `response.frames[i]` shows it. [direction] `in` (received) or `out` (sent), [timeMs] since the
+ * start of the exchange, [type] the frame kind (`text`, `binary`, `event`, `publish`...), [event]/[id] when the protocol has them (SSE,
+ * Socket.IO), [meta] every protocol-specific field (`topic`, `qos`...). [data] is the text; binary frames carry [dataBase64] instead.
+ */
+@Serializable
+data class FrameView(
+    val index: Int, val direction: String, val timeMs: Long, val type: String, val size: Int,
+    val event: String? = null, val id: String? = null, val meta: Map<String, String> = emptyMap(),
+    val data: String? = null, val dataBase64: String? = null,
 )
 
 /** Variable scopes visible to scripts. Values are JSON so that numbers/booleans/objects round-trip. */
@@ -81,7 +95,13 @@ data class ScriptContext(
      * (`local` becomes the runtime layer, `iterationData` the iteration layer).
      */
     val layers: VariableLayers? = null,
+    /** Set when the script is run to answer a tool call of an `ai` conversation: `lh.ai.onToolCall` handlers then run after the script body. */
+    val aiToolCall: AiToolCallInfo? = null,
 )
+
+/** A tool call the model made, as the `lh.ai.onToolCall` handler receives it. [arguments] is null when the model's text is not valid JSON. */
+@Serializable
+data class AiToolCallInfo(val id: String, val name: String, val arguments: JsonElement? = null, val argumentsRaw: String = "")
 
 /**
  * What the `variables` API sees, one map per scope, lowest precedence first (matches `lh.vars.Scope`):
@@ -151,6 +171,9 @@ data class ScriptOutcome(
     val error: ScriptError? = null,
     /** Errors thrown inside timer callbacks / fire-and-forget promises that the script did not handle. */
     val unhandledErrors: List<String> = emptyList(),
+    /** Result of the `lh.ai.onToolCall` handler ([aiToolFailed]: it threw, the text is the error message); null when no handler answered. */
+    val aiToolResult: String? = null,
+    val aiToolFailed: Boolean = false,
 ) {
     val failedTests: List<TestOutcome> get() = tests.filter { !it.passed && !it.skipped }
     val allPassed: Boolean get() = ok && failedTests.isEmpty()

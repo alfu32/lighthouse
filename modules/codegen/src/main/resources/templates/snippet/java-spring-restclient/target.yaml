@@ -1,0 +1,8 @@
+name: java-spring-restclient
+kind: snippet
+language: java
+title: "Java (Spring RestClient)"
+description: "Java (Spring RestClient) request snippet"
+files:
+  - template: snippet.mustache
+    output: Main.java

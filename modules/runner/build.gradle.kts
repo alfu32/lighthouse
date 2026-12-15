@@ -7,6 +7,7 @@ dependencies {
     api(projects.coreAuth)
     api(projects.reporters)
     api(projects.scriptQuickjs)
+    implementation(projects.protoMcp)
     api(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(projects.mockIdp)

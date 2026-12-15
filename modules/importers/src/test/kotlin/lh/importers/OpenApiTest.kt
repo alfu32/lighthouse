@@ -26,10 +26,10 @@ class OpenApiTest {
         assertFalse(OpenApiImporter.supportsText(""))
     }
 
-    @Test fun swagger2IsRejectedWithAnExplanation() {
+    @Test fun swagger2IsConvertedNotRejected() {
         val r = OpenApiImporter.importText("swagger: '2.0'\ninfo: { title: t, version: '1' }\npaths: {}\n")
-        assertNull(r.collection)
-        assertTrue(r.hasErrors && "2.0 is not supported" in r.diagnostics.single().message)
+        assertEquals("t", r.collection?.name)
+        assertFalse(r.hasErrors, r.diagnostics.toString())
     }
 
     @Test fun brokenDocumentsAreErrorsNotExceptions() {

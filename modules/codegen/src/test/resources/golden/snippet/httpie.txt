@@ -1,0 +1,85 @@
+##### get-simple
+http --follow GET 'https://api.example.com/ping' \
+  'X-Trace:abc' \
+  --ignore-stdin
+
+##### get-query-path
+http --follow GET 'https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx' \
+  --ignore-stdin
+
+##### post-json-bearer
+http --follow POST 'https://api.example.com/orders' \
+  'X-Custom:v1' \
+  'Authorization:Bearer tok-123' \
+  'Content-Type:application/json' \
+  --raw '{
+  "name": "Ada \"Lovelace\"",
+  "price": "$5",
+  "note": "café ✓",
+  "path": "C:\\tmp"
+}' \
+  --ignore-stdin
+
+##### post-form
+http --form --follow POST 'https://api.example.com/login' \
+  'a=1' \
+  'b=x y&z' \
+  'c=é' \
+  --ignore-stdin
+
+##### multipart
+http --multipart --follow POST 'https://api.example.com/upload' \
+  'title=hello' \
+  'file@/tmp/lh-upload.txt;type=text/plain' \
+  --ignore-stdin
+
+##### put-file
+http --follow PUT 'https://api.example.com/blob' \
+  'Content-Type:text/plain' \
+  < '/tmp/lh-upload.txt'
+
+##### basic-auth
+http --follow GET 'https://api.example.com/secure' \
+  'Authorization:Basic YWRhOnB3LTQ1Ng==' \
+  --ignore-stdin
+
+##### apikey-query
+http --follow GET 'https://api.example.com/data?api_key=key-789' \
+  --ignore-stdin
+
+##### apikey-header
+http --follow GET 'https://api.example.com/data' \
+  'X-Api-Key:key-789' \
+  --ignore-stdin
+
+##### delete-no-body
+http --follow DELETE 'https://api.example.com/orders/7' \
+  --ignore-stdin
+
+##### patch-text
+http --follow PATCH 'https://api.example.com/orders/7' \
+  'Content-Type:text/plain' \
+  --raw 'line1
+line2 '\''quoted'\'' $HOME `tick`' \
+  --ignore-stdin
+
+##### flags
+http --verify=no --timeout=3 GET 'https://api.example.com/slow' \
+  --ignore-stdin
+
+##### unresolved
+http --follow GET 'https://api.example.com/x/{{id}}' \
+  'X-Env:{{env}}' \
+  --ignore-stdin
+
+##### secrets-hidden
+http --follow GET 'https://api.example.com/s' \
+  'X-Secret:<redacted>' \
+  'X-Ref:{{token}}' \
+  'Authorization:Bearer <token>' \
+  --ignore-stdin
+
+##### oauth2
+http --follow GET 'https://api.example.com/me' \
+  'Authorization:Bearer <access_token>' \
+  --ignore-stdin

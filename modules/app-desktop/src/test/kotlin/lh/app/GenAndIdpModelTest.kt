@@ -70,7 +70,7 @@ class GenAndIdpModelTest {
     @Test fun projectGenerationWritesFilesReportsAndNeverContainsSecrets() {
         val (c, root) = controllerWithCollection()
         val m = GenModel(c)
-        assertEquals(listOf("kotlin-ktor", "kotlin-okhttp", "python", "typescript"), m.projectTargets("client").sorted())
+        assertEquals(listOf("csharp", "go", "java", "kotlin-ktor", "kotlin-okhttp", "python", "rust", "typescript"), m.projectTargets("client").sorted())
         assertTrue("fastapi" in m.projectTargets("server") && "keycloak" in m.projectTargets("idp"))
         assertTrue("https://id.orders.test/token" in m.definitionYaml(root))
         assertFalse(secret in m.definitionYaml(root))

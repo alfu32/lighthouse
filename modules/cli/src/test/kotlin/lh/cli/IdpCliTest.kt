@@ -124,7 +124,7 @@ class IdpCliTest {
             Assertion("status", op = "eq", value = "200"), Assertion("jsonpath", path = "$.auth", op = "matches", value = "^Bearer [A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"),
         )))
         repo.createRequest(root, "machine", Request(name = "Introspect by discovery", http = HttpSpec("GET", "{{idp.discovery_url}}"), auth = AuthSpec.NoAuth, assertions = listOf(
-            Assertion("status", op = "eq", value = "200"), Assertion("jsonpath", path = "$.issuer", op = "matches", value = "^http://127\\.0\\.0\\.1:\\d+$"),
+            Assertion("status", op = "eq", value = "200"), Assertion("jsonpath", path = "$.issuer", op = "matches", value = "^https?://127\\.0\\.0\\.1:\\d+$"),
         )))
         // a person: authorization code + PKCE through OIDC discovery; the mock IdP approves as alice
         repo.createFolder(root, "person", FolderMeta(name = "person", auth = AuthSpec.OAuth2(mapOf(
@@ -154,6 +154,65 @@ class IdpCliTest {
             assertTrue(seen.headers.getValue("authorization").startsWith("Bearer "), seen.headers.toString())
             val json = out.resolve("lh-report.json").readText()
             assertFalse("svc-secret" in json, "client secret leaked into the report")
+        }
+    }
+
+    // ---- TLS (item 6): lh mock idp --tls [--tls-cert/--tls-key] [--export-cert], mirroring the mock server ----
+
+    private fun trusting(pem: Path): HttpClient =
+        HttpClient.newBuilder().sslContext(lh.tls.TlsTrust.cached(lh.model.TlsPolicy(trustedCerts = listOf(pem.toString()))).sslContext).build()
+
+    @Test fun mockIdpServesHttpsWithAGeneratedCertificateAndExportsIt() {
+        val (_, out) = stream(); val (errBytes, err) = stream()
+        val stop = CountDownLatch(1); val up = CountDownLatch(1)
+        val idpRef = AtomicReference<MockIdp>()
+        val exported = tmp.resolve("out/idp.pem")
+        val t = thread { IdpService.serve(idpConfig(), null, "idp", out, err, stop, started = { idpRef.set(it); up.countDown() }, tlsOptions = IdpTlsOptions(tls = true, exportCert = exported)) }
+        try {
+            assertTrue(up.await(20, TimeUnit.SECONDS), "IdP did not start: $errBytes")
+            val idp = idpRef.get()
+            assertTrue(idp.baseUrl.startsWith("https://127.0.0.1:"), idp.baseUrl)
+            assertTrue(idp.endpoints.issuer.startsWith("https://") && idp.endpoints.token.startsWith("https://"), idp.endpoints.toString())
+            val banner = errBytes.toString()
+            assertTrue("TLS: HTTPS, certificate SHA-256" in banner && "self-signed certificate generated" in banner && "certificate written to $exported" in banner, banner)
+            assertTrue(Files.readString(exported).startsWith("-----BEGIN CERTIFICATE-----"))
+            val disco = trusting(exported).send(HttpRequest.newBuilder(URI(idp.endpoints.discovery)).build(), HttpResponse.BodyHandlers.ofString())
+            assertEquals(200, disco.statusCode())
+            assertTrue(disco.body().contains("\"issuer\":\"https://") || disco.body().contains("\"issuer\": \"https://"), disco.body())
+            // without the exported certificate the handshake is refused
+            kotlin.test.assertFailsWith<javax.net.ssl.SSLException> { HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI(idp.endpoints.discovery)).build(), HttpResponse.BodyHandlers.ofString()) }
+        } finally { stop.countDown(); t.join(10_000) }
+    }
+
+    @Test fun exportCertNeedsAnHttpsIdp() {
+        val r = captureCli("mock", "idp", "--config", idpConfig().toString(), "--export-cert", tmp.resolve("x.pem").toString())
+        assertEquals(ExitCodes.CONFIG, r.code, r.all)
+        assertTrue("--export-cert needs an HTTPS IdP" in r.err, r.err)
+        val half = captureCli("mock", "idp", "--tls-cert", idpConfig().toString())
+        assertEquals(ExitCodes.CONFIG, half.code, half.all)
+        assertTrue("--tls-cert and --tls-key go together" in half.err, half.err)
+    }
+
+    @Test fun runWithIdpOverHttpsTrustingTheExportedCertificate() {
+        // the certificate the IdP serves is one we hold (cert + key files); the run trusts the certificate file with --cacert
+        val (certPem, keyPem) = lh.mock.MockTls.selfSignedPem(listOf("127.0.0.1", "localhost"), "Lighthouse test IdP")
+        val certFile = tmp.resolve("idp-cert.pem").also { Files.writeString(it, certPem) }
+        Files.writeString(tmp.resolve("idp-key.pem"), keyPem)
+        val cfg = tmp.resolve("idp-tls.yaml").also { Files.writeString(it, Files.readString(idpConfig()) + "\ntls:\n  cert: idp-cert.pem\n  key: idp-key.pem\n") }
+        RecordingServer().use { api ->
+            val col = oauthCollection(api.base)
+            val ok = captureCli("run", col.toString(), "--with-idp", cfg.toString(), "--cacert", certFile.toString(), "--reporter", "tap", "--out", tmp.resolve("reports").toString())
+            assertEquals(0, ok.code, ok.all)
+            assertTrue("mock IdP started at https://127.0.0.1:" in ok.err && "mock IdP serves HTTPS" in ok.err, ok.err)
+            assertFalse("not ok" in tmp.resolve("reports/lh-report.tap").readText())
+            assertTrue(api.seen.any { it.path == "/orders" && it.headers.getValue("authorization").startsWith("Bearer ") })
+
+            // without trusting the certificate the token call fails on trust, with the fix in one line
+            api.seen.clear()
+            val refused = captureCli("run", col.toString(), "--with-idp", cfg.toString())
+            assertEquals(1, refused.code.coerceAtMost(1), refused.all)
+            assertTrue("self-signed" in refused.out + refused.err && "lh tls trust 127.0.0.1:" in refused.out + refused.err, refused.all)
+            assertTrue(api.seen.none { it.path == "/orders" })
         }
     }
 }

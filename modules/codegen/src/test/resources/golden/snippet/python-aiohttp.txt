@@ -1,0 +1,328 @@
+##### get-simple
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+        "X-Trace": "abc",
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "GET",
+            "https://api.example.com/ping",
+            headers=headers,
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### get-query-path
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "GET",
+            "https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx",
+            headers=headers,
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### post-json-bearer
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+        "X-Custom": "v1",
+        "Authorization": "Bearer tok-123",
+        "Content-Type": "application/json",
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "POST",
+            "https://api.example.com/orders",
+            headers=headers,
+            data="{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}".encode("utf-8"),
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### post-form
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+        "Content-Type": "application/x-www-form-urlencoded",
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "POST",
+            "https://api.example.com/login",
+            headers=headers,
+            data={
+                "a": "1",
+                "b": "x y&z",
+                "c": "é",
+            },
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### multipart
+import asyncio
+import aiohttp
+
+
+async def main():
+    form = aiohttp.FormData()
+    form.add_field("title", "hello")
+    form.add_field("file", open("/tmp/lh-upload.txt", "rb"), filename="lh-upload.txt", content_type="text/plain")
+    headers = {
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "POST",
+            "https://api.example.com/upload",
+            headers=headers,
+            data=form,
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### put-file
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+        "Content-Type": "text/plain",
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "PUT",
+            "https://api.example.com/blob",
+            headers=headers,
+            data=open("/tmp/lh-upload.txt", "rb"),
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### basic-auth
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+        "Authorization": "Basic YWRhOnB3LTQ1Ng==",
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "GET",
+            "https://api.example.com/secure",
+            headers=headers,
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### apikey-query
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "GET",
+            "https://api.example.com/data?api_key=key-789",
+            headers=headers,
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### apikey-header
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+        "X-Api-Key": "key-789",
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "GET",
+            "https://api.example.com/data",
+            headers=headers,
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### delete-no-body
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "DELETE",
+            "https://api.example.com/orders/7",
+            headers=headers,
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### patch-text
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+        "Content-Type": "text/plain",
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "PATCH",
+            "https://api.example.com/orders/7",
+            headers=headers,
+            data="line1\nline2 'quoted' $HOME `tick`".encode("utf-8"),
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### flags
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+    }
+    timeout = aiohttp.ClientTimeout(total=3)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.request(
+            "GET",
+            "https://api.example.com/slow",
+            headers=headers,
+            allow_redirects=False,
+            ssl=False,
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### unresolved
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+        "X-Env": "{{env}}",
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "GET",
+            "https://api.example.com/x/{{id}}",
+            headers=headers,
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### secrets-hidden
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+        "X-Secret": "<redacted>",
+        "X-Ref": "{{token}}",
+        "Authorization": "Bearer <token>",
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "GET",
+            "https://api.example.com/s",
+            headers=headers,
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### oauth2
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+        "Authorization": "Bearer <access_token>",
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "GET",
+            "https://api.example.com/me",
+            headers=headers,
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())

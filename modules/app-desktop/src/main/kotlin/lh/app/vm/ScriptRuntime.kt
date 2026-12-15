@@ -102,6 +102,19 @@ class SessionVars {
         config.copy(vars = vars)
     }
 
+    /** Sets a global or runtime variable by hand (the variable popover); other scopes live in files. */
+    fun put(scope: Scope, name: String, value: String) = synchronized(lock) {
+        when (scope) { Scope.GLOBAL -> globals[name] = value; Scope.RUNTIME -> runtime[name] = value; else -> Unit }
+    }
+
+    /** True when a script changed [name] of the environment [env] (the file value is shadowed by the session value). */
+    fun environmentOverlaid(root: String, env: String?, name: String): Boolean = synchronized(lock) { environment[envKey(root, env)]?.containsKey(name) == true }
+    fun collectionOverlaid(root: String, name: String): Boolean = synchronized(lock) { collection[root]?.containsKey(name) == true }
+
+    /** Drops what scripts changed for [name], so a value saved to the file shows through. */
+    fun forgetEnvironment(root: String, env: String?, name: String) = synchronized(lock) { environment[envKey(root, env)]?.remove(name); Unit }
+    fun forgetCollection(root: String, name: String) = synchronized(lock) { collection[root]?.remove(name); Unit }
+
     fun clear() = synchronized(lock) { globals.clear(); runtime.clear(); environment.clear(); collection.clear() }
 
     /** Everything scripts changed, for the "session variables" view. */

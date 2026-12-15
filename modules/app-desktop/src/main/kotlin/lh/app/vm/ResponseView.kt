@@ -34,7 +34,11 @@ data class ResponseView(
     val redirects: List<String>,
     val cookies: List<CookieRow>,
     val logs: List<String>,
+    /** gRPC trailers (also part of [headers], which stays the merged view); empty for other protocols. */
+    val trailers: List<Pair<String, String>> = emptyList(),
 ) {
+    /** [headers] without the trailers. */
+    val headersOnly: List<Pair<String, String>> get() = if (trailers.isEmpty()) headers else headers.dropLast(trailers.size)
     val sizeLabel: String get() = ResponseViews.formatSize(sizeBytes)
     val durationLabel: String get() = ResponseViews.formatDuration(timings.totalMs)
 }
@@ -67,7 +71,7 @@ object ResponseViews {
             status = response.status, statusText = response.statusText, headers = response.headers, contentType = contentType,
             language = if (binary) "plain" else language, raw = text, pretty = pretty, truncated = truncated, sizeBytes = response.sizeBytes,
             binary = binary, bodyFile = response.bodyFile, timings = response.timings, redirects = response.redirects,
-            cookies = parseSetCookies(response.headers), logs = logs,
+            cookies = parseSetCookies(response.headers), logs = logs, trailers = response.trailers,
         )
     }
 

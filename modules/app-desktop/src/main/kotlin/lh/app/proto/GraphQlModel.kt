@@ -40,7 +40,7 @@ class GraphQlModel(
         data object None : SchemaState
         data class Loading(val source: String) : SchemaState
         class Ready(val schema: GraphQLSchema, val source: String, val typeCount: Int) : SchemaState
-        data class Failed(val message: String) : SchemaState
+        data class Failed(val message: String, /** Set when the load failed on certificate trust. */ val tls: lh.exec.TlsFailure? = null) : SchemaState
     }
 
     data class Operation(val name: String?, val kind: String) {
@@ -69,15 +69,17 @@ class GraphQlModel(
         loadJob?.cancel()
         _schema.value = SchemaState.Loading("introspection")
         return scope.launch(Dispatchers.IO) {
+            var endpoint: String? = null
             _schema.value = try {
                 val resolved = resolve()
                 val g = resolved.request.graphql ?: throw ResolveException("the request has no graphql section")
+                endpoint = g.url
                 if (g.url.isBlank()) throw ResolveException("enter the endpoint URL first")
                 service.invalidate(g.url)
                 val s = service.introspect(g.url, g.headers, resolved.tls)
                 ready(s, "introspection of ${g.url}")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
-            } catch (e: Exception) { SchemaState.Failed(ProtoRuns.oneLine(e.message ?: e.toString())) }
+            } catch (e: Exception) { SchemaState.Failed(ProtoRuns.oneLine(e.message ?: e.toString()), (e as? ResolveException)?.tls ?: lh.app.vm.TlsFailureLookup.find(e, endpoint)) }
             revalidate()
         }.also { loadJob = it }
     }

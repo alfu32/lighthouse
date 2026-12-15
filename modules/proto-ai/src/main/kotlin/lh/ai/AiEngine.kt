@@ -70,7 +70,7 @@ class AiEngine(private val clientFactory: ((ResolvedRequest) -> OkHttpClient)? =
             val base = clientFactory?.invoke(request) ?: defaultClient(request.tls)
             client = base.newBuilder().readTimeout(spec.timeoutMs.coerceAtLeast(0), TimeUnit.MILLISECONDS)
                 .callTimeout(if (spec.stream) 0 else spec.timeoutMs.coerceAtLeast(0), TimeUnit.MILLISECONDS).build()
-            runInterruptible(Dispatchers.IO) { converse(spec, client, out, current) }
+            runInterruptible(Dispatchers.IO) { converse(spec, client, out, current, request.toolCalls) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: IllegalArgumentException) {
@@ -87,7 +87,7 @@ class AiEngine(private val clientFactory: ((ResolvedRequest) -> OkHttpClient)? =
         send(terminal)
     }.buffer(Channel.UNLIMITED)
 
-    private fun converse(spec: AiSpec, client: OkHttpClient, out: ProducerScope<ExecEvent>, current: AtomicReference<Call?>): ExecEvent {
+    private fun converse(spec: AiSpec, client: OkHttpClient, out: ProducerScope<ExecEvent>, current: AtomicReference<Call?>, toolHook: lh.exec.ToolCallHandler? = null): ExecEvent {
         val adapter = Adapter.of(spec.provider)
         val url = adapter.url(spec)
         require(url.toHttpUrlOrNull() != null) { "invalid URL '$url' (ai.baseUrl + ai.path)" }
@@ -121,7 +121,7 @@ class AiEngine(private val clientFactory: ((ResolvedRequest) -> OkHttpClient)? =
                         error = buildJsonObject {
                             put("status", r.code)
                             val e = err?.obj("error")
-                            put("type", e?.str("type") ?: e?.str("code")); put("message", e?.str("message") ?: err?.str("message") ?: err?.str("error") ?: text.take(500))
+                            put("type", e?.str("type") ?: e?.str("status") ?: e?.str("code")); put("message", e?.str("message") ?: err?.str("message") ?: err?.str("error") ?: text.take(500))
                         })
                     return finish(out, n, r.code, r.message, headers, text, ttfb, ms())
                 }
@@ -152,18 +152,30 @@ class AiEngine(private val clientFactory: ((ResolvedRequest) -> OkHttpClient)? =
                 val normalized = AiNormalized(adapter.id, msg, turn, allCalls.toList(), total, ms(), ttft, spec.stream)
 
                 // Conversation mode: answer the model's tool calls from the canned results and ask again.
-                if (raw != null && msg.stopReason == "tool_use" && msg.toolCalls.isNotEmpty() && spec.toolResults.isNotEmpty() && adapter !== RawAdapter) {
-                    val missing = msg.toolCalls.map { it.name }.filter { it !in spec.toolResults && "*" !in spec.toolResults }.distinct()
+                if (raw != null && msg.stopReason == "tool_use" && msg.toolCalls.isNotEmpty() && (spec.toolResults.isNotEmpty() || toolHook != null) && adapter !== RawAdapter) {
+                    fun canned(c: AiToolCall) = spec.toolResults[c.name] ?: spec.toolResults["*"]
+                    val missing = msg.toolCalls.filter { canned(it) == null }.map { it.name }.distinct()
                     when {
-                        missing.isNotEmpty() -> out.trySend(ExecEvent.Log("info", "no canned result for tool(s) ${missing.joinToString()}; the conversation stops here"))
+                        toolHook == null && missing.isNotEmpty() -> out.trySend(ExecEvent.Log("info", "no canned result for tool(s) ${missing.joinToString()}; the conversation stops here"))
                         turn >= spec.maxTurns -> out.trySend(ExecEvent.Log("warn", "maxTurns (${spec.maxTurns}) reached while the model still asks for tools"))
                         else -> {
-                            out.trySend(ExecEvent.Log("ai.turn", normalized.toJson().toString()))
-                            adapter.appendTurn(conversation, raw, msg.toolCalls.map { c ->
-                                val canned = spec.toolResults[c.name] ?: spec.toolResults.getValue("*")
-                                if (canned.startsWith(ERROR_PREFIX)) ToolOutcome(c, canned.removePrefix(ERROR_PREFIX).trimStart(), true) else ToolOutcome(c, canned)
-                            })
-                            return@use null
+                            // canned results first; the script hook (lh.ai.onToolCall) answers the rest
+                            val outcomes = msg.toolCalls.map { c ->
+                                val text = canned(c)
+                                if (text != null) { if (text.startsWith(ERROR_PREFIX)) ToolOutcome(c, text.removePrefix(ERROR_PREFIX).trimStart(), true) else ToolOutcome(c, text) }
+                                else kotlinx.coroutines.runBlocking { toolHook!!.handle(c.id, c.name, c.argumentsRaw) }?.let { a ->
+                                    a.console.forEach { line -> out.trySend(ExecEvent.Log("console", line)) }
+                                    out.trySend(ExecEvent.Log("info", "tool ${c.name}: result computed by lh.ai.onToolCall${if (a.isError) " (failed)" else ""}"))
+                                    ToolOutcome(c, a.text, a.isError)
+                                }
+                            }
+                            val unanswered = msg.toolCalls.filterIndexed { i, _ -> outcomes[i] == null }.map { it.name }.distinct()
+                            if (unanswered.isNotEmpty()) out.trySend(ExecEvent.Log("info", "no canned result and no lh.ai.onToolCall result for tool(s) ${unanswered.joinToString()}; the conversation stops here"))
+                            else {
+                                out.trySend(ExecEvent.Log("ai.turn", normalized.toJson().toString()))
+                                adapter.appendTurn(conversation, raw, outcomes.filterNotNull())
+                                return@use null
+                            }
                         }
                     }
                 }

@@ -1,0 +1,216 @@
+##### get-simple
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/ping")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Get);
+request.AddOrUpdateHeader("X-Trace", "abc");
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### get-query-path
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Get);
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### post-json-bearer
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/orders")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Post);
+request.AddOrUpdateHeader("X-Custom", "v1");
+request.AddOrUpdateHeader("Authorization", "Bearer tok-123");
+request.AddStringBody("{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}", "application/json");
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### post-form
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/login")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Post);
+request.AddParameter("a", "1");
+request.AddParameter("b", "x y&z");
+request.AddParameter("c", "é");
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### multipart
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/upload")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Post);
+request.AlwaysMultipartFormData = true;
+request.AddParameter("title", "hello");
+request.AddFile("file", "/tmp/lh-upload.txt", "text/plain");
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### put-file
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/blob")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Put);
+request.AddStringBody(System.IO.File.ReadAllText("/tmp/lh-upload.txt"), "text/plain");
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### basic-auth
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/secure")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Get);
+request.AddOrUpdateHeader("Authorization", "Basic YWRhOnB3LTQ1Ng==");
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### apikey-query
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/data?api_key=key-789")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Get);
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### apikey-header
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/data")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Get);
+request.AddOrUpdateHeader("X-Api-Key", "key-789");
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### delete-no-body
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/orders/7")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Delete);
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### patch-text
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/orders/7")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Patch);
+request.AddStringBody("line1\nline2 'quoted' $HOME `tick`", "text/plain");
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### flags
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/slow")
+{
+    FollowRedirects = false,
+    Timeout = TimeSpan.FromMilliseconds(2500),
+    RemoteCertificateValidationCallback = (sender, certificate, chain, errors) => true,
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Get);
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### unresolved
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/x/{{id}}")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Get);
+request.AddOrUpdateHeader("X-Env", "{{env}}");
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### secrets-hidden
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/s")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Get);
+request.AddOrUpdateHeader("X-Secret", "<redacted>");
+request.AddOrUpdateHeader("X-Ref", "{{token}}");
+request.AddOrUpdateHeader("Authorization", "Bearer <token>");
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### oauth2
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/me")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Get);
+request.AddOrUpdateHeader("Authorization", "Bearer <access_token>");
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);

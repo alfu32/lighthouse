@@ -20,6 +20,8 @@ class AuthMappingTest {
         AuthSpec.OAuth1("ck", signatureMethod = "RSA-SHA1", privateKey = "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----", placement = "query"),
         AuthSpec.Ntlm("ada", "pw", "CORP", "WS1"),
         AuthSpec.Hawk("id1", "key1", "sha1", ext = "e", app = "a", dlg = "d", includePayloadHash = true),
+        AuthSpec.EdgeGrid("ct", "cs", "at", "X-A,X-B"),
+        AuthSpec.Asap("iss/app", "svc", "iss/k1", "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----", "ES256", "sub", 600),
     )
     private fun collection(auths: List<AuthSpec>) = ImportedCollection("c", ImportedFolder("c", items = auths.mapIndexed { i, a ->
         ImportedRequest(Request(name = "r$i", auth = a, http = HttpSpec("GET", "https://x.test/$i")))
@@ -39,10 +41,10 @@ class AuthMappingTest {
         val json = """{"info":{"name":"n","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"item":[
           {"name":"a","request":{"method":"GET","url":"https://x.test","auth":{"type":"hawk","hawk":[{"key":"authId","value":"i"},{"key":"authKey","value":"k"},{"key":"extraData","value":"x"},{"key":"includePayloadHash","value":true,"type":"boolean"}]}}},
           {"name":"b","request":{"method":"GET","url":"https://x.test","auth":{"type":"awsv4","awsv4":[{"key":"accessKey","value":"A"},{"key":"secretKey","value":"S"},{"key":"service","value":"s3"},{"key":"addAuthDataToQuery","value":true}]}}},
-          {"name":"c","request":{"method":"GET","url":"https://x.test","auth":{"type":"edgegrid","edgegrid":[]}}}]}"""
+          {"name":"c","request":{"method":"GET","url":"https://x.test","auth":{"type":"mystery","mystery":[]}}}]}"""
         val r = PostmanCollectionImporter.importText(json, "x.json")
         assertEquals(listOf(AuthSpec.Hawk("i", "k", ext = "x", includePayloadHash = true), AuthSpec.AwsV4("A", "S", service = "s3", placement = "query"), AuthSpec.Inherit), auths(r.collection))
-        assertTrue(r.diagnostics.any { it.message.contains("'edgegrid' is not supported") })
+        assertTrue(r.diagnostics.any { it.message.contains("'mystery' is not supported") })
     }
 
     @Test fun `insomnia iam oauth1 ntlm digest and hawk`() {
@@ -53,7 +55,7 @@ class AuthMappingTest {
           ${req("req_3", """{"type":"ntlm","username":"u","password":"p"}""")},
           ${req("req_4", """{"type":"digest","username":"u","password":"p"}""")},
           ${req("req_5", """{"type":"hawk","id":"i","key":"k","algorithm":"sha1","validatePayload":true}""")},
-          ${req("req_6", """{"type":"asap","issuer":"x"}""")}]}"""
+          ${req("req_6", """{"type":"mystery","issuer":"x"}""")}]}"""
         val r = InsomniaImporter.importText(json, "x.json")
         assertEquals(
             setOf(
@@ -62,7 +64,7 @@ class AuthMappingTest {
             ),
             auths(r.collection).toSet(),
         )
-        assertTrue(r.diagnostics.any { it.message.contains("'asap' is not supported") })
+        assertTrue(r.diagnostics.any { it.message.contains("'mystery' is not supported") })
     }
 
     @Test fun `bruno round trips what it has and reports what it lacks`() {
@@ -88,5 +90,16 @@ class AuthMappingTest {
             val e = CurlExporter.export(Request(name = "r", auth = a, http = HttpSpec("GET", "https://x.test/a")))
             assertTrue(e.diagnostics.single().message.contains("cannot be expressed as a curl option"), e.diagnostics.toString())
         }
+    }
+
+    @Test fun `postman edgegrid and asap and insomnia asap are imported`() {
+        val json = """{"info":{"name":"n","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"item":[
+          {"name":"a","request":{"method":"GET","url":"https://x.test","auth":{"type":"edgegrid","edgegrid":[{"key":"clientToken","value":"ct"},{"key":"clientSecret","value":"cs"},{"key":"accessToken","value":"at"},{"key":"headersToSign","value":"X-A"},{"key":"baseURi","value":"https://b"}]}}},
+          {"name":"b","request":{"method":"GET","url":"https://x.test","auth":{"type":"asap","asap":[{"key":"issuer","value":"i"},{"key":"audience","value":"a"},{"key":"kid","value":"k"},{"key":"privateKey","value":"P"},{"key":"algorithm","value":"RS256"},{"key":"expiry","value":"120"}]}}}]}"""
+        val r = PostmanCollectionImporter.importText(json, "x.json")
+        assertEquals(listOf(AuthSpec.EdgeGrid("ct", "cs", "at", "X-A"), AuthSpec.Asap("i", "a", "k", "P", "RS256", lifetimeSeconds = 120)), auths(r.collection))
+        val ins = """{"_type":"export","__export_format":4,"resources":[{"_id":"wrk_1","_type":"workspace","name":"W"},
+          {"_id":"r1","_type":"request","parentId":"wrk_1","name":"r1","method":"GET","url":"https://x.test","authentication":{"type":"asap","issuer":"i","subject":"s","audience":"a","keyId":"k","privateKey":"P","additionalClaims":"{}"}}]}"""
+        assertEquals(listOf(AuthSpec.Asap("i", "a", "k", "P", "RS256", "s")), auths(InsomniaImporter.importText(ins, "i.json").collection))
     }
 }

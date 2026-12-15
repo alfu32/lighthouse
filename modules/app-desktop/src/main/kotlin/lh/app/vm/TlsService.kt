@@ -32,6 +32,18 @@ class TlsService(val backend: TlsBackend, private val workspace: WorkspaceModel)
         return lh.tls.TlsLayers.resolve(lh.storage.TlsInheritance.layers(root, config, emptyList(), null, appLayer()))
     }
 
+    /**
+     * The full policy of [tab]'s request: app + collection + folders + the request's own layer, as a run resolves it. Token and
+     * discovery calls made for the request ("Get token") use it, so a certificate trusted for the request or its folder counts.
+     */
+    fun requestPolicy(tab: RequestTabModel): lh.model.TlsPolicy {
+        val root = tab.collectionRoot
+        val oc = root?.let(workspace::collection)
+        val path = tab.path
+        val folders = if (oc != null && path != null) oc.loaded.folderChain(path).map { it.path to it.meta } else emptyList()
+        return lh.tls.TlsLayers.resolve(lh.storage.TlsInheritance.layers(root, oc?.loaded?.config, folders, tab.draft, appLayer()))
+    }
+
     fun appConfig(): TlsConfig = runCatching { backend.appConfig() }.getOrDefault(TlsConfig())
 
     /** The policy that applies to [tab]'s draft, with the layer that decided each part. */
@@ -39,7 +51,7 @@ class TlsService(val backend: TlsBackend, private val workspace: WorkspaceModel)
         val oc = tab.collectionRoot?.let(workspace::collection)
         val path = tab.path
         val folders = if (oc != null && path != null) oc.loaded.folderChain(path).map { it.path to it.meta.tls } else emptyList()
-        return TlsLayering.effective(appConfig(), oc?.loaded?.config?.tls, folders, TlsEdits.requestLayer(tab.draft.http?.options))
+        return TlsLayering.effective(appConfig(), oc?.loaded?.config?.tls, folders, lh.storage.TlsInheritance.requestLayer(tab.draft))
     }
 
     /**
@@ -78,7 +90,7 @@ class TlsService(val backend: TlsBackend, private val workspace: WorkspaceModel)
     fun failureCard(failure: TlsFailure, tab: RequestTabModel?, collectionRoot: Path? = tab?.collectionRoot, send: () -> Unit): TlsFailureCardModel =
         TlsFailureCardModel(failure, NotifyingBackend(backend, ::onBackendChange), collectionRoot, object : TlsFailureCardModel.Actions {
             override fun allowEverythingForRequest() {
-                tab?.update { r -> r.http?.let { h -> r.copy(http = h.copy(options = TlsEdits.withRequestMode(h.options, TlsMode.ALLOW_ALL))) } ?: r }
+                tab?.update { r -> TlsEdits.withOwnMode(r, TlsMode.ALLOW_ALL) }
                 changed()
             }
             override fun allowEverythingForCollection(root: Path) = this@TlsService.allowEverythingForCollection(root)

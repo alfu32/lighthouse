@@ -1,0 +1,14 @@
+name: playwright
+kind: infra
+language: typescript
+title: Playwright API tests
+description: One @playwright/test API test per collection request, with its assertions translated; needs API_BASE_URL and optionally ACCESS_TOKEN.
+files:
+  - template: api.spec.ts.mustache
+    output: tests/api.spec.ts
+  - template: playwright.config.ts.mustache
+    output: playwright.config.ts
+  - template: package.json.mustache
+    output: package.json
+  - template: README.md.mustache
+    output: README.md

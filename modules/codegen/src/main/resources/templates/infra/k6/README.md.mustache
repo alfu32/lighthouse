@@ -1,0 +1,9 @@
+# k6 load test for {{name}}
+
+`load-test.js` calls every operation of the OAuth definition with a bearer token. Request bodies are not part of the
+definition: extend `OPERATIONS` with them, or generate a script from the full collection.
+
+```
+k6 run -e BASE_URL=https://api.example.com -e ACCESS_TOKEN=... k6/load-test.js
+k6 run -e BASE_URL=... -e {{client.envId}}=... -e {{client.envSecret}}=... k6/load-test.js   # client credentials
+```

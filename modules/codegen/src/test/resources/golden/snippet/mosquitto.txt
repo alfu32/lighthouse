@@ -1,0 +1,4 @@
+mosquitto_sub -h 'api.example.com' -p 8883 -V mqttv5 --capath /etc/ssl/certs -i 'c'\''1' -u 'ada' -P '<password>' -t 'sensors/+/temp' -q 1 -v -W 30
+mosquitto_pub -h 'api.example.com' -p 8883 -V mqttv5 --capath /etc/ssl/certs -i 'c'\''1' -u 'ada' -P '<password>' -t 'sensors/1/temp' -q 1 -r -m 'it'\''s 21°'
+printf '%s' 'AAE=' | base64 -d | mosquitto_pub -h 'api.example.com' -p 8883 -V mqttv5 --capath /etc/ssl/certs -i 'c'\''1' -u 'ada' -P '<password>' -t 'bin' -q 0 -s
+

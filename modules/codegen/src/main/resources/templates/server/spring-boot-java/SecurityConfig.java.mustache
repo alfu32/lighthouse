@@ -1,0 +1,166 @@
+package {{package}};
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.SupplierJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+@Configuration
+@EnableWebSecurity
+public class SecurityConfig {
+    /** Asymmetric algorithms only: `none` and HMAC tokens are never accepted. */
+    static final Set<SignatureAlgorithm> ALLOWED_ALGORITHMS = Set.of(
+        SignatureAlgorithm.RS256, SignatureAlgorithm.RS384, SignatureAlgorithm.RS512,
+        SignatureAlgorithm.PS256, SignatureAlgorithm.PS384, SignatureAlgorithm.PS512,
+        SignatureAlgorithm.ES256, SignatureAlgorithm.ES384, SignatureAlgorithm.ES512);
+
+    /** iss, exp (required), nbf and, when configured, aud. */
+    static OAuth2TokenValidator<Jwt> jwtValidator(String issuer, String audience) {
+        List<OAuth2TokenValidator<Jwt>> validators = new ArrayList<>();
+        validators.add(JwtValidators.createDefaultWithIssuer(issuer));
+        validators.add(new JwtClaimValidator<Object>("exp", exp -> exp != null));
+        if (audience != null && !audience.isBlank()) {
+            validators.add(jwt -> jwt.getAudience() != null && jwt.getAudience().contains(audience)
+                ? OAuth2TokenValidatorResult.success()
+                : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "The required audience is missing", null)));
+        }
+        return new DelegatingOAuth2TokenValidator<>(validators);
+    }
+
+    static List<String> scopesOf(Jwt jwt) {
+        List<String> out = new ArrayList<>();
+        String scope = jwt.getClaimAsString("scope");
+        if (scope != null) for (String s : scope.split(" ")) if (!s.isBlank()) out.add(s);
+        Object scp = jwt.getClaims().get("scp");
+        if (scp instanceof String s) for (String v : s.split(" ")) { if (!v.isBlank()) out.add(v); }
+        else if (scp instanceof Collection<?> c) for (Object v : c) out.add(v.toString());
+        return out;
+    }
+
+    static List<String> rolesOf(Jwt jwt) {
+        List<String> out = new ArrayList<>();
+        if (jwt.getClaims().get("realm_access") instanceof Map<?, ?> realm && realm.get("roles") instanceof Collection<?> roles) for (Object r : roles) out.add(r.toString());
+        if (jwt.getClaims().get("roles") instanceof Collection<?> roles) for (Object r : roles) out.add(r.toString());
+        return out;
+    }
+
+    /** Any one of {@code scopes} (when given) and any one of {@code roles} (when given), for an authenticated caller. */
+    static AuthorizationManager<RequestAuthorizationContext> guard(List<String> scopes, List<String> roles) {
+        return (supplier, ctx) -> {
+            Authentication a = supplier.get();
+            if (a == null || !a.isAuthenticated() || a instanceof AnonymousAuthenticationToken) return new AuthorizationDecision(false);
+            Set<String> granted = a.getAuthorities().stream().map(GrantedAuthority::getAuthority).collect(Collectors.toSet());
+            boolean scopeOk = scopes.isEmpty() || scopes.stream().anyMatch(s -> granted.contains("SCOPE_" + s));
+            boolean roleOk = roles.isEmpty() || roles.stream().anyMatch(r -> granted.contains("ROLE_" + r));
+            return new AuthorizationDecision(scopeOk && roleOk);
+        };
+    }
+
+    private static void problem(HttpServletResponse res, int status, String title, String detail, String www) throws IOException {
+        res.setStatus(status);
+        res.setContentType("application/problem+json");
+        res.setHeader("WWW-Authenticate", www);
+        res.getWriter().write("{\"type\":\"about:blank\",\"title\":\"" + title + "\",\"status\":" + status + ",\"detail\":\"" + detail + "\"}");
+    }
+
+    private static void unauthorized(HttpServletRequest req, HttpServletResponse res, AuthenticationException e) throws IOException {
+        boolean hasToken = e instanceof OAuth2AuthenticationException;
+        problem(res, 401, "Unauthorized", hasToken ? "invalid token" : "missing bearer token", "Bearer realm=\"{{project}}\"" + (hasToken ? ", error=\"invalid_token\"" : ""));
+    }
+
+    private static void denied(HttpServletRequest req, HttpServletResponse res, Exception e) throws IOException {
+        problem(res, 403, "Forbidden", "insufficient scope or role", "Bearer realm=\"{{project}}\", error=\"insufficient_scope\"");
+    }
+
+    @Bean
+    SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+            List<GrantedAuthority> out = new ArrayList<>();
+            scopesOf(jwt).forEach(s -> out.add(new SimpleGrantedAuthority("SCOPE_" + s)));
+            rolesOf(jwt).forEach(r -> out.add(new SimpleGrantedAuthority("ROLE_" + r)));
+            return out;
+        });
+        http
+            .cors(Customizer.withDefaults()) // uses the bean named corsConfigurationSource
+            .csrf(c -> c.disable())
+            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(a -> {
+                a.requestMatchers(HttpMethod.GET, "/health").permitAll();
+{{#routes}}
+                a.requestMatchers(HttpMethod.valueOf("{{method}}"), "{{path}}").{{#public}}permitAll(){{/public}}{{#protected}}access(guard(List.of({{scopesJson}}), List.of({{rolesJson}}))){{/protected}};
+{{/routes}}
+                a.anyRequest().authenticated();
+            })
+            .exceptionHandling(e -> e.authenticationEntryPoint(SecurityConfig::unauthorized).accessDeniedHandler((req, res, ex) -> denied(req, res, ex)))
+            .oauth2ResourceServer(rs -> rs
+                .jwt(j -> j.jwtAuthenticationConverter(converter))
+                .authenticationEntryPoint(SecurityConfig::unauthorized)
+                .accessDeniedHandler((req, res, ex) -> denied(req, res, ex)));
+        return http.build();
+    }
+
+    /**
+     * JWKS is fetched lazily (first request) and cached by Nimbus (5 min; an unknown {@code kid} triggers a refetch).
+     * Set {@code OAUTH_JWKS_URI} to skip OIDC discovery.
+     */
+    @Bean
+    JwtDecoder jwtDecoder(@Value("${app.oauth.issuer}") String issuer, @Value("${app.oauth.audience:}") String audience, @Value("${app.oauth.jwk-set-uri:}") String jwkSetUri) {
+        return new SupplierJwtDecoder(() -> {
+            NimbusJwtDecoder.JwkSetUriJwtDecoderBuilder builder = jwkSetUri.isBlank() ? NimbusJwtDecoder.withIssuerLocation(issuer) : NimbusJwtDecoder.withJwkSetUri(jwkSetUri);
+            NimbusJwtDecoder decoder = builder.jwsAlgorithms(algs -> algs.addAll(ALLOWED_ALGORITHMS)).build();
+            decoder.setJwtValidator(jwtValidator(issuer, audience));
+            return decoder;
+        });
+    }
+
+    @Bean
+    CorsConfigurationSource corsConfigurationSource(@Value("${app.cors.allowed-origins:}") List<String> origins) {
+        CorsConfiguration cfg = new CorsConfiguration();
+        cfg.setAllowedOrigins(origins.stream().filter(o -> !o.isBlank()).toList());
+        cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        cfg.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        cfg.setMaxAge(600L);
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", cfg);
+        return source;
+    }
+}

@@ -1,0 +1,157 @@
+package client
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type call struct{ auth, body string }
+
+// fakeIdp is a token endpoint on 127.0.0.1 and a controllable clock.
+type fakeIdp struct {
+	srv   *httptest.Server
+	mu    sync.Mutex
+	calls []call
+	now   time.Time
+}
+
+func newIdp(t *testing.T) *fakeIdp {
+	idp := &fakeIdp{now: time.Unix(1_000_000, 0)}
+	idp.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		idp.mu.Lock()
+		idp.calls = append(idp.calls, call{r.Header.Get("Authorization"), string(raw)})
+		n := len(idp.calls)
+		idp.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"access_token":"at-%d","refresh_token":"rt-%d","expires_in":60,"token_type":"Bearer"}`, n, n)
+	}))
+	t.Cleanup(idp.srv.Close)
+	return idp
+}
+
+func (i *fakeIdp) client() *OAuthClient {
+	return NewOAuthClient(Config{
+		ClientID: "test-client", ClientSecret: "not-a-real-secret", Scope: "{{defaultScope}}",
+		TokenURL: i.srv.URL + "/token", AuthorizationURL: i.srv.URL + "/authorize", RedirectURI: "http://127.0.0.1:8765/callback",
+		Now: func() time.Time { i.mu.Lock(); defer i.mu.Unlock(); return i.now },
+	})
+}
+
+func (i *fakeIdp) advance(d time.Duration) { i.mu.Lock(); i.now = i.now.Add(d); i.mu.Unlock() }
+
+func TestPKCEChallengeMatchesTheVerifier(t *testing.T) {
+	v, c, err := PKCEPair()
+	if err != nil || len(v) < 43 {
+		t.Fatalf("verifier %q err %v", v, err)
+	}
+	sum := sha256.Sum256([]byte(v))
+	if c != base64.RawURLEncoding.EncodeToString(sum[:]) {
+		t.Fatal("challenge is not the S256 of the verifier")
+	}
+}
+
+func TestTheTokenIsCachedThenRefreshedNearExpiry(t *testing.T) {
+	idp := newIdp(t)
+	c := idp.client()
+	c.SetTokens(TokenSet{AccessToken: "old", RefreshToken: "rt-old", ExpiresAt: idp.now.Add(10 * time.Second)})
+	got, err := c.Token(context.Background())
+	if err != nil || got != "at-1" {
+		t.Fatalf("got %q %v", got, err)
+	}
+	if !strings.Contains(idp.calls[0].body, "grant_type=refresh_token") || !strings.Contains(idp.calls[0].body, "refresh_token=rt-old") {
+		t.Fatalf("unexpected refresh request %q", idp.calls[0].body)
+	}
+	if again, _ := c.Token(context.Background()); again != "at-1" || len(idp.calls) != 1 {
+		t.Fatal("the cached token must be reused")
+	}
+	idp.advance(time.Hour)
+	if next, _ := c.Token(context.Background()); next != "at-2" || !strings.Contains(idp.calls[1].body, "refresh_token=rt-1") {
+		t.Fatalf("expected a refresh with the new refresh token, got %q", idp.calls[1].body)
+	}
+}
+
+func TestClientAuthenticationNeverLeaksTheSecretIntoTheWrongPlace(t *testing.T) {
+	idp := newIdp(t)
+	c := idp.client()
+	c.SetTokens(TokenSet{AccessToken: "old", RefreshToken: "rt-old", ExpiresAt: idp.now.Add(-time.Second)})
+	if _, err := c.Token(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := idp.calls[0]
+	switch AuthMethod {
+	case "client_secret_basic":
+		if !strings.HasPrefix(got.auth, "Basic ") || strings.Contains(got.body, "client_secret") {
+			t.Fatalf("basic authentication expected: %+v", got)
+		}
+	case "client_secret_post":
+		if !strings.Contains(got.body, "client_secret=not-a-real-secret") {
+			t.Fatalf("secret expected in the body: %+v", got)
+		}
+	default:
+		if strings.Contains(got.body, "client_secret") || got.auth != "" {
+			t.Fatalf("a public client sends no secret: %+v", got)
+		}
+	}
+}
+
+func TestErrorResponsesBecomeOAuthErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(400)
+		fmt.Fprint(w, `{"error":"invalid_client","error_description":"nope"}`)
+	}))
+	defer srv.Close()
+	c := NewOAuthClient(Config{ClientID: "x", TokenURL: srv.URL})
+	c.SetTokens(TokenSet{AccessToken: "old", RefreshToken: "r"})
+	_, err := c.Refresh(context.Background())
+	if oe, ok := err.(*OAuthError); !ok || oe.Code != "invalid_client" {
+		t.Fatalf("got %v", err)
+	}
+}
+{{#hasClientCredentials}}
+
+func TestClientCredentialsIsTheDefaultAcquisition(t *testing.T) {
+	idp := newIdp(t)
+	got, err := idp.client().Token(context.Background())
+	if err != nil || got != "at-1" || !strings.Contains(idp.calls[0].body, "grant_type=client_credentials") {
+		t.Fatalf("got %q %v %q", got, err, idp.calls)
+	}
+}
+{{/hasClientCredentials}}
+{{#hasAuthorizationCode}}
+
+func TestTheAuthorizationURLCarriesPKCE(t *testing.T) {
+	r, err := newIdp(t).client().NewAuthorizationRequest(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"code_challenge_method=S256", "response_type=code", "state=" + r.State} {
+		if !strings.Contains(r.URL, want) {
+			t.Fatalf("%s missing in %s", want, r.URL)
+		}
+	}
+	if strings.Contains(r.URL, r.Verifier) {
+		t.Fatal("the verifier must stay secret")
+	}
+}
+
+func TestExchangeCodeSendsTheVerifier(t *testing.T) {
+	idp := newIdp(t)
+	if _, err := idp.client().ExchangeCode(context.Background(), "abc", "ver", "http://127.0.0.1:8765/callback"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(idp.calls[0].body, "grant_type=authorization_code") || !strings.Contains(idp.calls[0].body, "code_verifier=ver") {
+		t.Fatalf("unexpected %q", idp.calls[0].body)
+	}
+}
+{{/hasAuthorizationCode}}

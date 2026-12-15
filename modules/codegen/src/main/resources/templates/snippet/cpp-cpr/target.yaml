@@ -1,0 +1,8 @@
+name: cpp-cpr
+kind: snippet
+language: cpp
+title: "C++ (cpr)"
+description: "C++ (cpr) request snippet"
+files:
+  - template: snippet.mustache
+    output: main.cpp

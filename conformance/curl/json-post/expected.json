@@ -57,6 +57,7 @@
               "username": "admin",
               "password": "p@ss"
             },
+            "tls": null,
             "vars": [],
             "scripts": {
               "pre": null,

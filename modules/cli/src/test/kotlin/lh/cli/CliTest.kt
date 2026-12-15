@@ -113,7 +113,7 @@ class CliTest {
             val root = collection("http://127.0.0.1:${srv.address.port}")
             assertEquals(0, cli("run", root.toString()).code, "baseline: the valid collection passes")
             // A typo in one request file: the valid request still runs, but the run can no longer look green.
-            Files.writeString(root.resolve("02 typo.req.yaml"), "format: 1\nname: Typo\nprotocol: net\nnet:\n  host: h\n  port: \"{{p}}\"\n")
+            Files.writeString(root.resolve("02 typo.req.yaml"), "format: 1\nname: Typo\nprotocol: net\nnet:\n  host: h\n  port: [7001]\n")
             val r = cli("run", root.toString())
             assertEquals(3, r.code, r.err)
             assertTrue("error: 02 typo.req.yaml: invalid request file" in r.err, r.err)

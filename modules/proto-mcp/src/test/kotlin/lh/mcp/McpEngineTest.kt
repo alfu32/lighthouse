@@ -205,7 +205,11 @@ class McpEngineTest {
 
     @Test fun `failures - bad json arguments, stdio, connection refused, timeout`() {
         assertTrue(run(spec("tools/call").copy(name = "echo", arguments = "{oops")).filterIsInstance<ExecEvent.Failed>().single().error.contains("mcp.arguments is not valid JSON"))
-        assertTrue(run(McpSpec(url = "npx some-server", transport = "stdio")).filterIsInstance<ExecEvent.Failed>().single().error.contains("never starts executables"))
+        for (s in listOf(McpSpec(url = "npx some-server", transport = "stdio"), McpSpec(command = "npx", args = listOf("-y", "some-server")), McpSpec(url = "npx -y some-server"))) {
+            val e = run(s).filterIsInstance<ExecEvent.Failed>().single().error
+            assertTrue(e.contains("never starts programs") && e.contains("HTTP transport") && e.contains("mcp.url"), e)
+        }
+        assertTrue(run(McpSpec(command = "npx", args = listOf("-y", "srv"))).filterIsInstance<ExecEvent.Failed>().single().error.contains("command 'npx -y srv'"))
         val port = server.port; server.close()
         val refused = run(McpSpec(url = "http://127.0.0.1:$port/mcp", timeoutMs = 3000))
         assertTrue(refused.last() is ExecEvent.Failed && refused.none { it is ExecEvent.Response }, refused.toString())

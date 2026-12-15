@@ -67,6 +67,7 @@ object ProtocolLibrary {
             maxSteps = minOf(spec.maxSteps, base.maxSteps).takeIf { spec.maxSteps != SessionSpec().maxSteps } ?: base.maxSteps,
             localHost = spec.localHost ?: base.localHost,
             proxy = spec.proxy ?: base.proxy,
+            role = if (spec.role.equals("client", true)) base.role else spec.role,
         ).also { r -> check(own.all { n -> r.states.any { it.name == n } }) }
     }
 

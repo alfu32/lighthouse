@@ -1,0 +1,61 @@
+id: nats
+name: NATS client
+rfc: NATS client protocol (docs.nats.io)
+defaultPort: 4222
+status: full
+summary: Reads INFO, sends CONNECT (optionally with user and password or a token), checks PING/PONG, subscribes to a subject, publishes a message to it and reads the message back.
+coverage: Core NATS text protocol on one connection. No TLS upgrade after INFO (use transport tls when the server requires TLS from the first byte), no NKey/JWT authentication, no queue groups, request/reply, headers (HPUB) or JetStream.
+session:
+  framing: 'delimiter:\r\n'
+  export: [nats.version, nats.received]
+  params:
+    - {name: username, default: ""}
+    - {name: password, type: secret, default: ""}
+    - {name: token, type: secret, default: ""}
+    - {name: subject, default: lh.probe}
+    - {name: payload, default: hello, description: Message to publish; empty skips publish and subscribe}
+  states:
+    - name: info
+      steps:
+        - op: expect
+          name: INFO
+          regex: '^INFO (\{.*\})'
+          otherwise: unexpected
+          captures:
+            - {var: nats.version, regex: '"version"\s*:\s*"([^"]*)"'}
+            - {var: nats.serverName, regex: '"server_name"\s*:\s*"([^"]*)"'}
+            - {var: nats.maxPayload, regex: '"max_payload"\s*:\s*(\d+)'}
+            - {var: nats.authRequired, regex: '"auth_required"\s*:\s*(true|false)'}
+        - op: branch
+          cases:
+            - {when: '${token}', goto: connect-token}
+            - {when: '${username}', goto: connect-user}
+          otherwise: connect
+    - name: connect
+      steps:
+        - {op: send, name: CONNECT, payload: 'CONNECT {"verbose":false,"pedantic":false,"name":"lighthouse","lang":"kotlin","version":"1","protocol":1}\r\nPING\r\n', goto: pong}
+    - name: connect-user
+      steps:
+        - {op: send, name: CONNECT, sensitive: true, payload: 'CONNECT {"verbose":false,"pedantic":false,"name":"lighthouse","lang":"kotlin","version":"1","protocol":1,"user":"${username|json}","pass":"${password|json}"}\r\nPING\r\n', goto: pong}
+    - name: connect-token
+      steps:
+        - {op: send, name: CONNECT, sensitive: true, payload: 'CONNECT {"verbose":false,"pedantic":false,"name":"lighthouse","lang":"kotlin","version":"1","protocol":1,"auth_token":"${token|json}"}\r\nPING\r\n', goto: pong}
+    - name: pong
+      steps:
+        - {op: expect, name: PONG, regex: '^PONG', skip: '^(\+OK|PING)', otherwise: error}
+        - {op: branch, cases: [{when: 'not ${payload}', goto: done}], otherwise: pubsub}
+    - name: pubsub
+      steps:
+        - {op: send, name: SUB and PUB, encoding: template, payload: 'SUB ${subject} 1\r\nPUB ${subject} @{str(len("${payload}"))}\r\n${payload}\r\nPING\r\n'}
+        - {op: expect, name: MSG, regex: '^MSG (\S+) (\S+) (\d+)', skip: '^(PONG|\+OK|PING)', otherwise: error, captures: [{var: nats.subject, group: "1"}, {var: n, group: "3"}]}
+        - {op: expect, name: message payload, framing: 'fixed:${n}+2', captures: [{var: nats.received, offset: "0", length: '${n}', as: text}]}
+        - {op: expect, name: PONG, framing: 'delimiter:\r\n', regex: '^PONG', otherwise: error, goto: done}
+    - name: done
+      steps:
+        - {op: log, message: 'NATS ${nats.version}: received "${nats.received}"'}
+    - name: error
+      steps:
+        - {op: fail, message: 'the server answered: ${last}'}
+    - name: unexpected
+      steps:
+        - {op: fail, message: 'no INFO from the server (is this a NATS port?): ${last}'}

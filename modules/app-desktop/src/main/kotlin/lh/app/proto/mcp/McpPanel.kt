@@ -2,11 +2,14 @@ package lh.app.proto.mcp
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import lh.app.proto.FrameListView
 import lh.app.proto.FrameRow
 import lh.app.proto.ProtoPanel
 import lh.app.proto.ProtoResponsePanel
 import lh.app.proto.ProtoRuns
+import lh.app.proto.TlsFailureSource
 import lh.app.proto.form
 import lh.app.proto.row
 import lh.app.ui.Themes
@@ -50,7 +53,9 @@ private fun Request.m(f: (McpSpec) -> McpSpec): Request = copy(mcp = f(m()))
  * `lh run`; the browser's own session is only used to look around.
  */
 class McpPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Unit) : ProtoPanel(controller, tab, onSave) {
-    val browser = McpBrowserModel(controller.scope, resolver)
+    val browser = McpBrowserModel(controller.scope, { spec, www, tls ->
+        lh.runner.McpOAuth(controller.oauth.runtime(controller.oauthKey(tab.collectionRoot))).accessToken(spec, www, tls) { }
+    }, resolver)
 
     private val urlField = text("MCP endpoint, e.g. {{mcpUrl}} or https://host/mcp", "mcp-url", { it.m().url }) { r, v -> r.m { it.copy(url = v) } }
     private val transportBox = combo(listOf("streamable-http", "sse", "auto"), "mcp-transport", { it.m().transport }, { r, v -> r.m { it.copy(transport = v) } })
@@ -183,6 +188,8 @@ class McpPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
         if ((0 until m.size()).map { m[it] } == items) return
         m.clear(); items.forEach { m.addElement(it) }
     }
+
+    override fun tlsFailureSource() = TlsFailureSource(browser.state.map { it.tlsFailure }.distinctUntilChanged()) { browser.connect() }
 
     override fun renderSpec(r: Request) { refreshForm(r) }
 

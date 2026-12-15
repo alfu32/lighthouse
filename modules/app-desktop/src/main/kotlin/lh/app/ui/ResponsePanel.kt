@@ -46,6 +46,8 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
     private var shown: Triple<String, String, String?>? = null
     private val testsModel = DefaultTableModel(arrayOf("", "Test", "Message"), 0)
     private val headersModel = DefaultTableModel(arrayOf("Header", "Value"), 0)
+    private val trailersModel = DefaultTableModel(arrayOf("Trailer", "Value"), 0)
+    private val trailersTab by lazy { JScrollPane(JTable(trailersModel).apply { name = "response-trailers"; isEnabled = false; rowHeight = 22 }) }
     private val cookiesModel = DefaultTableModel(arrayOf("Cookie", "Value", "Attributes"), 0)
     private val timingBars = TimingBars()
     private val consoleArea = JTextArea().apply { isEditable = false; font = Themes.monospace(12) }
@@ -147,7 +149,13 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
                     v.truncated -> "Display truncated"
                     else -> " "
                 }
-                headersModel.setDataVector(v.headers.map { arrayOf<Any>(it.first, it.second) }.toTypedArray(), arrayOf<Any>("Header", "Value"))
+                headersModel.setDataVector(v.headersOnly.map { arrayOf<Any>(it.first, it.second) }.toTypedArray(), arrayOf<Any>("Header", "Value"))
+                // gRPC: trailers are a tab of their own, appended after the fixed tabs so their indexes stay put
+                trailersModel.setDataVector(v.trailers.map { arrayOf<Any>(it.first, it.second) }.toTypedArray(), arrayOf<Any>("Trailer", "Value"))
+                val trailersIndex = tabs.indexOfComponent(trailersTab)
+                if (v.trailers.isEmpty() && trailersIndex >= 0) tabs.removeTabAt(trailersIndex)
+                if (v.trailers.isNotEmpty() && trailersIndex < 0) tabs.addTab("Trailers", trailersTab)
+                if (v.trailers.isNotEmpty()) tabs.setTitleAt(tabs.indexOfComponent(trailersTab), "Trailers (${v.trailers.size})")
                 cookiesModel.setDataVector(v.cookies.map { arrayOf<Any>(it.name, it.value, it.attributes) }.toTypedArray(), arrayOf<Any>("Cookie", "Value", "Attributes"))
                 timingBars.set(v.timings)
                 val notes = buildList {
@@ -160,7 +168,7 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
                 testsModel.setDataVector(state.tests.map { arrayOf<Any>(if (it.passed) "✓" else "✗", it.name, it.message.orEmpty()) }.toTypedArray(), arrayOf<Any>("", "Test", "Message"))
                 tabs.setTitleAt(4, if (state.tests.isEmpty()) "Tests" else "Tests (${state.tests.count { it.passed }}/${state.tests.size})")
                 if (state.tests.any { !it.passed }) tabs.setForegroundAt(4, Themes.statusColor(500)) else tabs.setForegroundAt(4, null)
-                tabs.setTitleAt(1, "Headers (${v.headers.size})")
+                tabs.setTitleAt(1, "Headers (${v.headersOnly.size})")
                 tabs.setTitleAt(2, "Cookies (${v.cookies.size})")
                 showBody()
                 show("done")

@@ -57,7 +57,7 @@ class SocketIoEngine : ProtocolEngine {
                     is SocketIoEvent.Connected -> send(ExecEvent.Log("info", "${if (e.reconnected) "reconnected" else "connected"} to namespace '${spec.namespace.ifBlank { "/" }}' (sid ${e.sid}, transport ${e.transport})"))
                     is SocketIoEvent.Received -> {
                         if (listen.isEmpty() || e.name in listen) {
-                            send(ExecEvent.Message(Direction.IN, buildJsonObject { put("event", e.name); put("args", e.args) }.toString().toByteArray(Charsets.UTF_8), e.atMs))
+                            send(ExecEvent.Message(Direction.IN, buildJsonObject { put("event", e.name); put("args", e.args) }.toString().toByteArray(Charsets.UTF_8), e.atMs, mapOf("type" to "event", "event" to e.name)))
                             inbound.trySend(Unit)
                         }
                         e.ackId?.let { id -> runCatching { session.ack(id) } }

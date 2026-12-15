@@ -1,0 +1,45 @@
+use crate::security::{authorize, AuthOptions, Problem};
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, HeaderValue, Method};
+use axum::routing::{delete, get, head, options, patch, post, put};
+use axum::{Json, Router};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::Arc;
+use tower_http::cors::{AllowOrigin, CorsLayer};
+
+type Auth = State<Arc<AuthOptions>>;
+
+async fn health() -> Json<Value> {
+    Json(json!({"status": "UP"}))
+}
+{{#routes}}
+
+/// {{method}} {{path}}
+#[allow(unused_variables)]
+async fn {{opIdSnake}}(State(auth): Auth, headers: HeaderMap{{#hasPathParams}}, Path(params): Path<HashMap<String, String>>{{/hasPathParams}}) -> Result<Json<Value>, Problem> {
+{{#protected}}
+    let _claims = authorize(&auth, &headers, &[{{scopesJson}}], &[{{rolesJson}}]).await?;
+{{/protected}}
+    // <lh:keep id=handler-{{opId}}>
+    Ok(Json(json!({"operation": "{{opId}}"})))
+    // </lh:keep>
+}
+{{/routes}}
+
+/// The {{name}} resource server. Implement the handlers inside the `lh:keep` regions.
+pub fn router(auth: Arc<AuthOptions>, cors_origins: Vec<String>) -> Router {
+    let origins: Vec<HeaderValue> = cors_origins.iter().filter_map(|o| o.parse().ok()).collect();
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::list(origins))
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE, Method::OPTIONS])
+        .allow_headers([axum::http::header::AUTHORIZATION, axum::http::header::CONTENT_TYPE])
+        .max_age(std::time::Duration::from_secs(600));
+    Router::new()
+        .route("/health", get(health))
+{{#routes}}
+        .route("{{path}}", {{methodLower}}({{opIdSnake}}))
+{{/routes}}
+        .layer(cors)
+        .with_state(auth)
+}

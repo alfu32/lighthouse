@@ -1,0 +1,44 @@
+id: sip
+name: SIP OPTIONS
+rfc: RFC 3261
+defaultPort: 5060
+status: full
+summary: One OPTIONS request over UDP (with retransmissions) or TCP; reports the status, Allow, Supported and Server/User-Agent headers.
+coverage: Unauthenticated OPTIONS only, no REGISTER, INVITE, digest challenge handling (401/407 is reported) or SIP over TLS. Interim 1xx replies are skipped. Choose the transport with the request's transport field (udp or tcp).
+session:
+  export: [sip.status, sip.allow]
+  params:
+    - {name: target, default: "", description: Request URI user part and host, e.g. ping@example.test; empty uses sip:host}
+    - {name: localName, default: lighthouse.invalid, description: Host name put in Via, From and Contact}
+  states:
+    - name: request
+      steps:
+        - {op: set, var: uri, value: 'sip:${host}'}
+        - {op: branch, cases: [{when: '${target}', goto: with-target}], otherwise: send}
+    - name: with-target
+      steps:
+        - {op: set, var: uri, value: 'sip:${target}', goto: send}
+    - name: send
+      steps:
+        - {op: send, name: OPTIONS, payload: 'OPTIONS ${uri} SIP/2.0\r\nVia: SIP/2.0/${transport|upper} ${localName}:5060;branch=z9hG4bKlighthouse1;rport\r\nMax-Forwards: 70\r\nFrom: <sip:lighthouse@${localName}>;tag=lh1\r\nTo: <${uri}>\r\nCall-ID: lh-probe-1@${localName}\r\nCSeq: 1 OPTIONS\r\nContact: <sip:lighthouse@${localName}:5060>\r\nUser-Agent: lighthouse-session\r\nContent-Length: 0\r\n\r\n'}
+        - {op: branch, cases: [{when: '${transport} == udp', goto: reply-udp}], otherwise: reply-tcp}
+    - name: reply-udp
+      framing: none
+      steps:
+        - {op: expect, name: response, timeoutMs: 1500, retransmit: 3, skip: '^SIP/2\.0 1\d\d', regex: '^SIP/2\.0 (\d{3}) ?([^\r\n]*)', otherwise: unexpected, captures: [{var: sip.status, group: "1"}, {var: sip.reason, group: "2"}, {var: sip.headers, as: text}], goto: parse}
+    - name: reply-tcp
+      framing: 'delimiter:\r\n\r\n'
+      steps:
+        - {op: expect, name: response, skip: '^SIP/2\.0 1\d\d', regex: '^SIP/2\.0 (\d{3}) ?([^\r\n]*)', otherwise: unexpected, captures: [{var: sip.status, group: "1"}, {var: sip.reason, group: "2"}, {var: sip.headers, as: text}], goto: parse}
+    - name: parse
+      steps:
+        - op: match
+          value: '${sip.headers}'
+          captures:
+            - {var: sip.allow, regex: '(?im)^allow:\s*([^\r\n]*)'}
+            - {var: sip.supported, regex: '(?im)^supported:\s*([^\r\n]*)'}
+            - {var: sip.server, regex: '(?im)^(?:server|user-agent):\s*([^\r\n]*)'}
+        - {op: log, message: 'SIP ${sip.status} ${sip.reason}'}
+    - name: unexpected
+      steps:
+        - {op: fail, message: 'not a SIP reply: ${last}'}

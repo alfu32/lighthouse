@@ -21,3 +21,11 @@ mysql
 ldap
 modbus
 iso8583
+ssh
+amqp
+rtsp
+sip
+whois
+mongodb
+nats
+kafka

@@ -53,9 +53,23 @@ private fun cidrMatches(cidr: String, host: String): Boolean {
     return true
 }
 
-/** Answers 407 challenges (plain HTTP and CONNECT) with Basic credentials. */
+/**
+ * Answers 407 challenges (plain HTTP and CONNECT). NTLM is preferred when the proxy offers it: type 1 on the bare challenge,
+ * type 3 on the proxy's type 2 (the proxy authenticates the connection, which OkHttp keeps for the follow-up). Otherwise Basic.
+ */
 internal fun httpProxyAuthenticator(user: String, pass: String) = Authenticator { _, response ->
-    if (response.request.header("Proxy-Authorization") != null) null
+    val previous = response.request.header("Proxy-Authorization")
+    val ntlm = lh.auth.Ntlm.challengeToken(response.headers("Proxy-Authenticate"))
+    if (ntlm != null) {
+        val sentType = previous?.takeIf { it.startsWith("NTLM ", true) }?.substring(5)?.trim()
+            ?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }?.getOrNull(8)?.toInt()
+        val header = when {
+            ntlm.isEmpty() -> if (sentType == null) "NTLM " + lh.auth.Ntlm.type1() else null // a bare challenge after our messages: rejected
+            sentType == 1 -> lh.auth.Ntlm.parseType2(ntlm)?.let { "NTLM " + lh.auth.Ntlm.type3(it, user, pass) }
+            else -> null
+        }
+        header?.let { response.request.newBuilder().header("Proxy-Authorization", it).build() }
+    } else if (previous != null) null
     else response.request.newBuilder().header("Proxy-Authorization", Credentials.basic(user, pass)).build()
 }
 

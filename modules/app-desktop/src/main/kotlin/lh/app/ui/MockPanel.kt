@@ -35,6 +35,7 @@ class MockPanel(private val controller: AppController, private val model: MockMo
     private val stopBtn = JButton("Stop")
     private val stopAllBtn = JButton("Stop all")
     private val rescanBtn = JButton("Rescan")
+    private val fromExamplesBtn = JButton("Mock from examples…").apply { name = "mock-from-examples"; toolTipText = "Build a mock from the saved examples of this collection, or from an OpenAPI / Postman / Insomnia file" }
     private val clearBtn = JButton("Clear log")
     private val copyBtn = JButton("Copy URL")
     private val message = JLabel(" ").apply { foreground = Themes.muted() }
@@ -47,7 +48,7 @@ class MockPanel(private val controller: AppController, private val model: MockMo
         border = BorderFactory.createEmptyBorder(8, 10, 8, 10)
         add(JPanel(BorderLayout()).apply {
             add(JLabel("Mock servers").apply { font = font.deriveFont(Font.BOLD, 15f) }, BorderLayout.WEST)
-            add(JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply { add(startBtn.apply { putClientProperty("JButton.buttonType", "default") }); add(stopBtn); add(copyBtn); add(stopAllBtn); add(rescanBtn) }, BorderLayout.EAST)
+            add(JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply { add(startBtn.apply { putClientProperty("JButton.buttonType", "default") }); add(stopBtn); add(copyBtn); add(stopAllBtn); add(rescanBtn); add(fromExamplesBtn) }, BorderLayout.EAST)
             border = BorderFactory.createEmptyBorder(0, 0, 6, 0)
         }, BorderLayout.NORTH)
         val top = JScrollPane(mocksTable).apply { preferredSize = java.awt.Dimension(600, 130) }
@@ -76,6 +77,7 @@ class MockPanel(private val controller: AppController, private val model: MockMo
         stopBtn.addActionListener { selected()?.let { model.stop(it.relative) }; refresh() }
         stopAllBtn.addActionListener { model.stopAll() }
         rescanBtn.addActionListener { model.scan(controller.workspace.activeRoot.value) }
+        fromExamplesBtn.addActionListener { fromExamplesMenu().show(fromExamplesBtn, 0, fromExamplesBtn.height) }
         clearBtn.addActionListener { model.clearLog() }
         copyBtn.addActionListener { selected()?.url?.let { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(it), null); message.text = "Copied $it" } }
         mocksTable.selectionModel.addListSelectionListener { if (!it.valueIsAdjusting && !syncing) { model.select(selected()?.relative); updateButtons() } }
@@ -92,6 +94,17 @@ class MockPanel(private val controller: AppController, private val model: MockMo
         controller.workspace.activeRoot.collectOnEdt(controller.scope) { model.scan(it) }
         timer = Timer(1000) { if (isShowing) model.refresh() }.also { it.start() }
         model.scan(controller.workspace.activeRoot.value)
+    }
+
+    /** The menu behind "Mock from examples…": the open collection's saved examples, or an OpenAPI / Postman / Insomnia file. */
+    fun fromExamplesMenu(): javax.swing.JPopupMenu = javax.swing.JPopupMenu().apply {
+        add(javax.swing.JMenuItem("From this collection's saved examples").apply { name = "mock-from-collection"; addActionListener { this@MockPanel.model.mockFromExamples(null) } })
+        add(javax.swing.JMenuItem("From a file (OpenAPI, Postman, Insomnia)…").apply { name = "mock-from-file"; addActionListener { chooseExampleFile()?.let { this@MockPanel.model.mockFromExamples(it) } } })
+    }
+
+    private fun chooseExampleFile(): Path? {
+        val fc = javax.swing.JFileChooser(controller.workspace.activeRoot.value?.toFile())
+        return if (fc.showOpenDialog(this) == javax.swing.JFileChooser.APPROVE_OPTION) fc.selectedFile.toPath() else null
     }
 
     private fun selected(): MockRow? = mocksModel.rows.getOrNull(mocksTable.selectedRow)

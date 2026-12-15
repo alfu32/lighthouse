@@ -1,0 +1,11 @@
+name: gitlab-ci
+kind: infra
+language: yaml
+title: GitLab CI job
+description: Job that runs the collection with `lh run` and publishes the JUnit report.
+options:
+  collection: .
+  lh: lh
+files:
+  - template: gitlab-ci.yml.mustache
+    output: .gitlab-ci.lighthouse.yml

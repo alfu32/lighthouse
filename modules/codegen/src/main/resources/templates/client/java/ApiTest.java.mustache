@@ -1,0 +1,88 @@
+package {{package}};
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** Offline tests: a local stub server on 127.0.0.1 plays the API. */
+class ApiTest {
+    record Seen(String method, String target, Map<String, String> headers, String body) {}
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private final List<Seen> seen = new CopyOnWriteArrayList<>();
+    private volatile int status = 200;
+    private volatile String reply = "{\"ok\":true}";
+    private HttpServer server;
+
+    @BeforeEach
+    void start() throws IOException {
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
+        server.createContext("/", ex -> {
+            String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            seen.add(new Seen(ex.getRequestMethod(), ex.getRequestURI().getRawPath(),
+                ex.getRequestHeaders().entrySet().stream().collect(Collectors.toMap(e -> e.getKey().toLowerCase(), e -> e.getValue().get(0), (a, b) -> a)), body));
+            byte[] out = reply.getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(status, out.length);
+            ex.getResponseBody().write(out);
+            ex.close();
+        });
+        server.start();
+    }
+
+    @AfterEach
+    void stop() {
+        server.stop(0);
+    }
+
+    private String base() {
+        return "http://127.0.0.1:" + server.getAddress().getPort();
+    }
+{{#hasSample}}
+{{#sample}}
+
+    @Test
+    void {{fn}}SendsTheRequest() throws Exception {
+        Api api = new Api(base(), () -> "tok", HttpClient.newHttpClient());
+        JsonNode result = api.{{group}}.{{fn}}({{#args}}{{#isBody}}{{#bodyJson}}JSON.readTree("{\"a\":1}"){{/bodyJson}}{{^bodyJson}}"x"{{/bodyJson}}{{/isBody}}{{^isBody}}{{#required}}"1"{{/required}}{{^required}}null{{/required}}{{/isBody}}{{^-last}}, {{/-last}}{{/args}});
+        assertEquals(JSON.readTree("{\"ok\":true}"), result);
+        assertEquals("{{method}}", seen.get(0).method());
+        assertEquals("{{#dq}}{{#pathSegments}}{{#isParam}}1{{/isParam}}{{^isParam}}{{literal}}{{/isParam}}{{/pathSegments}}{{/dq}}", seen.get(0).target());
+{{#hasBody}}
+        assertEquals({{#bodyJson}}"{\"a\":1}"{{/bodyJson}}{{^bodyJson}}"x"{{/bodyJson}}, seen.get(0).body());
+{{/hasBody}}
+{{#useToken}}
+{{^tokenInQuery}}
+        assertEquals("{{tokenHeaderPrefix}} tok", seen.get(0).headers().get("authorization"));
+{{/tokenInQuery}}
+{{/useToken}}
+    }
+{{/sample}}
+{{/hasSample}}
+
+    @Test
+    void errorsCarryTheStatusAndTheParsedBody() throws Exception {
+        status = 404;
+        reply = "{\"error\":\"nope\"}";
+        Api api = new Api(base(), null, HttpClient.newHttpClient());
+        Api.ApiException e = assertThrows(Api.ApiException.class, () -> api.transport.call("GET", "/missing", Map.of(), Map.of(), null, null, false));
+        assertEquals(404, e.status());
+        assertEquals(JSON.readTree("{\"error\":\"nope\"}"), e.body());
+    }
+}

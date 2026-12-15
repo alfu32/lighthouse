@@ -1,13 +1,15 @@
 id: mqtt
 name: MQTT CONNECT probe
-rfc: MQTT 3.1.1 (OASIS)
+rfc: MQTT 3.1.1 and 5.0 (OASIS)
 defaultPort: 1883
 status: handshake
-summary: CONNECT, CONNACK (return code and session-present), PINGREQ/PINGRESP, DISCONNECT.
-coverage: MQTT 3.1.1 connection setup with optional user name and password, clean session. No publish/subscribe (the mqtt protocol does those), no MQTT 5 properties, no will message.
+summary: CONNECT (3.1.1 or 5, optional user name and password), CONNACK (return or reason code, session-present), PINGREQ/PINGRESP, DISCONNECT.
+coverage: MQTT 3.1.1 and 5 connection setup with a clean session, optional user name and password; the MQTT 5 properties of CONNECT are empty and those of CONNACK are not decoded (a CONNACK of any size is framed with the variable-length remaining length and its return code is read correctly). No publish/subscribe (the mqtt protocol does those), no will message, no enhanced authentication.
 session:
-  framing: 'length:1,1,be,0'
+  framing: mqtt
+  export: [mqtt.returnCode]
   params:
+    - {name: version, type: enum, options: ["3.1.1", "5"], default: "3.1.1"}
     - {name: clientId, default: lighthouse-probe}
     - {name: username, default: ""}
     - {name: password, type: secret, default: ""}
@@ -15,24 +17,33 @@ session:
   states:
     - name: connect
       steps:
+        - {op: set, var: lvl, value: "04"}
+        - {op: set, var: props, value: ""}
+        - {op: branch, cases: [{when: '${version} == 5', goto: connect-v5}], otherwise: credentials}
+    - name: connect-v5
+      steps:
+        - {op: set, var: lvl, value: "05"}
+        - {op: set, var: props, value: "00", goto: credentials}
+    - name: credentials
+      steps:
         - op: branch
           cases:
             - {when: '${username} && ${password}', goto: connect-user-password}
             - {when: '${username}', goto: connect-user}
-        - {op: send, name: CONNECT, encoding: template, payload: '\x10@{varint(len($body))}@[body]\x00\x04MQTT\x04\x02@{u16(${keepAlive|raw})}@{u16(len("${clientId}"))}${clientId}@[/body]', goto: connack}
+        - {op: send, name: CONNECT, encoding: template, payload: '\x10@{varint(len($body))}@[body]\x00\x04MQTT@{unhex("${lvl}")}\x02@{u16(${keepAlive|raw})}@{unhex("${props}")}@{u16(len("${clientId}"))}${clientId}@[/body]', goto: connack}
     - name: connect-user
       steps:
-        - {op: send, name: CONNECT, encoding: template, payload: '\x10@{varint(len($body))}@[body]\x00\x04MQTT\x04\x82@{u16(${keepAlive|raw})}@{u16(len("${clientId}"))}${clientId}@{u16(len("${username}"))}${username}@[/body]', goto: connack}
+        - {op: send, name: CONNECT, encoding: template, payload: '\x10@{varint(len($body))}@[body]\x00\x04MQTT@{unhex("${lvl}")}\x82@{u16(${keepAlive|raw})}@{unhex("${props}")}@{u16(len("${clientId}"))}${clientId}@{u16(len("${username}"))}${username}@[/body]', goto: connack}
     - name: connect-user-password
       steps:
-        - {op: send, name: CONNECT, encoding: template, sensitive: true, payload: '\x10@{varint(len($body))}@[body]\x00\x04MQTT\x04\xc2@{u16(${keepAlive|raw})}@{u16(len("${clientId}"))}${clientId}@{u16(len("${username}"))}${username}@{u16(len("${password}"))}${password}@[/body]', goto: connack}
+        - {op: send, name: CONNECT, encoding: template, sensitive: true, payload: '\x10@{varint(len($body))}@[body]\x00\x04MQTT@{unhex("${lvl}")}\xc2@{u16(${keepAlive|raw})}@{unhex("${props}")}@{u16(len("${clientId}"))}${clientId}@{u16(len("${username}"))}${username}@{u16(len("${password}"))}${password}@[/body]', goto: connack}
     - name: connack
       steps:
-        - {op: expect, name: CONNACK, hex: '20 02', captures: [{var: mqtt.sessionPresent, offset: "2", length: "1", as: uint}, {var: mqtt.returnCode, offset: "3", length: "1", as: uint}]}
+        - {op: expect, name: CONNACK, regex: '(?s)^\x20(?:[\x80-\xff]{1,3})?[\x00-\x7f](.)(.)', captures: [{var: mqtt.sessionPresent, group: "1", as: uint}, {var: mqtt.returnCode, group: "2", as: uint}]}
         - {op: branch, cases: [{when: '${mqtt.returnCode} != 0', goto: refused}]}
         - {op: send, name: PINGREQ, encoding: hex, payload: 'c0 00'}
         - {op: expect, name: PINGRESP, hex: 'd0 00'}
         - {op: send, name: DISCONNECT, encoding: hex, payload: 'e0 00'}
     - name: refused
       steps:
-        - {op: fail, message: 'the broker refused the connection: CONNACK return code ${mqtt.returnCode} (1 protocol version, 2 client id, 3 unavailable, 4 bad credentials, 5 not authorised)'}
+        - {op: fail, message: 'the broker refused the connection: CONNACK return code ${mqtt.returnCode} (MQTT 3.1.1: 1 protocol version, 2 client id, 3 unavailable, 4 bad credentials, 5 not authorised; MQTT 5: 0x80 unspecified, 0x84 unsupported protocol version, 0x86 bad credentials, 0x87 not authorised, 0x8a banned; decimal here)'}

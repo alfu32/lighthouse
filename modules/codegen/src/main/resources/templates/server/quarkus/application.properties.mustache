@@ -1,0 +1,15 @@
+# Token validation (no secrets are needed). Override with environment variables.
+mp.jwt.verify.issuer=${OAUTH_ISSUER:{{issuer}}}
+mp.jwt.verify.publickey.location=${OAUTH_JWKS_URI:{{jwksUri}}}
+{{#hasAudience}}mp.jwt.verify.audiences=${OAUTH_AUDIENCE:{{audience}}}
+{{/hasAudience}}{{^hasAudience}}# mp.jwt.verify.audiences=your-api-audience
+{{/hasAudience}}# Signature algorithm of the issuer (asymmetric: RS256, RS384, RS512, ES256, ES384, ES512, PS256 ...).
+smallrye.jwt.verify.algorithm=${OAUTH_ALGORITHM:RS256}
+smallrye.jwt.expiration.grace=30
+smallrye.jwt.verify.key-format=ANY
+quarkus.http.port=${PORT:8080}
+quarkus.http.cors.enabled=true
+quarkus.http.cors.origins=${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+quarkus.http.cors.headers=Authorization,Content-Type
+quarkus.http.cors.methods=GET,POST,PUT,PATCH,DELETE,OPTIONS
+quarkus.http.cors.access-control-max-age=600

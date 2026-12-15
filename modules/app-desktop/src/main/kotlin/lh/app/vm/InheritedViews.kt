@@ -27,6 +27,8 @@ object InheritedViews {
             if (auth.placement.equals("query", true)) ", presigned URL" else ""
         is AuthSpec.OAuth1 -> "OAuth 1.0 (${auth.signatureMethod})"
         is AuthSpec.Ntlm -> "NTLM" + auth.username.takeIf { it.isNotBlank() }?.let { " as " + (if (auth.domain.isBlank()) "" else auth.domain + "\\") + it }.orEmpty()
+        is AuthSpec.EdgeGrid -> "Akamai EdgeGrid"
+        is AuthSpec.Asap -> "Atlassian ASAP (${auth.issuer})"
         is AuthSpec.Hawk -> "Hawk" + auth.id.takeIf { it.isNotBlank() }?.let { " (id $it)" }.orEmpty()
     }
 }

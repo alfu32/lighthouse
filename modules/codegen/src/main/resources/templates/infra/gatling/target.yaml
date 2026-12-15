@@ -1,0 +1,14 @@
+name: gatling
+kind: infra
+language: java
+title: Gatling simulation
+description: Gatling (Java DSL) simulation that runs every collection request once per virtual user, with its assertions translated into checks.
+options:
+  package: com.example.perf
+files:
+  - template: ApiSimulation.java.mustache
+    output: "src/test/java/{{pkgPath}}/ApiSimulation.java"
+  - template: pom.xml.mustache
+    output: pom.xml
+  - template: README.md.mustache
+    output: README.md

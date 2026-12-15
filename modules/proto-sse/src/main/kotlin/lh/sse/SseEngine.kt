@@ -60,7 +60,7 @@ class SseEngine(val config: SseEngineConfig = SseEngineConfig(), private val cli
                     } else emit(ExecEvent.Log("sse.connect", "attempt ${s.attempt}: HTTP ${s.status}"))
                     is SseSignal.Event -> {
                         emit(ExecEvent.Log(SseEventLog.LEVEL, SseEventLog.format(s.event)))
-                        emit(ExecEvent.Message(Direction.IN, s.event.data.toByteArray(Charsets.UTF_8), s.event.atMs))
+                        emit(ExecEvent.Message(Direction.IN, s.event.data.toByteArray(Charsets.UTF_8), s.event.atMs, buildMap { put("type", "event"); put("event", s.event.type); s.event.id?.let { put("id", it) } }))
                     }
                     is SseSignal.Comment -> emit(ExecEvent.Log("sse.comment", s.text))
                     is SseSignal.RetryChanged -> emit(ExecEvent.Log("sse.retry", s.ms.toString()))

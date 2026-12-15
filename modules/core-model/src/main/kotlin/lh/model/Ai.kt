@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
  * LLM chat/completion request (FR-AI). Owned by proto-ai; additive changes only.
  *
  * [provider]: `anthropic` (Messages API), `openai` (Chat Completions and compatible servers: Ollama, vLLM, LM Studio...),
- * `openai-responses` (Responses-style endpoint) or `raw` ([body] is posted as is).
+ * `openai-responses` (Responses-style endpoint), `gemini` (native generateContent) or `raw` ([body] is posted as is).
  */
 @Serializable
 data class AiSpec(

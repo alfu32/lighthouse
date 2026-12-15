@@ -45,6 +45,16 @@ internal object AuthMapping {
                 p["app"].orEmpty(), p["delegation"].orEmpty(), p["nonce"].orEmpty(), p["timestamp"].orEmpty(), truthy(p["includePayloadHash"]),
             )
         }
+        "edgegrid" -> {
+            if (!p["baseURi"].isNullOrEmpty()) d.info(where, "EdgeGrid 'base URI' is not needed: the request URL is used")
+            AuthSpec.EdgeGrid(p["clientToken"].orEmpty(), p["clientSecret"].orEmpty(), p["accessToken"].orEmpty(), p["headersToSign"].orEmpty(),
+                timestamp = p["timestamp"].orEmpty(), nonce = p["nonce"].orEmpty())
+        }
+        "asap" -> {
+            if (!p["additionalClaims"].isNullOrBlank()) d.warn(where, "ASAP additional claims are not supported and were not imported")
+            AuthSpec.Asap(p["issuer"].orEmpty(), p["audience"].orEmpty(), p["kid"].orEmpty(), p["privateKey"].orEmpty(), p["algorithm"]?.takeIf { it.isNotEmpty() } ?: "RS256",
+                p["subject"].orEmpty(), p["expiry"]?.toIntOrNull() ?: 3600)
+        }
         else -> null
     }
 
@@ -75,6 +85,13 @@ internal object AuthMapping {
         is AuthSpec.Ntlm -> postman("ntlm", "username" to a.username, "password" to a.password, "domain" to a.domain, "workstation" to a.workstation)
         is AuthSpec.Hawk -> postman("hawk", "authId" to a.id, "authKey" to a.key, "algorithm" to a.algorithm, "extraData" to a.ext, "app" to a.app,
             "delegation" to a.dlg, "nonce" to a.nonce, "timestamp" to a.timestamp, "includePayloadHash" to a.includePayloadHash)
+        is AuthSpec.EdgeGrid -> {
+            if (a.maxBody != 131072) d.warn(where, "EdgeGrid max body has no Postman equivalent and was not exported")
+            postman("edgegrid", "accessToken" to a.accessToken, "clientToken" to a.clientToken, "clientSecret" to a.clientSecret, "nonce" to a.nonce,
+                "timestamp" to a.timestamp, "headersToSign" to a.headersToSign)
+        }
+        is AuthSpec.Asap -> postman("asap", "algorithm" to a.algorithm, "issuer" to a.issuer, "audience" to a.audience, "subject" to a.subject,
+            "kid" to a.keyId, "privateKey" to a.privateKey, "expiry" to a.lifetimeSeconds.toString())
         else -> null
     }
 
@@ -93,6 +110,10 @@ internal object AuthMapping {
             p["privateKey"].orEmpty(), "header", p["realm"].orEmpty(), p["callback"].orEmpty(), p["verifier"].orEmpty(), p["timestamp"].orEmpty(),
             p["nonce"].orEmpty(), p["version"]?.takeIf { it.isNotEmpty() } ?: "1.0", truthy(p["includeBodyHash"]),
         )
+        "asap" -> {
+            if (!p["additionalClaims"].isNullOrBlank() && p["additionalClaims"] != "{}") d.warn(where, "ASAP additional claims are not supported and were not imported")
+            AuthSpec.Asap(p["issuer"].orEmpty(), p["audience"].orEmpty(), p["keyId"].orEmpty(), p["privateKey"].orEmpty(), "RS256", p["subject"].orEmpty())
+        }
         "hawk" -> AuthSpec.Hawk(
             p["id"].orEmpty(), p["key"].orEmpty(), p["algorithm"]?.takeIf { it.isNotEmpty() } ?: "sha256", p["ext"].orEmpty(),
             includePayloadHash = truthy(p["validatePayload"]),
@@ -129,6 +150,33 @@ internal object AuthMapping {
         }
         is AuthSpec.OAuth1 -> { d.warn(where, "OAuth 1.0 authentication has no Bruno equivalent; exported as 'inherit'"); null }
         is AuthSpec.Hawk -> { d.warn(where, "Hawk authentication has no Bruno equivalent; exported as 'inherit'"); null }
+        is AuthSpec.EdgeGrid -> { d.warn(where, "EdgeGrid authentication has no Bruno equivalent; exported as 'inherit'"); null }
+        is AuthSpec.Asap -> { d.warn(where, "ASAP authentication has no Bruno equivalent; exported as 'inherit'"); null }
+        else -> null
+    }
+
+    // ------------------------------------------------------------------ Insomnia export
+
+    /** The `authentication` object of an Insomnia request; null (with a warning) when Insomnia has no such scheme. */
+    fun toInsomnia(a: AuthSpec, where: String, d: Diagnostics): JsonObject? = when (a) {
+        is AuthSpec.Digest -> buildJsonObject { put("type", "digest"); put("username", a.username); put("password", a.password); put("disabled", false) }
+        is AuthSpec.Ntlm -> buildJsonObject { put("type", "ntlm"); put("username", a.username); put("password", a.password); put("disabled", false) }
+        is AuthSpec.AwsV4 -> {
+            if (a.placement == "query") d.warn(where, "AWS Signature query (presigned URL) placement has no Insomnia equivalent; exported as header signing")
+            if (a.algorithm != "AWS4-HMAC-SHA256") d.warn(where, "SigV4A (AWS4-ECDSA-P256-SHA256) has no Insomnia equivalent; exported as SigV4")
+            buildJsonObject { put("type", "iam"); put("accessKeyId", a.accessKey); put("secretAccessKey", a.secretKey); put("sessionToken", a.sessionToken); put("region", a.region); put("service", a.service); put("disabled", false) }
+        }
+        is AuthSpec.OAuth1 -> buildJsonObject {
+            put("type", "oauth1"); put("signatureMethod", a.signatureMethod); put("consumerKey", a.consumerKey); put("consumerSecret", a.consumerSecret)
+            put("tokenKey", a.token); put("tokenSecret", a.tokenSecret); put("privateKey", a.privateKey); put("callback", a.callback); put("realm", a.realm)
+            put("verifier", a.verifier); put("timestamp", a.timestamp); put("nonce", a.nonce); put("version", a.version); put("disabled", false)
+        }
+        is AuthSpec.Hawk -> buildJsonObject { put("type", "hawk"); put("id", a.id); put("key", a.key); put("algorithm", a.algorithm); put("ext", a.ext); put("validatePayload", a.includePayloadHash); put("disabled", false) }
+        is AuthSpec.Asap -> {
+            if (a.algorithm != "RS256") d.warn(where, "ASAP algorithm ${a.algorithm} cannot be expressed in Insomnia (RS256 only)")
+            buildJsonObject { put("type", "asap"); put("issuer", a.issuer); put("subject", a.subject); put("audience", a.audience); put("additionalClaims", "{}"); put("keyId", a.keyId); put("privateKey", a.privateKey); put("disabled", false) }
+        }
+        is AuthSpec.EdgeGrid -> { d.warn(where, "EdgeGrid authentication has no Insomnia equivalent; exported without auth"); null }
         else -> null
     }
 }

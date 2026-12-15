@@ -27,6 +27,7 @@ class ConformanceTest {
         "curl" to "curl",
         "openapi" to "openapi",
         "wsdl" to "wsdl",
+        "har" to "har",
     )
 
     private fun cases(): List<Triple<String, Path, Path>> =

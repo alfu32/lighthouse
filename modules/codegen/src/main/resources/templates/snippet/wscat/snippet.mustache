@@ -1,0 +1,17 @@
+{
+{{#messages}}
+{{#isText}}
+  printf '%s\n' '{{#sh}}{{payload}}{{/sh}}'
+{{/isText}}
+{{#isBase64}}
+  printf '%s' '{{#sh}}{{payload}}{{/sh}}' | base64 -d
+{{/isBase64}}
+{{#isHex}}
+  printf '%s' '{{#sh}}{{payload}}{{/sh}}' | xxd -r -p
+{{/isHex}}
+{{/messages}}
+  sleep {{idleSec}}
+} | wscat --no-color{{#headers}} \
+  -H '{{#sh}}{{name}}: {{value}}{{/sh}}'{{/headers}}{{#hasSubprotocols}}{{#subprotocols}} \
+  --subprotocol '{{#sh}}{{value}}{{/sh}}'{{/subprotocols}}{{/hasSubprotocols}} \
+  --connect '{{#sh}}{{url}}{{/sh}}'

@@ -46,6 +46,7 @@
             "auth": {
               "type": "inherit"
             },
+            "tls": null,
             "vars": [],
             "scripts": {
               "pre": null,

@@ -1,0 +1,350 @@
+{
+  "format": "har",
+  "collection": {
+    "name": "HAR import",
+    "root": {
+      "name": "HAR import",
+      "description": null,
+      "seq": null,
+      "items": [
+        {
+          "type": "folder",
+          "name": "v1",
+          "description": null,
+          "seq": null,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "GET /v1/items",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/v1/items",
+                  "headers": [
+                    {
+                      "key": "User-Agent",
+                      "value": "Mozilla/5.0",
+                      "enabled": true,
+                      "secret": false
+                    },
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "10",
+                      "enabled": true,
+                      "secret": false
+                    },
+                    {
+                      "key": "sort",
+                      "value": "name",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "basic",
+                  "username": "ann",
+                  "password": "{{basic_password}}"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [
+                {
+                  "name": "HTTP 200",
+                  "status": 200,
+                  "statusText": "OK",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json; charset=utf-8",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "{\"items\":[\"a\",\"b\"]}"
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "PUT /v1/items/42",
+                "protocol": "http",
+                "http": {
+                  "method": "PUT",
+                  "url": "{{baseUrl}}/v1/items/42",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "text",
+                    "contentType": "application/json",
+                    "content": "{\"name\":\"widget\"}"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [
+                {
+                  "name": "HTTP 200",
+                  "status": 200,
+                  "statusText": "OK",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "{\"name\":\"widget\"}"
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "GET /v1/items (2)",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/v1/items",
+                  "headers": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "10",
+                      "enabled": true,
+                      "secret": false
+                    },
+                    {
+                      "key": "sort",
+                      "value": "name",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "basic",
+                  "username": "ann",
+                  "password": "{{basic_password}}"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [
+                {
+                  "name": "HTTP 200",
+                  "status": 200,
+                  "statusText": "OK",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "{\"items\":[]}"
+                }
+              ],
+              "seq": null
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": [],
+          "body": null,
+          "query": []
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": [
+        {
+          "key": "baseUrl",
+          "value": "https://api.example.test",
+          "enabled": true,
+          "secret": false
+        }
+      ],
+      "body": null,
+      "query": []
+    }
+  },
+  "environments": [
+    {
+      "name": "HAR secrets",
+      "vars": [
+        {
+          "key": "basic_password",
+          "value": "example-pw",
+          "enabled": true,
+          "secret": true
+        }
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "severity": "INFO",
+      "where": "input.har",
+      "message": "every request goes to one host: extracted it as the collection variable 'baseUrl'"
+    },
+    {
+      "severity": "WARNING",
+      "where": "entry 2",
+      "message": "response body is truncated in the capture (12 of 99 bytes)"
+    },
+    {
+      "severity": "INFO",
+      "where": "input.har",
+      "message": "dropped browser-added headers on replay: connection, content-length, host; keep them with keepAllHeaders / --keep-headers"
+    },
+    {
+      "severity": "INFO",
+      "where": "input.har",
+      "message": "request bodies are imported verbatim; review them for credentials before committing"
+    },
+    {
+      "severity": "INFO",
+      "where": "input.har",
+      "message": "responses are stored as saved examples verbatim (timings are not stored); review them for credentials before committing"
+    },
+    {
+      "severity": "WARNING",
+      "where": "input.har",
+      "message": "1 secret value(s) (bearer tokens, passwords, cookies, API keys) were moved out of the requests into secret variables of the environment 'HAR secrets': basic_password. Select that environment to run the requests; its values are stored encrypted and are never written to request files"
+    }
+  ]
+}

@@ -174,6 +174,47 @@ class AiMcpE2eTest {
         }
     }
 
+    @Test fun aiToolResultsComputedByAPreRequestScriptAndGeminiProvider() {
+        FakeAiServer(key = secret).use { ai ->
+            val fx = Fixture(tmp.resolve("col")).baseFiles(mapOf("aiBase" to ai.base))
+            fx.write("hook.req.yaml", """
+                format: 1
+                name: Script computes tool result
+                protocol: ai
+                ai:
+                  provider: gemini
+                  baseUrl: "{{aiBase}}"
+                  apiKey: "{{apiKey}}"
+                  model: gemini-2.5-flash
+                  messages:
+                    - role: user
+                      content: What is the weather in Paris?
+                  tools:
+                    - name: get_weather
+                      description: Get current weather for a location
+                      schema: |
+                        {"type": "object", "properties": {"location": {"type": "string"}}, "required": ["location"]}
+                assertions:
+                  - type: ai.text
+                    op: eq
+                    value: "The weather: 21C in Paris."
+                  - type: ai.turns
+                    op: eq
+                    value: "2"
+                scripts:
+                  pre: |
+                    lh.ai.onToolCall(async (call) => {
+                      console.log("tool " + call.name);
+                      return call.arguments.location === "Paris" ? "21C in Paris" : "unknown";
+                    });
+            """)
+            val run = fx.run("--trust", "-e", "local")
+            assertEquals(0, run.code, run.cli.all)
+            with(run) { assertTrue(item("Script computes tool result").passed()) }
+            assertEquals(2, ai.seen.size)
+        }
+    }
+
     @Test fun aiRequestsRunThroughTheCliWithNormalizedAssertionsScriptsAndRedaction() {
         FakeAiServer(key = secret).use { ai ->
             val fx = Fixture(tmp.resolve("col")).baseFiles(mapOf("aiBase" to ai.base))

@@ -130,4 +130,29 @@ class StreamRunTest {
         assertTrue(item.passed, item.toString())
         assertEquals(listOf("welcome", "echo:hi"), item.messages.filter { it.incoming }.map { it.data })
     }
+
+    /** Sends [out] and receives [inn]: what an echoing server does. */
+    private class EchoEngine(override val id: String, private val out: String, private val inn: String) : ProtocolEngine {
+        override val capabilities: Set<Capability> = setOf(Capability.STREAMING)
+        override fun execute(request: ResolvedRequest): Flow<ExecEvent> = flow {
+            emit(ExecEvent.Message(Direction.OUT, out.toByteArray(), 1))
+            emit(ExecEvent.Message(Direction.IN, inn.toByteArray(), 2))
+            emit(ExecEvent.Completed)
+        }
+    }
+
+    /**
+     * Masking rule for frames: what the client sends is masked like logs and errors (secret variables AND resolved auth secrets); what the
+     * server sends is shown as received (like an HTTP body), with only secret variables masked, so an echo of a credential stays readable.
+     */
+    @Test fun resolvedAuthSecretsAreMaskedInOutgoingFramesButAServerEchoStaysReadable() {
+        val token = "AUTH-TOKEN-4711"
+        val req = Request(name = "s", protocol = "sse", sse = SseSpec(url = "http://x.test/e"), auth = lh.model.AuthSpec.Bearer("{{tok}}"), vars = listOf(KeyValue("tok", token)))
+        val item = run(EchoEngine("sse", out = "login $token", inn = "echo $token and S3CR3T-VALUE"), req)
+        val out = item.messages.single { !it.incoming }
+        val inn = item.messages.single { it.incoming }
+        assertFalse(token in out.data, out.data); assertTrue(out.data.startsWith("login "))
+        assertTrue("echo $token" in inn.data, "a server echo of an auth credential is shown as received: ${inn.data}")
+        assertFalse("S3CR3T-VALUE" in inn.data, "secret variables stay masked in received frames")
+    }
 }

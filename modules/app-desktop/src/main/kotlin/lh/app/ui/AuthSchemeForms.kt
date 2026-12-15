@@ -24,6 +24,15 @@ import javax.swing.text.JTextComponent
  */
 class AuthSchemeForms(private val onEdit: (AuthSpec) -> Unit) {
     private var loading = false
+    private val getTokenButton = javax.swing.JButton("Get access token").apply { name = "auth.oauth1.getToken"; isEnabled = false; toolTipText = "Runs the request token / authorize / access token steps in the system browser" }
+    private val getTokenStatus = JLabel(" ").apply { name = "auth.oauth1.status" }
+    /**
+     * Runs the OAuth 1.0 three-legged flow for the current (not yet interpolated) settings and reports progress through the
+     * callback. Set by hosts that can reach the token store (the request editor); the button stays disabled while it is null.
+     */
+    var onGetToken: ((AuthSpec.OAuth1, (String) -> Unit) -> Unit)? = null
+        set(v) { field = v; getTokenButton.isEnabled = v != null }
+    private var current: AuthSpec.OAuth1? = null
     private val forms = LinkedHashMap<String, Form>()
 
     private sealed interface Field { val key: String; val label: String }
@@ -32,7 +41,7 @@ class AuthSchemeForms(private val onEdit: (AuthSpec) -> Unit) {
     private class Choice(override val key: String, override val label: String, val options: List<String>) : Field
     private class Check(override val key: String, override val label: String) : Field
 
-    private inner class Form(val fields: List<Field>, val note: String, val build: (Map<String, String>) -> AuthSpec, val read: (AuthSpec) -> Map<String, String>?) {
+    private inner class Form(val fields: List<Field>, val note: String, val build: (Map<String, String>) -> AuthSpec, val read: (AuthSpec) -> Map<String, String>?, val extraRow: Component? = null) {
         val widgets = LinkedHashMap<String, Component>()
         val panel = JPanel(GridBagLayout())
 
@@ -57,10 +66,12 @@ class AuthSchemeForms(private val onEdit: (AuthSpec) -> Unit) {
                     anchor = GridBagConstraints.WEST; insets = Insets(4, 6, 4, 6)
                 })
             }
+            val extra = if (extraRow != null) 1 else 0
+            extraRow?.let { panel.add(it, GridBagConstraints().apply { gridx = 0; gridy = fields.size; gridwidth = 2; anchor = GridBagConstraints.WEST; insets = Insets(6, 6, 2, 6) }) }
             panel.add(JLabel("<html><i>$note</i></html>"), GridBagConstraints().apply {
-                gridx = 0; gridy = fields.size; gridwidth = 2; anchor = GridBagConstraints.WEST; fill = GridBagConstraints.HORIZONTAL; insets = Insets(8, 6, 4, 6)
+                gridx = 0; gridy = fields.size + extra; gridwidth = 2; anchor = GridBagConstraints.WEST; fill = GridBagConstraints.HORIZONTAL; insets = Insets(8, 6, 4, 6)
             })
-            panel.add(Box.createVerticalGlue(), GridBagConstraints().apply { gridy = fields.size + 1; weighty = 1.0 })
+            panel.add(Box.createVerticalGlue(), GridBagConstraints().apply { gridy = fields.size + extra + 1; weighty = 1.0 })
         }
 
         fun values(): Map<String, String> = fields.associate { f ->
@@ -104,16 +115,21 @@ class AuthSchemeForms(private val onEdit: (AuthSpec) -> Unit) {
                 Text("region", "Region"), Text("service", "Service", "e.g. s3, execute-api; guessed from *.amazonaws.com hosts when empty"),
                 Choice("placement", "Add to", listOf("header", "query")), Text("expiresSeconds", "Expires (s)", "Lifetime of a presigned URL (query placement)"),
                 Check("unsignedPayload", "Unsigned payload"),
+                Choice("algorithm", "Algorithm", listOf("AWS4-HMAC-SHA256", "AWS4-ECDSA-P256-SHA256")),
+                Text("regionSet", "Region set", "SigV4A only: comma separated regions or *, sent as X-Amz-Region-Set"),
+                Check("signAllHeaders", "Sign all headers"),
             ),
-            "Signature Version 4. “query” produces a presigned URL.",
+            "Signature Version 4. “query” produces a presigned URL. AWS4-ECDSA-P256-SHA256 is SigV4A (multi-region).",
             {
                 AuthSpec.AwsV4(g(it, "accessKey"), g(it, "secretKey"), g(it, "sessionToken"), g(it, "region"), g(it, "service"), g(it, "placement").ifEmpty { "header" },
-                    g(it, "expiresSeconds").trim().toIntOrNull() ?: 900, g(it, "unsignedPayload") == "true")
+                    g(it, "expiresSeconds").trim().toIntOrNull() ?: 900, g(it, "unsignedPayload") == "true",
+                    g(it, "algorithm").ifEmpty { "AWS4-HMAC-SHA256" }, g(it, "regionSet"), g(it, "signAllHeaders") == "true")
             },
             {
                 (it as? AuthSpec.AwsV4)?.let { a ->
                     mapOf("accessKey" to a.accessKey, "secretKey" to a.secretKey, "sessionToken" to a.sessionToken, "region" to a.region, "service" to a.service,
-                        "placement" to a.placement, "expiresSeconds" to a.expiresSeconds.toString(), "unsignedPayload" to a.unsignedPayload.toString())
+                        "placement" to a.placement, "expiresSeconds" to a.expiresSeconds.toString(), "unsignedPayload" to a.unsignedPayload.toString(),
+                        "algorithm" to a.algorithm, "regionSet" to a.regionSet, "signAllHeaders" to a.signAllHeaders.toString())
                 }
             },
         )
@@ -126,20 +142,54 @@ class AuthSchemeForms(private val onEdit: (AuthSpec) -> Unit) {
                 Text("realm", "Realm"), Text("callback", "Callback URL"), Text("verifier", "Verifier"),
                 Text("timestamp", "Timestamp", "Generated when empty"), Text("nonce", "Nonce", "Generated when empty"), Text("version", "Version"),
                 Check("includeBodyHash", "Include body hash"),
+                Text("requestTokenUrl", "Request token URL", "Three-legged flow: leave Token empty and press Get access token"),
+                Text("authorizeUrl", "Authorize URL"), Text("accessTokenUrl", "Access token URL"),
             ),
-            "RFC 5849. “body” needs a form-urlencoded body.",
+            "RFC 5849. “body” needs a form-urlencoded body. With the three URLs set and Token empty, the stored access token is used; Callback `oob` pastes the verifier.",
             {
                 AuthSpec.OAuth1(g(it, "consumerKey"), g(it, "consumerSecret"), g(it, "token"), g(it, "tokenSecret"), g(it, "signatureMethod").ifEmpty { "HMAC-SHA1" },
                     g(it, "privateKey"), g(it, "placement").ifEmpty { "header" }, g(it, "realm"), g(it, "callback"), g(it, "verifier"), g(it, "timestamp"), g(it, "nonce"),
-                    g(it, "version"), g(it, "includeBodyHash") == "true")
+                    g(it, "version"), g(it, "includeBodyHash") == "true", g(it, "requestTokenUrl"), g(it, "authorizeUrl"), g(it, "accessTokenUrl"))
+                    .also { a -> current = a }
             },
             {
                 (it as? AuthSpec.OAuth1)?.let { a ->
                     mapOf("consumerKey" to a.consumerKey, "consumerSecret" to a.consumerSecret, "token" to a.token, "tokenSecret" to a.tokenSecret,
                         "signatureMethod" to a.signatureMethod, "privateKey" to a.privateKey, "placement" to a.placement, "realm" to a.realm, "callback" to a.callback,
-                        "verifier" to a.verifier, "timestamp" to a.timestamp, "nonce" to a.nonce, "version" to a.version, "includeBodyHash" to a.includeBodyHash.toString())
+                        "verifier" to a.verifier, "timestamp" to a.timestamp, "nonce" to a.nonce, "version" to a.version, "includeBodyHash" to a.includeBodyHash.toString(),
+                        "requestTokenUrl" to a.requestTokenUrl, "authorizeUrl" to a.authorizeUrl, "accessTokenUrl" to a.accessTokenUrl)
+                        .also { current = a }
                 }
             },
+            extraRow = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0)).apply { add(getTokenButton); add(Box.createHorizontalStrut(8)); add(getTokenStatus) },
+        )
+        getTokenButton.addActionListener {
+            val spec = current ?: return@addActionListener
+            getTokenStatus.text = "Starting…"
+            onGetToken?.invoke(spec) { msg -> javax.swing.SwingUtilities.invokeLater { getTokenStatus.text = msg } }
+        }
+        // EdgeGrid and ASAP
+        forms["edgegrid"] = Form(
+            listOf(
+                Text("clientToken", "Client token"), Text("clientSecret", "Client secret"), Text("accessToken", "Access token"),
+                Text("headersToSign", "Headers to sign", "Comma separated header names"), Text("maxBody", "Max body (bytes)", "Default 131072"),
+                Text("timestamp", "Timestamp", "Generated when empty"), Text("nonce", "Nonce", "Generated when empty"),
+            ),
+            "Akamai EdgeGrid (EG1-HMAC-SHA256). The request's own host and path are signed.",
+            { AuthSpec.EdgeGrid(g(it, "clientToken"), g(it, "clientSecret"), g(it, "accessToken"), g(it, "headersToSign"), g(it, "maxBody").trim().toIntOrNull() ?: 131072, g(it, "timestamp"), g(it, "nonce")) },
+            { (it as? AuthSpec.EdgeGrid)?.let { a -> mapOf("clientToken" to a.clientToken, "clientSecret" to a.clientSecret, "accessToken" to a.accessToken, "headersToSign" to a.headersToSign,
+                "maxBody" to a.maxBody.toString(), "timestamp" to a.timestamp, "nonce" to a.nonce) } },
+        )
+        forms["asap"] = Form(
+            listOf(
+                Text("issuer", "Issuer"), Text("audience", "Audience"), Text("keyId", "Key id (kid)"), Text("subject", "Subject", "Defaults to the issuer"),
+                Choice("algorithm", "Algorithm", listOf("RS256", "ES256", "PS256", "RS384", "RS512", "ES384", "ES512", "PS384", "PS512")),
+                Multi("privateKey", "Private key", "PKCS#8 PEM or private JWK"), Text("lifetimeSeconds", "Lifetime (s)"),
+            ),
+            "Atlassian ASAP: a signed JWT sent as a bearer token.",
+            { AuthSpec.Asap(g(it, "issuer"), g(it, "audience"), g(it, "keyId"), g(it, "privateKey"), g(it, "algorithm").ifEmpty { "RS256" }, g(it, "subject"), g(it, "lifetimeSeconds").trim().toIntOrNull() ?: 3600) },
+            { (it as? AuthSpec.Asap)?.let { a -> mapOf("issuer" to a.issuer, "audience" to a.audience, "keyId" to a.keyId, "subject" to a.subject, "algorithm" to a.algorithm,
+                "privateKey" to a.privateKey, "lifetimeSeconds" to a.lifetimeSeconds.toString()) } },
         )
         forms["ntlm"] = Form(
             listOf(Text("username", "Username", "user, DOMAIN\\user"), Text("password", "Password"), Text("domain", "Domain"), Text("workstation", "Workstation")),
@@ -173,6 +223,7 @@ class AuthSchemeForms(private val onEdit: (AuthSpec) -> Unit) {
     /** Position of [auth] in [IDS], or -1 when it is not one of these schemes. */
     fun indexOf(auth: AuthSpec): Int = when (auth) {
         is AuthSpec.Digest -> 0; is AuthSpec.AwsV4 -> 1; is AuthSpec.OAuth1 -> 2; is AuthSpec.Ntlm -> 3; is AuthSpec.Hawk -> 4
+        is AuthSpec.EdgeGrid -> 5; is AuthSpec.Asap -> 6
         else -> -1
     }
 
@@ -182,6 +233,8 @@ class AuthSchemeForms(private val onEdit: (AuthSpec) -> Unit) {
         1 -> AuthSpec.AwsV4("", "")
         2 -> AuthSpec.OAuth1("")
         3 -> AuthSpec.Ntlm("", "")
+        5 -> AuthSpec.EdgeGrid("", "", "")
+        6 -> AuthSpec.Asap("", "", "", "")
         else -> AuthSpec.Hawk("", "")
     }).also { load(it) } // the form shows the defaults (region, version, ...) it will write back
 
@@ -198,7 +251,7 @@ class AuthSchemeForms(private val onEdit: (AuthSpec) -> Unit) {
     fun widget(id: String, field: String): Component? = forms[id]?.widgets?.get(field)
 
     companion object {
-        val IDS = listOf("digest", "awsv4", "oauth1", "ntlm", "hawk")
-        val LABELS = listOf("Digest", "AWS Signature", "OAuth 1.0", "NTLM", "Hawk")
+        val IDS = listOf("digest", "awsv4", "oauth1", "ntlm", "hawk", "edgegrid", "asap")
+        val LABELS = listOf("Digest", "AWS Signature", "OAuth 1.0", "NTLM", "Hawk", "Akamai EdgeGrid", "Atlassian ASAP")
     }
 }

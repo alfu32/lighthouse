@@ -47,6 +47,8 @@ object CurlExporter {
             }
             is AuthSpec.OAuth1 -> d.warn(where, "OAuth 1.0 signatures are computed per request and cannot be expressed as a curl option; copy the Authorization header from a sent request")
             is AuthSpec.Hawk -> d.warn(where, "Hawk signatures are computed per request and cannot be expressed as a curl option; copy the Authorization header from a sent request")
+            is AuthSpec.EdgeGrid -> d.warn(where, "EdgeGrid signatures are computed per request and cannot be expressed as a curl option")
+            is AuthSpec.Asap -> d.warn(where, "ASAP tokens are signed per request and cannot be expressed as a curl option; generate a token and add an Authorization header")
             AuthSpec.Inherit, AuthSpec.NoAuth -> {}
         }
         when (val b = http.body) {

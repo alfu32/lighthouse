@@ -1,0 +1,422 @@
+{
+  "log": {
+    "version": "1.2",
+    "creator": {
+      "name": "Lighthouse",
+      "version": "1"
+    },
+    "entries": [
+      {
+        "startedDateTime": "1970-01-01T00:00:00.000Z",
+        "time": 0,
+        "comment": "List pets",
+        "request": {
+          "method": "GET",
+          "url": "{{baseUrl}}/pets?limit=10&status=available",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ],
+          "queryString": [
+            {
+              "name": "limit",
+              "value": "10"
+            },
+            {
+              "name": "status",
+              "value": "available"
+            }
+          ],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "content": {
+            "size": 45,
+            "mimeType": "application/json",
+            "text": "[{\"id\":1,\"name\":\"Rex\"},{\"id\":2,\"name\":\"Tom\"}]"
+          },
+          "redirectURL": "",
+          "headersSize": -1,
+          "bodySize": 45
+        },
+        "cache": {},
+        "timings": {
+          "send": 0,
+          "wait": 0,
+          "receive": 0
+        }
+      },
+      {
+        "startedDateTime": "1970-01-01T00:00:00.000Z",
+        "time": 0,
+        "comment": "Create pet",
+        "request": {
+          "method": "POST",
+          "url": "{{baseUrl}}/pets",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "queryString": [],
+          "postData": {
+            "mimeType": "application/json",
+            "text": "{\n  \"name\": \"{{petName}}\",\n  \"tag\": \"dog\"\n}"
+          },
+          "headersSize": -1,
+          "bodySize": 43
+        },
+        "response": {
+          "status": 0,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": ""
+          },
+          "redirectURL": "",
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "cache": {},
+        "timings": {
+          "send": 0,
+          "wait": 0,
+          "receive": 0
+        }
+      },
+      {
+        "startedDateTime": "1970-01-01T00:00:00.000Z",
+        "time": 0,
+        "comment": "Get pet",
+        "request": {
+          "method": "GET",
+          "url": "{{baseUrl}}/pets/:petId",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "queryString": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 0,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": ""
+          },
+          "redirectURL": "",
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "cache": {},
+        "timings": {
+          "send": 0,
+          "wait": 0,
+          "receive": 0
+        }
+      },
+      {
+        "startedDateTime": "1970-01-01T00:00:00.000Z",
+        "time": 0,
+        "comment": "Upload photo",
+        "request": {
+          "method": "POST",
+          "url": "{{baseUrl}}/pets/42/photo",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "queryString": [],
+          "postData": {
+            "mimeType": "multipart/form-data",
+            "params": [
+              {
+                "name": "caption",
+                "value": "Good boy"
+              },
+              {
+                "name": "file",
+                "fileName": "/tmp/rex.png",
+                "contentType": "image/png"
+              }
+            ]
+          },
+          "headersSize": -1,
+          "bodySize": -1
+        },
+        "response": {
+          "status": 0,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": ""
+          },
+          "redirectURL": "",
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "cache": {},
+        "timings": {
+          "send": 0,
+          "wait": 0,
+          "receive": 0
+        }
+      },
+      {
+        "startedDateTime": "1970-01-01T00:00:00.000Z",
+        "time": 0,
+        "comment": "Login (form)",
+        "request": {
+          "method": "POST",
+          "url": "{{baseUrl}}/login",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": "application/x-www-form-urlencoded"
+            }
+          ],
+          "queryString": [],
+          "postData": {
+            "mimeType": "application/x-www-form-urlencoded",
+            "params": [
+              {
+                "name": "grant_type",
+                "value": "password"
+              },
+              {
+                "name": "username",
+                "value": "{{user}}"
+              },
+              {
+                "name": "password",
+                "value": "{{pass}}"
+              }
+            ]
+          },
+          "headersSize": -1,
+          "bodySize": -1
+        },
+        "response": {
+          "status": 0,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": ""
+          },
+          "redirectURL": "",
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "cache": {},
+        "timings": {
+          "send": 0,
+          "wait": 0,
+          "receive": 0
+        }
+      },
+      {
+        "startedDateTime": "1970-01-01T00:00:00.000Z",
+        "time": 0,
+        "comment": "OAuth2 client credentials",
+        "request": {
+          "method": "GET",
+          "url": "{{baseUrl}}/me",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "queryString": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 0,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": ""
+          },
+          "redirectURL": "",
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "cache": {},
+        "timings": {
+          "send": 0,
+          "wait": 0,
+          "receive": 0
+        }
+      },
+      {
+        "startedDateTime": "1970-01-01T00:00:00.000Z",
+        "time": 0,
+        "comment": "API key",
+        "request": {
+          "method": "GET",
+          "url": "{{baseUrl}}/status?X-API-Key={{apiKey}}",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "queryString": [
+            {
+              "name": "X-API-Key",
+              "value": "{{apiKey}}"
+            }
+          ],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 0,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": ""
+          },
+          "redirectURL": "",
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "cache": {},
+        "timings": {
+          "send": 0,
+          "wait": 0,
+          "receive": 0
+        }
+      },
+      {
+        "startedDateTime": "1970-01-01T00:00:00.000Z",
+        "time": 0,
+        "comment": "Digest (unsupported)",
+        "request": {
+          "method": "GET",
+          "url": "{{baseUrl}}/legacy",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "queryString": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 0,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": ""
+          },
+          "redirectURL": "",
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "cache": {},
+        "timings": {
+          "send": 0,
+          "wait": 0,
+          "receive": 0
+        }
+      },
+      {
+        "startedDateTime": "1970-01-01T00:00:00.000Z",
+        "time": 0,
+        "comment": "GraphQL query",
+        "request": {
+          "method": "POST",
+          "url": "{{baseUrl}}/graphql",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "queryString": [],
+          "postData": {
+            "mimeType": "application/json",
+            "text": "{\"query\":\"query { pets { id name } }\",\"variables\":{\"limit\":5}}"
+          },
+          "headersSize": -1,
+          "bodySize": 62
+        },
+        "response": {
+          "status": 0,
+          "statusText": "",
+          "httpVersion": "HTTP/1.1",
+          "cookies": [],
+          "headers": [],
+          "content": {
+            "size": 0,
+            "mimeType": ""
+          },
+          "redirectURL": "",
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "cache": {},
+        "timings": {
+          "send": 0,
+          "wait": 0,
+          "receive": 0
+        }
+      }
+    ]
+  }
+}
+[
+  {
+    "severity": "WARNING",
+    "where": "OAuth2 client credentials",
+    "message": "OAuth2 authentication is computed per request and has no HAR representation; not exported"
+  },
+  {
+    "severity": "WARNING",
+    "where": "Digest (unsupported)",
+    "message": "Digest authentication is computed per request and has no HAR representation; not exported"
+  },
+  {
+    "severity": "INFO",
+    "where": "Petstore API",
+    "message": "literal secrets (auth credentials, Authorization/Cookie headers) were left out; pass --include-secrets to write them"
+  }
+]

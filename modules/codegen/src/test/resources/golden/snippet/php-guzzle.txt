@@ -1,0 +1,259 @@
+##### get-simple
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('GET', 'https://api.example.com/ping', [
+    'http_errors' => false,
+    'headers' => [
+        'X-Trace' => 'abc',
+    ],
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### get-query-path
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('GET', 'https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx', [
+    'http_errors' => false,
+    'headers' => [
+    ],
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### post-json-bearer
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('POST', 'https://api.example.com/orders', [
+    'http_errors' => false,
+    'headers' => [
+        'X-Custom' => 'v1',
+        'Authorization' => 'Bearer tok-123',
+        'Content-Type' => 'application/json',
+    ],
+    'body' => '{
+  "name": "Ada \\"Lovelace\\"",
+  "price": "$5",
+  "note": "café ✓",
+  "path": "C:\\\\tmp"
+}',
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### post-form
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('POST', 'https://api.example.com/login', [
+    'http_errors' => false,
+    'headers' => [
+        'Content-Type' => 'application/x-www-form-urlencoded',
+    ],
+    'form_params' => [
+        'a' => '1',
+        'b' => 'x y&z',
+        'c' => 'é',
+    ],
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### multipart
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('POST', 'https://api.example.com/upload', [
+    'http_errors' => false,
+    'headers' => [
+    ],
+    'multipart' => [
+        ['name' => 'title', 'contents' => 'hello'],
+        ['name' => 'file', 'contents' => fopen('/tmp/lh-upload.txt', 'r'), 'filename' => 'lh-upload.txt', 'headers' => ['Content-Type' => 'text/plain']],
+    ],
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### put-file
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('PUT', 'https://api.example.com/blob', [
+    'http_errors' => false,
+    'headers' => [
+        'Content-Type' => 'text/plain',
+    ],
+    'body' => fopen('/tmp/lh-upload.txt', 'r'),
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### basic-auth
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('GET', 'https://api.example.com/secure', [
+    'http_errors' => false,
+    'headers' => [
+        'Authorization' => 'Basic YWRhOnB3LTQ1Ng==',
+    ],
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### apikey-query
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('GET', 'https://api.example.com/data?api_key=key-789', [
+    'http_errors' => false,
+    'headers' => [
+    ],
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### apikey-header
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('GET', 'https://api.example.com/data', [
+    'http_errors' => false,
+    'headers' => [
+        'X-Api-Key' => 'key-789',
+    ],
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### delete-no-body
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('DELETE', 'https://api.example.com/orders/7', [
+    'http_errors' => false,
+    'headers' => [
+    ],
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### patch-text
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('PATCH', 'https://api.example.com/orders/7', [
+    'http_errors' => false,
+    'headers' => [
+        'Content-Type' => 'text/plain',
+    ],
+    'body' => 'line1
+line2 \'quoted\' $HOME `tick`',
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### flags
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('GET', 'https://api.example.com/slow', [
+    'http_errors' => false,
+    'allow_redirects' => false,
+    'timeout' => 3,
+    'verify' => false,
+    'headers' => [
+    ],
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### unresolved
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('GET', 'https://api.example.com/x/{{id}}', [
+    'http_errors' => false,
+    'headers' => [
+        'X-Env' => '{{env}}',
+    ],
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### secrets-hidden
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('GET', 'https://api.example.com/s', [
+    'http_errors' => false,
+    'headers' => [
+        'X-Secret' => '<redacted>',
+        'X-Ref' => '{{token}}',
+        'Authorization' => 'Bearer <token>',
+    ],
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### oauth2
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('GET', 'https://api.example.com/me', [
+    'http_errors' => false,
+    'headers' => [
+        'Authorization' => 'Bearer <access_token>',
+    ],
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";

@@ -36,6 +36,7 @@ class FakeAiServer(private val key: String = KEY) : AutoCloseable {
         http.createContext("/v1/messages") { x -> guard(x) { anthropic(x) } }
         http.createContext("/v1/chat/completions") { x -> guard(x) { chat(x) } }
         http.createContext("/v1/responses") { x -> guard(x) { responses(x) } }
+        http.createContext("/v1beta/models/") { x -> guard(x) { gemini(x) } }
         http.createContext("/raw/generate") { x -> guard(x) { record(x); send(x, 200, """{"response":"raw says hi","done":true}""") } }
         http.start()
     }
@@ -178,6 +179,46 @@ class FakeAiServer(private val key: String = KEY) : AutoCloseable {
             ev += "response.output_text.delta" to """{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":${q(text.substring(6))}}"""
         }
         ev += "response.completed" to """{"type":"response.completed","response":$full}"""
+        stream(x, ev)
+    }
+
+    // ---- Gemini generateContent ---------------------------------------------------------------------------------------
+
+    private fun gemini(x: HttpExchange) {
+        val s = record(x)
+        val rest = s.path.removePrefix("/v1beta/models/")
+        val model = rest.substringBefore(':'); val method = rest.substringAfter(':', "")
+        if (s.headers["x-goog-api-key"] != key) return send(x, 403, """{"error":{"code":403,"message":"API key not valid","status":"PERMISSION_DENIED"}}""")
+        if (method != "generateContent" && method != "streamGenerateContent") return send(x, 404, """{"error":{"code":404,"message":"unknown method","status":"NOT_FOUND"}}""")
+        if (s.body["contents"] == null) return send(x, 400, """{"error":{"code":400,"message":"contents is required","status":"INVALID_ARGUMENT"}}""")
+        val streaming = method == "streamGenerateContent"
+        val contents = (s.body["contents"] as JsonArray).filterIsInstance<JsonObject>()
+        val parts = contents.flatMap { (it["parts"] as? JsonArray).orEmpty() }.filterIsInstance<JsonObject>()
+        val fr = parts.lastOrNull { it["functionResponse"] != null }?.get("functionResponse") as? JsonObject
+        val wantsTool = s.body["tools"] != null && fr == null
+        val frText = (fr?.get("response") as? JsonObject)?.let { it.s("result") ?: it.s("error")?.let { e -> "$e (tool failed)" } }
+        val text = if (fr != null) "The weather: $frText." else "Hello from fake Gemini"
+        val usage = """{"promptTokenCount":14,"candidatesTokenCount":5,"thoughtsTokenCount":2,"totalTokenCount":21,"cachedContentTokenCount":4}"""
+        fun cand(content: String, finish: String?) = """{"candidates":[{"content":{"role":"model","parts":$content},${finish?.let { "\"finishReason\":\"$it\"," } ?: ""}"index":0}],"usageMetadata":$usage,"modelVersion":${q(model)},"responseId":"resp_gem_1"}"""
+        val call = """{"functionCall":{"name":"get_weather","args":{"location":"Paris"}},"thoughtSignature":"sig-gem"}"""
+        if (!streaming) {
+            return send(x, 200, when {
+                model == "refuse" -> cand("""[{"text":"I can't."}]""", "SAFETY")
+                wantsTool -> cand("""[{"text":"hmm","thought":true},{"text":"Let me check."},$call]""", "STOP")
+                model == "truncate" -> cand("""[{"text":"Hello fr"}]""", "MAX_TOKENS")
+                else -> cand("""[{"text":${q(text)}}]""", "STOP")
+            })
+        }
+        val ev = ArrayList<Pair<String?, String>>()
+        if (wantsTool) {
+            ev += null to cand("""[{"text":"hmm","thought":true}]""", null)
+            ev += null to cand("""[{"text":"Let me check."}]""", null)
+            ev += null to cand("[$call]", "STOP")
+        } else {
+            ev += null to cand("""[{"text":${q(text.substring(0, 6))}}]""", null)
+            ev += null to cand("""[{"text":${q(text.substring(6))}}]""", "STOP")
+        }
+        if (model == "stream-error") ev += null to """{"error":{"code":503,"message":"Overloaded","status":"UNAVAILABLE"}}"""
         stream(x, ev)
     }
 

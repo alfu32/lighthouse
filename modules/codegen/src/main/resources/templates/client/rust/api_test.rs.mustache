@@ -1,0 +1,44 @@
+mod common;
+
+use common::serve;
+use {{projectIdent}}_client::api::{Api, ApiError};
+use serde_json::json;
+use std::sync::Arc;
+
+#[test]
+fn errors_carry_the_status_and_the_parsed_body() {
+    let stub = serve(|_| (404, "{\"error\":\"nope\"}".to_string()));
+    let api = Api::new(Some(&stub.base), None);
+    match api.transport.call("GET", "/missing", &[], &[], None, false) {
+        Err(ApiError::Status { status, body }) => {
+            assert_eq!(404, status);
+            assert_eq!(json!({"error": "nope"}), body);
+        }
+        other => panic!("unexpected {:?}", other),
+    }
+}
+{{#hasSample}}
+{{#sample}}
+
+#[test]
+#[allow(non_snake_case)]
+fn {{fnSnake}}_sends_the_request() {
+    let stub = serve(|_| (200, "{\"ok\":true}".to_string()));
+    let api = Api::new(Some(&stub.base), Some(Arc::new(|| Ok("tok".to_string()))));
+    {{#hasBody}}{{#bodyJson}}let payload = json!({"a": 1});
+    {{/bodyJson}}{{/hasBody}}let result = api.{{group}}.{{fnSnake}}({{#args}}{{#isBody}}{{#bodyJson}}&payload{{/bodyJson}}{{^bodyJson}}"x"{{/bodyJson}}{{/isBody}}{{^isBody}}{{#required}}"1"{{/required}}{{^required}}None{{/required}}{{/isBody}}{{^-last}}, {{/-last}}{{/args}}).unwrap();
+    assert_eq!(json!({"ok": true}), result);
+    let seen = stub.seen.lock().unwrap();
+    assert_eq!("{{method}}", seen[0].method);
+    assert_eq!("{{#dq}}{{#pathSegments}}{{#isParam}}1{{/isParam}}{{^isParam}}{{literal}}{{/isParam}}{{/pathSegments}}{{/dq}}", seen[0].target.split('?').next().unwrap());
+{{#hasBody}}
+    assert_eq!({{#bodyJson}}json!({"a": 1}), serde_json::from_str::<serde_json::Value>(&seen[0].body).unwrap(){{/bodyJson}}{{^bodyJson}}"x", seen[0].body{{/bodyJson}});
+{{/hasBody}}
+{{#useToken}}
+{{^tokenInQuery}}
+    assert_eq!(Some("{{tokenHeaderPrefix}} tok"), seen[0].header("authorization"));
+{{/tokenInQuery}}
+{{/useToken}}
+}
+{{/sample}}
+{{/hasSample}}

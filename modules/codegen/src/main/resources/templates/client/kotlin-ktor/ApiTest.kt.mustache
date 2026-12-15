@@ -1,0 +1,57 @@
+package {{package}}
+
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.Json
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+/** Offline tests: Ktor's MockEngine answers, no sockets involved. */
+class ApiTest {
+    private class Seen(val method: String, val url: String, val headers: Map<String, String>, val body: String)
+
+    private fun client(seen: MutableList<Seen>, status: Int = 200, body: String = """{"ok":true}""") = HttpClient(MockEngine { req ->
+        seen += Seen(req.method.value, req.url.toString(), req.headers.entries().associate { it.key.lowercase() to it.value.first() }, String(req.body.toByteArray()))
+        respond(body, HttpStatusCode.fromValue(status), headersOf(HttpHeaders.ContentType, "application/json"))
+    })
+{{#hasSample}}
+{{#sample}}
+
+    @Test
+    fun {{fn}}SendsTheRequest(): Unit = runBlocking {
+        val seen = mutableListOf<Seen>()
+        val api = Api("http://api.test", { "tok" }, client(seen))
+        val result = api.{{group}}.{{fn}}({{#requiredArgs}}{{#isBody}}{{#bodyJson}}JsonObject(mapOf("a" to JsonPrimitive(1))){{/bodyJson}}{{^bodyJson}}"x"{{/bodyJson}}{{/isBody}}{{^isBody}}"1"{{/isBody}}{{^-last}}, {{/-last}}{{/requiredArgs}})
+        assertEquals(Json.parseToJsonElement("""{"ok":true}"""), result)
+        assertEquals("{{method}}", seen[0].method)
+        assertEquals("{{#kt}}{{#pathSegments}}{{#isParam}}1{{/isParam}}{{^isParam}}{{literal}}{{/isParam}}{{/pathSegments}}{{/kt}}", java.net.URI(seen[0].url).rawPath)
+{{#hasBody}}
+        assertEquals("{{#bodyJson}}{\"a\":1}{{/bodyJson}}{{^bodyJson}}x{{/bodyJson}}", seen[0].body)
+{{/hasBody}}
+{{#useToken}}
+{{^tokenInQuery}}
+        assertEquals("{{tokenHeaderPrefix}} tok", seen[0].headers["authorization"])
+{{/tokenInQuery}}
+{{/useToken}}
+    }
+{{/sample}}
+{{/hasSample}}
+
+    @Test
+    fun errorsCarryTheStatusAndTheParsedBody(): Unit = runBlocking {
+        val seen = mutableListOf<Seen>()
+        val t = ApiTransport("http://api.test", null, client(seen, 404, """{"error":"nope"}"""))
+        val e = assertFailsWith<ApiException> { runBlocking { t.call("GET", "/missing", emptyMap(), emptyMap()) } }
+        assertEquals(404, e.status)
+        assertEquals(Json.parseToJsonElement("""{"error":"nope"}"""), e.body)
+    }
+}

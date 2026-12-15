@@ -1,0 +1,29 @@
+id: mongodb
+name: MongoDB hello probe
+rfc: MongoDB wire protocol (OP_MSG)
+defaultPort: 27017
+status: handshake
+summary: Sends an OP_MSG `hello` command to the admin database and reports ok, wire versions, the maximum BSON size, whether the server is writable and the replica set name.
+coverage: One unauthenticated hello. No authentication (SCRAM), no TLS upgrade (use transport tls), no compression negotiation, no other commands. The reply is read by field name, not by a full BSON decode.
+session:
+  framing: 'length:0,4,le,0'
+  export: [mongo.maxWireVersion, mongo.setName]
+  states:
+    - name: hello
+      steps:
+        - {op: send, name: hello, encoding: hex, payload: '34000000 01000000 00000000 dd070000 00000000 00 1f000000 10 68656c6c6f00 01000000 02 24 6462 00 06000000 61646d696e00 00'}
+        - op: expect
+          name: OP_MSG reply
+          hex: '?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? dd 07 00 00'
+          otherwise: unexpected
+          captures:
+            - {var: mongo.ok, regex: '\x01ok\x00([\x00-\xff]{8})', as: hex}
+            - {var: mongo.maxWireVersion, regex: '\x10maxWireVersion\x00([\x00-\xff]{4})', as: uint-le}
+            - {var: mongo.minWireVersion, regex: '\x10minWireVersion\x00([\x00-\xff]{4})', as: uint-le}
+            - {var: mongo.maxBsonObjectSize, regex: '\x10maxBsonObjectSize\x00([\x00-\xff]{4})', as: uint-le}
+            - {var: mongo.isWritablePrimary, regex: '\x08isWritablePrimary\x00([\x00-\xff])', as: uint}
+            - {var: mongo.setName, regex: '\x02setName\x00[\x00-\xff]{4}([^\x00]*)\x00'}
+        - {op: assert, name: hello returned ok 1, when: '${mongo.ok} == 000000000000f03f', required: true}
+    - name: unexpected
+      steps:
+        - {op: fail, message: 'not an OP_MSG reply: ${last.hex}'}

@@ -19,4 +19,21 @@ oauth.exchangeCode(code, req.verifier)
 ```
 {{/hasAuthorizationCode}}
 
+## Typed functions
+
+`Api.kt` has one function per request of the collection, grouped by folder; path parameters, `{{variables}}` in query strings
+and headers and the body are arguments, the response is a `JsonElement` (parsed JSON, or the text as a `JsonPrimitive`).
+Base URL: `API_BASE_URL` (default `{{baseUrl}}`).
+
+```kotlin
+val api = oauth.api()
+{{#sample}}
+api.{{group}}.{{fn}}({{#requiredArgs}}...{{^-last}}, {{/-last}}{{/requiredArgs}})   // {{method}} {{path}}
+{{/sample}}
+```
+
+Code between `// <lh:keep id=request-...>` markers inside a function (it can change `query` and `headers`) survives
+`lh gen client`. Without a collection the functions come from the definition's operations; pass `--collection <dir>` for
+all parameters and bodies.
+
 Run the tests with `gradle test`.

@@ -1,0 +1,8 @@
+name: r-httr2
+kind: snippet
+language: r
+title: "R (httr2)"
+description: "R (httr2) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.R

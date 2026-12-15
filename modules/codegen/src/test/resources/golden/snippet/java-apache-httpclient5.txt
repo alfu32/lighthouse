@@ -1,0 +1,504 @@
+##### get-simple
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("GET", java.net.URI.create("https://api.example.com/ping"));
+            request.addHeader("X-Trace", "abc");
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### get-query-path
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("GET", java.net.URI.create("https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx"));
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### post-json-bearer
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("POST", java.net.URI.create("https://api.example.com/orders"));
+            request.addHeader("X-Custom", "v1");
+            request.addHeader("Authorization", "Bearer tok-123");
+            request.setEntity(new StringEntity("{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}", ContentType.parse("application/json")));
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### post-form
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("POST", java.net.URI.create("https://api.example.com/login"));
+            request.setEntity(new UrlEncodedFormEntity(List.of(
+                new BasicNameValuePair("a", "1"),
+                new BasicNameValuePair("b", "x y&z"),
+                new BasicNameValuePair("c", "é")
+            ), StandardCharsets.UTF_8));
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### multipart
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("POST", java.net.URI.create("https://api.example.com/upload"));
+            request.setEntity(MultipartEntityBuilder.create()
+                .addTextBody("title", "hello", ContentType.create("text/plain", StandardCharsets.UTF_8))
+                .addBinaryBody("file", new File("/tmp/lh-upload.txt"), ContentType.parse("text/plain"), "lh-upload.txt")
+                .build());
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### put-file
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("PUT", java.net.URI.create("https://api.example.com/blob"));
+            request.setEntity(new FileEntity(new File("/tmp/lh-upload.txt"), ContentType.parse("text/plain")));
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### basic-auth
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("GET", java.net.URI.create("https://api.example.com/secure"));
+            request.addHeader("Authorization", "Basic YWRhOnB3LTQ1Ng==");
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### apikey-query
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("GET", java.net.URI.create("https://api.example.com/data?api_key=key-789"));
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### apikey-header
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("GET", java.net.URI.create("https://api.example.com/data"));
+            request.addHeader("X-Api-Key", "key-789");
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### delete-no-body
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("DELETE", java.net.URI.create("https://api.example.com/orders/7"));
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### patch-text
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("PATCH", java.net.URI.create("https://api.example.com/orders/7"));
+            request.setEntity(new StringEntity("line1\nline2 'quoted' $HOME `tick`", ContentType.parse("text/plain")));
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### flags
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+import org.apache.hc.core5.util.Timeout;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("GET", java.net.URI.create("https://api.example.com/slow"));
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(false)
+                .setResponseTimeout(Timeout.ofMilliseconds(2500))
+                .build());
+            // TLS verification is disabled in the request: build the client with a trust-all SSLContext (not recommended).
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### unresolved
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("GET", java.net.URI.create("https://api.example.com/x/{{id}}"));
+            request.addHeader("X-Env", "{{env}}");
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### secrets-hidden
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("GET", java.net.URI.create("https://api.example.com/s"));
+            request.addHeader("X-Secret", "<redacted>");
+            request.addHeader("X-Ref", "{{token}}");
+            request.addHeader("Authorization", "Bearer <token>");
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### oauth2
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("GET", java.net.URI.create("https://api.example.com/me"));
+            request.addHeader("Authorization", "Bearer <access_token>");
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}

@@ -243,7 +243,8 @@ class SecurityPrefsPanel(
 /**
  * The "TLS" tab of collection/folder settings: Inherit / certificate store + my certificates / trust everything, the OS-store
  * sub-option, this level's trusted certificates and the effective result. Edits go to the settings draft through [onChange]
- * (saved with the rest of the tab); certificate FILES are copied into the collection's `certs/` folder when they are added.
+ * (saved with the rest of the tab); certificate FILES are listed by path while editing and copied into the collection's `certs/` folder
+ * only when the tab is saved (see [ScopeSettingsModel.save]), which also deletes the files of removed certificates nothing else lists.
  */
 class TlsScopeEditor(
     private val lists: TlsCertLists,
@@ -251,6 +252,8 @@ class TlsScopeEditor(
     private val target: TlsTarget,
     private val effective: (TlsConfig?) -> EffectiveTls,
     private val onChange: (TlsConfig?) -> Unit,
+    /** Called with the references of certificate files that were added to the draft but not copied yet (they are copied when the tab is saved). */
+    private val onStaged: (List<String>) -> Unit = {},
     /** Asked before "Trust everything" is chosen for this level; replaced in tests. */
     var confirm: (Component) -> Boolean = { TlsUi.confirmAllowEverything(it, if (target is TlsTarget.Folder) "this folder" else "this collection") },
 ) : JPanel(BorderLayout(0, 8)) {
@@ -294,9 +297,9 @@ class TlsScopeEditor(
     private fun push(c: TlsConfig) { val next = c.takeUnless { it.isEmpty() }; show(next); onChange(next) }
 
     private fun addFiles(files: List<Path>) {
-        val r = lists.importOnly(target, files, current?.trustedCerts.orEmpty())
+        val r = lists.stage(target, files, current?.trustedCerts.orEmpty())
         message.text = if (r.errors.isEmpty()) " " else "<html>" + r.errors.joinToString("<br>") { "Could not add ${it.replace("<", "&lt;")}" } + "</html>"
-        if (r.added.isNotEmpty()) push((current ?: TlsConfig()).let { it.copy(trustedCerts = it.trustedCerts + r.added) })
+        if (r.added.isNotEmpty()) { onStaged(r.added); push((current ?: TlsConfig()).let { it.copy(trustedCerts = it.trustedCerts + r.added) }) }
     }
 
     /** Shows the draft layer [config] (null: nothing set at this level). */

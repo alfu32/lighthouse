@@ -48,7 +48,8 @@ class AuthSchemesRunTest {
     // ---- Digest -------------------------------------------------------------------------------------------
 
     /** Digest-protected server: verifies the response hash itself (so a wrong computation fails), counts hits. */
-    private class DigestServer(private val algorithm: String, private val qop: String, private val user: String, private val pass: String) : AutoCloseable {
+    private class DigestServer(private val algorithm: String, private val qop: String, private val user: String, private val pass: String, private val userhash: Boolean = false) : AutoCloseable {
+        private fun hashed() = java.security.MessageDigest.getInstance(if (algorithm.startsWith("SHA-512-256")) "SHA-512/256" else if (algorithm.startsWith("SHA-256")) "SHA-256" else "MD5").digest("$user:r".toByteArray()).joinToString("") { "%02x".format(it) }
         val hits = CopyOnWriteArrayList<String>() // "status nc"
         val bodies = CopyOnWriteArrayList<String>()
         @Volatile var nonce = "nonce-1"
@@ -63,8 +64,8 @@ class AuthSchemesRunTest {
                     val auth = it.requestHeaders.getFirst("Authorization")
                     val params = auth?.takeIf { a -> a.startsWith("Digest ") }?.let { a -> parse(a.removePrefix("Digest ")) }
                     var ok = false
-                    if (params != null && params["nonce"] == nonce && params["username"] == user) {
-                        val c = lh.auth.DigestChallenge("r", nonce, "op", listOf(qop), algorithm)
+                    if (params != null && params["nonce"] == nonce && params["username"] == (if (userhash) hashed() else user) && (params["userhash"] == "true") == userhash) {
+                        val c = lh.auth.DigestChallenge("r", nonce, "op", listOf(qop), algorithm, userhash = userhash)
                         val expected = DigestAuth.authorization(c, it.requestMethod, params.getValue("uri"), user, pass, params.getValue("nc").toInt(16), params.getValue("cnonce"), body)
                         ok = expected.contains("response=\"${params["response"]}\"") && params["uri"] == it.requestURI.toString() && params["opaque"] == "op"
                     }
@@ -76,7 +77,7 @@ class AuthSchemesRunTest {
                         val stale = if (staleNext) ", stale=true" else ""
                         staleNext = false
                         it.responseHeaders.add("WWW-Authenticate", "Basic realm=\"b\"")
-                        it.responseHeaders.add("WWW-Authenticate", "Digest realm=\"r\", nonce=\"$nonce\", opaque=\"op\", qop=\"$qop\", algorithm=$algorithm$stale")
+                        it.responseHeaders.add("WWW-Authenticate", "Digest realm=\"r\", nonce=\"$nonce\", opaque=\"op\", qop=\"$qop\", algorithm=$algorithm$stale${if (userhash) ", userhash=true" else ""}")
                         it.sendResponseHeaders(401, -1)
                     }
                 }
@@ -102,6 +103,17 @@ class AuthSchemesRunTest {
             assertEquals(listOf("401", "200 00000001", "200 00000002", "200 00000003"), srv.hits.toList())
             assertEquals(listOf("", "", "payload"), srv.bodies.toList())
             assertTrue(logs.none { it.contains("Circle of Life") }, logs.toString())
+        }
+    }
+
+    @Test fun digestSessAlgorithmsAndUserhashWorkEndToEnd() {
+        for ((alg, hash) in listOf(("MD5-sess" to false), ("SHA-256-sess" to false), ("SHA-256" to true), ("MD5-sess" to true), ("SHA-512-256" to true), ("SHA-512-256-sess" to false))) {
+            DigestServer(alg, "auth", "Mufasa", "Circle of Life", userhash = hash).use { srv ->
+                val col = buildCollection(tmp.resolve("c-$alg-$hash"), CollectionConfig(name = "c", baseUrl = srv.base, auth = AuthSpec.Digest("Mufasa", "Circle of Life")), root = listOf(get("01", "/a"), get("02", "/b")))
+                val report = runBlocking { Runner(engines()).run(Planner.plan(col), null) }
+                assertEquals(listOf(200, 200), report.items.map { it.status }, "$alg userhash=$hash: ${report.items.mapNotNull { it.error }}")
+                assertEquals(listOf("401", "200 00000001", "200 00000002"), srv.hits.toList(), "$alg userhash=$hash")
+            }
         }
     }
 

@@ -1,0 +1,8 @@
+name: openapi
+kind: infra
+language: yaml
+title: OpenAPI 3.1
+description: OpenAPI 3.1 document of the secured operations, with securitySchemes (oauth2 flows, openIdConnect, bearer) and per-operation scopes.
+files:
+  - template: openapi.yaml.mustache
+    output: openapi.yaml

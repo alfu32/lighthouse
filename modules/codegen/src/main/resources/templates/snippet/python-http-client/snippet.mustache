@@ -1,0 +1,67 @@
+{{#hasAuthNote}}
+# {{{authNote}}}
+{{/hasAuthNote}}
+import http.client
+import urllib.parse
+{{#insecure}}
+import ssl
+{{/insecure}}
+
+url = urllib.parse.urlsplit("{{#dq}}{{url}}{{/dq}}")
+{{#insecure}}
+context = ssl._create_unverified_context()
+{{/insecure}}
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc{{#hasTimeout}}, timeout={{timeoutSec}}{{/hasTimeout}}{{#insecure}}, context=context{{/insecure}})
+else:
+    conn = http.client.HTTPConnection(url.netloc{{#hasTimeout}}, timeout={{timeoutSec}}{{/hasTimeout}})
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+{{#headers}}
+    "{{#dq}}{{name}}{{/dq}}": "{{#dq}}{{value}}{{/dq}}",
+{{/headers}}
+{{#contentType}}
+    "Content-Type": "{{#dq}}{{contentType}}{{/dq}}",
+{{/contentType}}
+}
+{{#isText}}
+body = "{{#dq}}{{body}}{{/dq}}".encode("utf-8")
+{{/isText}}
+{{#isForm}}
+body = urllib.parse.urlencode([
+{{#form}}
+    ("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}"),
+{{/form}}
+]).encode("utf-8")
+{{/isForm}}
+{{#isFile}}
+with open("{{#dq}}{{filePath}}{{/dq}}", "rb") as f:
+    body = f.read()
+{{/isFile}}
+{{#isMultipart}}
+boundary = "----LighthouseBoundary"
+body = b""
+{{#parts}}
+{{#isFile}}
+with open("{{#dq}}{{filePath}}{{/dq}}", "rb") as f:
+    body += ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"{{#dq}}{{name}}{{/dq}}\"; filename=\"{{#dq}}{{fileName}}{{/dq}}\"\r\nContent-Type: {{#hasContentType}}{{#dq}}{{contentType}}{{/dq}}{{/hasContentType}}{{^hasContentType}}application/octet-stream{{/hasContentType}}\r\n\r\n").encode("utf-8") + f.read() + b"\r\n"
+{{/isFile}}
+{{^isFile}}
+body += ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"{{#dq}}{{name}}{{/dq}}\"\r\n\r\n{{#dq}}{{value}}{{/dq}}\r\n").encode("utf-8")
+{{/isFile}}
+{{/parts}}
+body += ("--" + boundary + "--\r\n").encode("utf-8")
+headers["Content-Type"] = "multipart/form-data; boundary=" + boundary
+{{/isMultipart}}
+{{#hasBody}}
+conn.request("{{method}}", path, body=body, headers=headers)
+{{/hasBody}}
+{{^hasBody}}
+conn.request("{{method}}", path, headers=headers)
+{{/hasBody}}
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()

@@ -28,16 +28,19 @@ class GenModel(private val controller: AppController, generatorsDir: Path? = nul
 
     fun snippetTargets(): List<SnippetTarget> = snippets.targets()
 
-    /** `client`, `server` or `idp` → target names. */
+    /** The snippet targets that apply to the tab's request: HTTP and GraphQL get the HTTP targets, gRPC, WebSocket and MQTT their own. */
+    fun snippetTargets(tab: RequestTabModel?): List<SnippetTarget> = if (tab == null) snippets.targets() else snippets.targetsFor(tab.draft).ifEmpty { snippets.targets() }
+
+    /** `client`, `server`, `idp` or `infra` → target names. */
     fun projectTargets(kind: String): List<String> = codegen.targets(kind).map { it.substringAfter('/') }
 
     /** Snippet of the tab's current draft. Null [target] or a non-HTTP request gives an explanatory text, never an exception. */
     fun snippet(tab: RequestTabModel, target: String, includeSecrets: Boolean = false): Result<String> = runCatching {
         val eff = controller.effective(tab)
-        val http = tab.draft.http ?: throw GenerationException("Snippets are only available for HTTP requests (this one is ${tab.draft.protocol}).")
+        val http = tab.draft.http
         val frozen = controller.variableContext(tab, withSecrets = includeSecrets).freeze()
         val secretNames = frozen.variables.values.filter { it.secret }.map { it.name }.toSet()
-        val request: Request = tab.draft.copy(
+        val request: Request = if (http == null) tab.draft.copy(auth = eff.auth) else tab.draft.copy(
             http = http.copy(url = eff.url, headers = eff.headers, query = eff.query, body = if (eff.body != Body.None) eff.body else http.body),
             auth = eff.auth,
         )
@@ -60,10 +63,31 @@ class GenModel(private val controller: AppController, generatorsDir: Path? = nul
 
     fun definitionYaml(root: Path): String = definition(root).definition.toYaml()
 
+    /** The requests of the collection (parameters, bodies, assertions) for typed clients, tests and OpenAPI; inheritance and the active environment applied. */
+    fun apiModel(root: Path): lh.codegen.ApiModel {
+        val oc = controller.workspace.collection(root) ?: throw GenerationException("Open the collection first.")
+        val c = oc.loaded
+        val env = controller.workspace.loadActiveEnvironment(root)
+        val vars = LinkedHashMap<String, String>()
+        runCatching {
+            VariableStack.build(collection = c.config.vars, environment = env?.vars.orEmpty()).freeze()
+                .variables.values.filter { !it.secret && it.secretsUsed.isEmpty() }.forEach { vars[it.name] = it.value }
+        }
+        val entries = c.requests().filter { it.request.http != null }.map { item ->
+            val eff = Inheritance.resolve(c, item.path)
+            val http = item.request.http!!
+            lh.codegen.ApiModel.Entry(
+                item.path.substringBeforeLast('/', ""),
+                item.request.copy(http = http.copy(url = eff.url, headers = eff.headers, query = eff.query, body = if (eff.body != Body.None) eff.body else http.body), auth = eff.auth),
+            )
+        }.toList()
+        return lh.codegen.ApiModel.fromRequests(entries, vars)
+    }
+
     /** Generates into [out], keeping protected regions of files that are already there. */
     fun generateProject(root: Path, kind: String, target: String, out: Path, options: Map<String, String> = emptyMap()): Result<WriteSummary> = runCatching {
         val def: OAuthDefinition = definition(root).definition
-        ProjectWriter.write(codegen.run(kind, def, target, options), out)
+        ProjectWriter.write(codegen.run(kind, def, target, options, apiModel(root)), out)
     }
 
     companion object {

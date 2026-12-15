@@ -1,0 +1,340 @@
+{
+  "format": "har",
+  "collection": {
+    "name": "HAR import",
+    "root": {
+      "name": "HAR import",
+      "description": null,
+      "seq": null,
+      "items": [
+        {
+          "type": "folder",
+          "name": "one.example.test",
+          "description": null,
+          "seq": null,
+          "items": [
+            {
+              "type": "folder",
+              "name": "ping",
+              "description": null,
+              "seq": null,
+              "items": [
+                {
+                  "type": "request",
+                  "request": {
+                    "format": 1,
+                    "name": "GET /ping",
+                    "protocol": "http",
+                    "http": {
+                      "method": "GET",
+                      "url": "https://one.example.test/ping",
+                      "headers": [],
+                      "query": [],
+                      "pathParams": [],
+                      "body": {
+                        "type": "none"
+                      },
+                      "options": {
+                        "followRedirects": null,
+                        "maxRedirects": null,
+                        "timeoutMs": null,
+                        "verifyTls": null,
+                        "proxy": null,
+                        "tls": null
+                      },
+                      "inheritBody": false
+                    },
+                    "graphql": null,
+                    "grpc": null,
+                    "websocket": null,
+                    "sse": null,
+                    "net": null,
+                    "session": null,
+                    "socketio": null,
+                    "soap": null,
+                    "mqtt": null,
+                    "mcp": null,
+                    "ai": null,
+                    "auth": {
+                      "type": "inherit"
+                    },
+                    "tls": null,
+                    "vars": [],
+                    "scripts": {
+                      "pre": null,
+                      "post": null,
+                      "tests": null
+                    },
+                    "assertions": [],
+                    "docs": null
+                  },
+                  "examples": [],
+                  "seq": null
+                }
+              ],
+              "headers": [],
+              "auth": {
+                "type": "inherit"
+              },
+              "scripts": {
+                "pre": null,
+                "post": null,
+                "tests": null
+              },
+              "vars": [],
+              "body": null,
+              "query": []
+            },
+            {
+              "type": "folder",
+              "name": "upload",
+              "description": null,
+              "seq": null,
+              "items": [
+                {
+                  "type": "request",
+                  "request": {
+                    "format": 1,
+                    "name": "POST /upload",
+                    "protocol": "http",
+                    "http": {
+                      "method": "POST",
+                      "url": "https://one.example.test/upload",
+                      "headers": [],
+                      "query": [],
+                      "pathParams": [],
+                      "body": {
+                        "type": "none"
+                      },
+                      "options": {
+                        "followRedirects": null,
+                        "maxRedirects": null,
+                        "timeoutMs": null,
+                        "verifyTls": null,
+                        "proxy": null,
+                        "tls": null
+                      },
+                      "inheritBody": false
+                    },
+                    "graphql": null,
+                    "grpc": null,
+                    "websocket": null,
+                    "sse": null,
+                    "net": null,
+                    "session": null,
+                    "socketio": null,
+                    "soap": null,
+                    "mqtt": null,
+                    "mcp": null,
+                    "ai": null,
+                    "auth": {
+                      "type": "inherit"
+                    },
+                    "tls": null,
+                    "vars": [],
+                    "scripts": {
+                      "pre": null,
+                      "post": null,
+                      "tests": null
+                    },
+                    "assertions": [],
+                    "docs": null
+                  },
+                  "examples": [],
+                  "seq": null
+                }
+              ],
+              "headers": [],
+              "auth": {
+                "type": "inherit"
+              },
+              "scripts": {
+                "pre": null,
+                "post": null,
+                "tests": null
+              },
+              "vars": [],
+              "body": null,
+              "query": []
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": [],
+          "body": null,
+          "query": []
+        },
+        {
+          "type": "folder",
+          "name": "two.example.test",
+          "description": null,
+          "seq": null,
+          "items": [
+            {
+              "type": "folder",
+              "name": "a",
+              "description": null,
+              "seq": null,
+              "items": [
+                {
+                  "type": "request",
+                  "request": {
+                    "format": 1,
+                    "name": "GET /a/b",
+                    "protocol": "http",
+                    "http": {
+                      "method": "GET",
+                      "url": "https://two.example.test/a/b",
+                      "headers": [],
+                      "query": [
+                        {
+                          "key": "x",
+                          "value": "1",
+                          "enabled": true,
+                          "secret": false
+                        },
+                        {
+                          "key": "x",
+                          "value": "2",
+                          "enabled": true,
+                          "secret": false
+                        }
+                      ],
+                      "pathParams": [],
+                      "body": {
+                        "type": "none"
+                      },
+                      "options": {
+                        "followRedirects": null,
+                        "maxRedirects": null,
+                        "timeoutMs": null,
+                        "verifyTls": null,
+                        "proxy": null,
+                        "tls": null
+                      },
+                      "inheritBody": false
+                    },
+                    "graphql": null,
+                    "grpc": null,
+                    "websocket": null,
+                    "sse": null,
+                    "net": null,
+                    "session": null,
+                    "socketio": null,
+                    "soap": null,
+                    "mqtt": null,
+                    "mcp": null,
+                    "ai": null,
+                    "auth": {
+                      "type": "inherit"
+                    },
+                    "tls": null,
+                    "vars": [],
+                    "scripts": {
+                      "pre": null,
+                      "post": null,
+                      "tests": null
+                    },
+                    "assertions": [],
+                    "docs": null
+                  },
+                  "examples": [
+                    {
+                      "name": "HTTP 404",
+                      "status": 404,
+                      "statusText": "",
+                      "headers": [],
+                      "body": null
+                    }
+                  ],
+                  "seq": null
+                }
+              ],
+              "headers": [],
+              "auth": {
+                "type": "inherit"
+              },
+              "scripts": {
+                "pre": null,
+                "post": null,
+                "tests": null
+              },
+              "vars": [],
+              "body": null,
+              "query": []
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": [],
+          "body": null,
+          "query": []
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": [],
+      "body": null,
+      "query": []
+    }
+  },
+  "environments": [],
+  "diagnostics": [
+    {
+      "severity": "WARNING",
+      "where": "entry 1",
+      "message": "skipped: entry is not an object"
+    },
+    {
+      "severity": "WARNING",
+      "where": "entry 2",
+      "message": "skipped: no 'request' object"
+    },
+    {
+      "severity": "WARNING",
+      "where": "entry 3",
+      "message": "skipped: request URL is not an absolute URL"
+    },
+    {
+      "severity": "WARNING",
+      "where": "entry 4",
+      "message": "response body (9 bytes) is not in the capture; example saved without a body"
+    },
+    {
+      "severity": "WARNING",
+      "where": "entry 5",
+      "message": "binary request body (2 bytes) cannot be imported as text; sent without a body"
+    },
+    {
+      "severity": "WARNING",
+      "where": "entry 5",
+      "message": "no response recorded (status 0); no example saved"
+    },
+    {
+      "severity": "INFO",
+      "where": "input.har",
+      "message": "responses are stored as saved examples verbatim (timings are not stored); review them for credentials before committing"
+    }
+  ]
+}

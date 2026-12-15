@@ -1,0 +1,14 @@
+name: junit-restassured
+kind: infra
+language: java
+title: JUnit 5 + REST Assured API tests
+description: One JUnit 5 test per collection request, with its assertions translated; needs API_BASE_URL and optionally ACCESS_TOKEN.
+options:
+  package: com.example.apitests
+files:
+  - template: ApiTest.java.mustache
+    output: "src/test/java/{{pkgPath}}/ApiTest.java"
+  - template: pom.xml.mustache
+    output: pom.xml
+  - template: README.md.mustache
+    output: README.md

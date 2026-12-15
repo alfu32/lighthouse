@@ -1,0 +1,56 @@
+{{#hasAuthNote}}
+# {{{authNote}}}
+{{/hasAuthNote}}
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :{{methodLower}},
+    url: "{{#ex}}{{url}}{{/ex}}",
+    headers: [
+{{#headers}}
+      {"{{#ex}}{{name}}{{/ex}}", "{{#ex}}{{value}}{{/ex}}"},
+{{/headers}}
+{{#contentType}}
+      {"content-type", "{{#ex}}{{contentType}}{{/ex}}"},
+{{/contentType}}
+    ],
+{{#isText}}
+    body: "{{#ex}}{{body}}{{/ex}}",
+{{/isText}}
+{{#isForm}}
+    form: [
+{{#form}}
+      {"{{#ex}}{{name}}{{/ex}}", "{{#ex}}{{value}}{{/ex}}"},
+{{/form}}
+    ],
+{{/isForm}}
+{{#isMultipart}}
+    form_multipart: [
+{{#parts}}
+{{#isFile}}
+      {"{{#ex}}{{name}}{{/ex}}", {File.stream!("{{#ex}}{{filePath}}{{/ex}}"), filename: "{{#ex}}{{fileName}}{{/ex}}"{{#hasContentType}}, content_type: "{{#ex}}{{contentType}}{{/ex}}"{{/hasContentType}}}},
+{{/isFile}}
+{{^isFile}}
+      {"{{#ex}}{{name}}{{/ex}}", "{{#ex}}{{value}}{{/ex}}"},
+{{/isFile}}
+{{/parts}}
+    ],
+{{/isMultipart}}
+{{#isFile}}
+    body: File.stream!("{{#ex}}{{filePath}}{{/ex}}", 65_536),
+{{/isFile}}
+{{#noRedirects}}
+    redirect: false,
+{{/noRedirects}}
+{{#hasTimeout}}
+    receive_timeout: {{timeoutMs}},
+{{/hasTimeout}}
+{{#insecure}}
+    connect_options: [transport_opts: [verify: :verify_none]],
+{{/insecure}}
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)

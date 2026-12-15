@@ -156,7 +156,8 @@ object MockService {
             }
             val status = if (prepared == null) host.start(file) else host.start(prepared.def, prepared.baseDir)
             if (status.host == "0.0.0.0" || status.host == "::") err.println("warning: mock '${status.name}' listens on ${status.host} and is reachable from the network")
-            err.println("mock '${status.name}' serving ${status.routes} route(s) at ${status.baseUrl} (Ctrl+C to stop)")
+            val sessionMock = status.baseUrl.orEmpty().let { !it.startsWith("http") }
+            err.println("mock '${status.name}' serving ${status.routes} ${if (sessionMock) "session state(s)" else "route(s)"} at ${status.baseUrl} (Ctrl+C to stop)")
             MockSources.announceTls(status, options, err)
             started?.invoke(status)
             host.printRequests(status.name, out)

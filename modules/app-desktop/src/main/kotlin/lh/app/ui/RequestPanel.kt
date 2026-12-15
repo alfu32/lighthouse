@@ -1,6 +1,7 @@
 package lh.app.ui
 
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import lh.app.vm.AppController
 import lh.app.vm.HeaderOverrides
 import lh.app.vm.InheritedView
@@ -126,6 +127,7 @@ class RequestPanel(
         }
         // keep variable highlighting in sync with environment switches
         controller.workspace.activeEnvironments.collectOnEdt(controller.scope) { render(tab.draft) }
+        controller.variablesVersion.collectOnEdt(controller.scope) { render(tab.draft); VariableUi.refreshAll() }
         // collection/folder settings saved elsewhere change what this request inherits
         controller.workspace.collections.collectOnEdt(controller.scope) { render(tab.draft) }
     }
@@ -187,6 +189,20 @@ class RequestPanel(
         authCards.add(form("Key" to apiName, "Value" to apiValue, "Add to" to apiLocation), "apikey")
         authCards.add(javax.swing.JSplitPane(javax.swing.JSplitPane.HORIZONTAL_SPLIT, JScrollPane(oauthForm).apply { border = null; preferredSize = java.awt.Dimension(460, 300) }, oauthTokens).apply { border = null; resizeWeight = 0.45 }, "oauth2")
         authSchemes.addCards(authCards)
+        authSchemes.onGetToken = { spec, report ->
+            val ctx = controller.variableContext(tab, withSecrets = true).freeze()
+            fun v(x: String) = ctx.interpolate(x).text
+            val resolved = spec.copy(
+                consumerKey = v(spec.consumerKey), consumerSecret = v(spec.consumerSecret), privateKey = v(spec.privateKey), requestTokenUrl = v(spec.requestTokenUrl),
+                authorizeUrl = v(spec.authorizeUrl), accessTokenUrl = v(spec.accessTokenUrl), callback = v(spec.callback), signatureMethod = v(spec.signatureMethod), realm = v(spec.realm),
+            )
+            report("Waiting for the browser…")
+            controller.scope.launch {
+                try { controller.oauth.oauth1Authorize(controller.oauthKey(tab.collectionRoot), resolved); report("Access token stored.") }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Throwable) { report("Failed: " + e.message) }
+            }
+        }
         return JPanel(BorderLayout()).apply {
             add(JPanel(FlowLayout(FlowLayout.LEFT)).apply { add(JLabel("Type:")); add(authTypeBox) }, BorderLayout.NORTH)
             add(authCards, BorderLayout.CENTER)
@@ -282,6 +298,8 @@ class RequestPanel(
     /** (Re)installs `{{variable}}` highlighting and hover (shared with the settings editors); `{{kp:…}}` never shows the value. */
     private fun installHook() {
         val support = VariableSupport({ varCtx }, { hookSession })
+        support.inspector = lh.app.vm.VariableInspector(controller, lh.app.vm.VarSite.OfRequest(tab))
+        VariableUi.attach(this, support) // highlighting, value popover and `{{` completion in every field, table and editor below
         val hook = support.hook
         val hover = support.hover
         listOf(bodyEditor, preEditor, postEditor, testsEditor).forEach { it.setVariableHook(hook); it.onHoverInfoRequested = hover }

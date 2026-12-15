@@ -1,0 +1,8 @@
+name: java-spring-webclient
+kind: snippet
+language: java
+title: "Java (Spring WebClient)"
+description: "Java (Spring WebClient) request snippet"
+files:
+  - template: snippet.mustache
+    output: Main.java

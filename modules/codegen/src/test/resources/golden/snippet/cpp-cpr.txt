@@ -1,0 +1,258 @@
+##### get-simple
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/ping"});
+    session.SetHeader(cpr::Header{
+        {"X-Trace", "abc"},
+    });
+    cpr::Response response = session.Get();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### get-query-path
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx"});
+    session.SetHeader(cpr::Header{
+    });
+    cpr::Response response = session.Get();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### post-json-bearer
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/orders"});
+    session.SetHeader(cpr::Header{
+        {"X-Custom", "v1"},
+        {"Authorization", "Bearer tok-123"},
+        {"Content-Type", "application/json"},
+    });
+    session.SetBody(cpr::Body{"{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}"});
+    cpr::Response response = session.Post();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### post-form
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/login"});
+    session.SetHeader(cpr::Header{
+        {"Content-Type", "application/x-www-form-urlencoded"},
+    });
+    session.SetPayload(cpr::Payload{
+        {"a", "1"},
+        {"b", "x y&z"},
+        {"c", "é"},
+    });
+    cpr::Response response = session.Post();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### multipart
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/upload"});
+    session.SetHeader(cpr::Header{
+    });
+    session.SetMultipart(cpr::Multipart{
+        {"title", "hello"},
+        {"file", cpr::File{"/tmp/lh-upload.txt", "lh-upload.txt"}, "text/plain"},
+    });
+    cpr::Response response = session.Post();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### put-file
+#include <iostream>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/blob"});
+    session.SetHeader(cpr::Header{
+        {"Content-Type", "text/plain"},
+    });
+    std::ifstream in("/tmp/lh-upload.txt", std::ios::binary);
+    std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    session.SetBody(cpr::Body{data});
+    cpr::Response response = session.Put();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### basic-auth
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/secure"});
+    session.SetHeader(cpr::Header{
+        {"Authorization", "Basic YWRhOnB3LTQ1Ng=="},
+    });
+    cpr::Response response = session.Get();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### apikey-query
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/data?api_key=key-789"});
+    session.SetHeader(cpr::Header{
+    });
+    cpr::Response response = session.Get();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### apikey-header
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/data"});
+    session.SetHeader(cpr::Header{
+        {"X-Api-Key", "key-789"},
+    });
+    cpr::Response response = session.Get();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### delete-no-body
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/orders/7"});
+    session.SetHeader(cpr::Header{
+    });
+    cpr::Response response = session.Delete();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### patch-text
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/orders/7"});
+    session.SetHeader(cpr::Header{
+        {"Content-Type", "text/plain"},
+    });
+    session.SetBody(cpr::Body{"line1\nline2 'quoted' $HOME `tick`"});
+    cpr::Response response = session.Patch();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### flags
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/slow"});
+    session.SetHeader(cpr::Header{
+    });
+    session.SetRedirect(cpr::Redirect(false));
+    session.SetTimeout(cpr::Timeout{ 2500 });
+    session.SetVerifySsl(cpr::VerifySsl(false));
+    cpr::Response response = session.Get();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### unresolved
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/x/{{id}}"});
+    session.SetHeader(cpr::Header{
+        {"X-Env", "{{env}}"},
+    });
+    cpr::Response response = session.Get();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### secrets-hidden
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/s"});
+    session.SetHeader(cpr::Header{
+        {"X-Secret", "<redacted>"},
+        {"X-Ref", "{{token}}"},
+        {"Authorization", "Bearer <token>"},
+    });
+    cpr::Response response = session.Get();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### oauth2
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/me"});
+    session.SetHeader(cpr::Header{
+        {"Authorization", "Bearer <access_token>"},
+    });
+    cpr::Response response = session.Get();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}

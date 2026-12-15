@@ -1,13 +1,84 @@
 package lh.app.proto
 
 import lh.exec.Direction
+import lh.model.NetFramer
 import lh.model.NetSpec
+import lh.model.NetTermination
+import lh.net.Framers
 import lh.net.Hexdump
 import lh.net.Payloads
+import lh.net.Terminations
+
+/**
+ * The structured `framer` / `termination` blocks of a socket request (no Swing): which fields each type uses, defaults when a
+ * type is picked, and validation by the SAME code the engine builds the framer and the termination rule with.
+ */
+object NetStructured {
+    val framerTypes = listOf("none", "delimiter", "line", "fixed", "length", "tlv", "stxetx")
+    val terminationTypes = listOf("idle", "close", "bytes", "delimiter", "regex", "frames", "length-prefix")
+    val encodings = listOf("text", "hex", "base64")
+    val byteOrders = listOf("big", "little")
+
+    /** Field ids a framer of [type] reads (the editor shows only these). */
+    fun framerFields(type: String): List<String> = when (type.lowercase()) {
+        "delimiter" -> listOf("delimiter", "delimiterEncoding", "keepDelimiter", "maxFrameBytes")
+        "line" -> listOf("keepDelimiter", "maxFrameBytes")
+        "fixed" -> listOf("length")
+        "length", "length-field" -> listOf("lengthOffset", "lengthSize", "byteOrder", "lengthAdjust", "maxFrameBytes")
+        "tlv" -> listOf("tagSize", "lengthSize", "byteOrder", "maxFrameBytes")
+        "stxetx", "stx-etx" -> listOf("stx", "etx", "lrc", "maxFrameBytes")
+        else -> emptyList()
+    }
+
+    /** Field ids a termination rule of [type] reads. */
+    fun terminationFields(type: String): List<String> = when (type.lowercase()) {
+        "bytes", "frames" -> listOf("count")
+        "delimiter" -> listOf("value", "encoding")
+        "regex" -> listOf("value")
+        else -> emptyList()
+    }
+
+    /** A framer of [type] with the fields it needs filled with usable defaults (kept values win where they still apply). */
+    fun framerOf(type: String, keep: NetFramer? = null): NetFramer {
+        val base = keep ?: NetFramer()
+        return when (type) {
+            "delimiter" -> base.copy(type = type, delimiter = base.delimiter ?: "\\r\\n")
+            "fixed" -> base.copy(type = type, length = base.length ?: 16)
+            else -> base.copy(type = type)
+        }
+    }
+
+    fun terminationOf(type: String, keep: NetTermination? = null): NetTermination {
+        val base = keep ?: NetTermination()
+        return when (type) {
+            "bytes" -> base.copy(type = type, count = base.count ?: 1)
+            "frames" -> base.copy(type = type, count = base.count ?: 1)
+            "delimiter" -> base.copy(type = type, value = base.value ?: "\\n")
+            "regex" -> base.copy(type = type, value = base.value ?: ".*")
+            else -> base.copy(type = type)
+        }
+    }
+
+    /** One-line problem with [f], found by building the framer the way the engine does; null when it is usable. */
+    fun problem(f: NetFramer): String? = try { Framers.from(f); null } catch (e: Exception) { ProtoRuns.oneLine(e.message ?: e.toString()) }
+
+    fun problem(t: NetTermination, idleMs: Long = 300): String? = try { Terminations.from(t, idleMs); null } catch (e: Exception) { ProtoRuns.oneLine(e.message ?: e.toString()) }
+}
 
 /** Pure helpers behind the TCP/UDP editor: byte previews, hexdump/text/transcript views and the shorthand rule pickers. */
 object NetViews {
     val transports = listOf("tcp", "tls", "udp")
+
+    /** One-line problem with a port as typed: a number 1-65535, or an expression holding `{{variables}}` (checked when sent). Null when fine. */
+    fun portProblem(port: String): String? {
+        val p = port.trim()
+        return when {
+            p.isEmpty() || p == "0" -> "Enter the port (1-65535), or a variable such as {{port}}."
+            "{{" in p -> null
+            p.toIntOrNull() == null || p.toInt() !in 1..65535 -> "The port must be a number from 1 to 65535 or a {{variable}}."
+            else -> null
+        }
+    }
     val encodings = listOf("text", "hex", "base64", "template")
 
     /** Framing shorthand kinds (`net.framing`); the ones with [Rule.arg] take `kind:argument`. */

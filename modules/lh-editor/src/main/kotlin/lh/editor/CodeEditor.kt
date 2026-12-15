@@ -137,6 +137,19 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
             refreshDeclarationSymbols()
         }
     override var onHoverInfoRequested: ((HoverRequest) -> HoverInfo?)? = null
+    /**
+     * Value reader/editor hook for `{{variable}}` references: called when the pointer rests on one, on Ctrl/Cmd+click, and on the
+     * keyboard shortcut (Ctrl+Shift+Space or Alt+Enter with the caret inside it). When set, the painted hover text is not used
+     * for variables.
+     */
+    var onVariableActivated: ((VariableActivation) -> Unit)? = null
+    /** The pointer left the `{{variable}}` it was resting on. */
+    var onVariableHoverEnded: (() -> Unit)? = null
+    /** Completion of variable names while typing inside `{{` (also offered on Ctrl+Space there). */
+    var onVariableCompletion: ((VariableCompletionRequest) -> List<Completion>)? = null
+    private var variableHoverKey: Triple<Int, Int, Int>? = null
+    private var mouseDown = false
+    private val variableHoverTimer = Timer(350) { fireVariableHover() }.apply { isRepeats = false }
     var onUndoRequested: (() -> Unit)? = null
     var onRedoRequested: (() -> Unit)? = null
 
@@ -157,6 +170,11 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
             override fun mousePressed(e: MouseEvent) {
                 requestFocusInWindow()
                 clearHover()
+                mouseDown = true
+                if (onVariableActivated != null && (e.modifiersEx and menuMask) != 0 && e.button == MouseEvent.BUTTON1 && activateVariableAt(e.point, VariableTrigger.Click)) {
+                    e.consume()
+                    return
+                }
                 if (handleScrollbarPress(e)) {
                     e.consume()
                     return
@@ -191,12 +209,14 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
             }
 
             override fun mouseReleased(e: MouseEvent) {
+                mouseDown = false
                 scrollbarDragOffset = -1
                 notifyCursor()
             }
         })
         addMouseMotionListener(object : MouseMotionAdapter() {
             override fun mouseDragged(e: MouseEvent) {
+                variableHoverTimer.stop()
                 if (scrollbarDragOffset >= 0) {
                     dragScrollbar(e.y)
                     return
@@ -213,6 +233,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
 
             override fun mouseMoved(e: MouseEvent) {
                 if (completionItems.isNotEmpty()) return
+                if (onVariableActivated != null) trackVariableHover(e.point)
                 updateDiagnosticTooltip(e.point)
                 val position = positionAt(e.point)
                 if (position == hoverPosition && hoverPoint == e.point) return
@@ -226,6 +247,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         addMouseListener(object : MouseAdapter() {
             override fun mouseExited(e: MouseEvent) {
                 clearHover()
+                if (variableHoverKey != null) { variableHoverKey = null; variableHoverTimer.stop(); onVariableHoverEnded?.invoke() }
                 updateToolTip()
             }
         })
@@ -445,6 +467,13 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         if (completionItems.isNotEmpty() && handleCompletionKey(e)) return
         val menu = (e.modifiersEx and menuMask) != 0
         val shift = e.isShiftDown
+        if (onVariableActivated != null &&
+            ((e.keyCode == KeyEvent.VK_SPACE && shift && (menu || e.isControlDown)) || (e.keyCode == KeyEvent.VK_ENTER && e.isAltDown && !shift)) &&
+            activateVariableAtCaret()
+        ) {
+            e.consume()
+            return
+        }
 
         if (menu) {
             when (e.keyCode) {
@@ -549,6 +578,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         cursorVisible = true
         clearHover()
         edit(EditKind.TYPING) { insertTextAtCursors(char.toString()) }
+        if (onVariableCompletion != null && variableCompletionContext() != null) requestCompletions()
         e.consume()
     }
 
@@ -580,6 +610,21 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     }
 
     private fun requestCompletions() {
+        variableCompletionContext()?.let { ctx ->
+            val handler = onVariableCompletion
+            if (handler != null) {
+                val line = caret.line
+                val start = offsetFor(BufferPosition(line, ctx.nameStart))
+                val end = offsetFor(caret)
+                completionItems = handler(VariableCompletionRequest(ctx.prefix)).map {
+                    it.copy(replacementRange = CodeRange(start, end), insertText = if (ctx.closed) it.insertText else it.insertText + "}}")
+                }
+                completionIndex = 0
+                completionScrollOffset = 0
+                repaint()
+                return
+            }
+        }
         val request = currentCompletionRequest() ?: return
         completionItems = onCompletionRequested?.invoke(request).orEmpty()
         completionIndex = 0
@@ -1116,11 +1161,99 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         }
     }
 
+    private class VariableCompletionContext(val nameStart: Int, val prefix: String, val closed: Boolean)
+
+    /** Set when the caret is inside an unclosed `{{name` on its line: where the name starts, what was typed and whether `}}` follows. */
+    private fun variableCompletionContext(): VariableCompletionContext? {
+        if (variableHook == null) return null
+        val line = lines.getOrNull(caret.line) ?: return null
+        val before = line.take(caret.column)
+        val open = before.lastIndexOf("{{")
+        if (open < 0 || before.lastIndexOf("}}") > open) return null
+        val typed = before.substring(open + 2)
+        if (typed.any { it == '{' || it == '}' }) return null
+        val lead = typed.length - typed.trimStart().length
+        return VariableCompletionContext(open + 2 + lead, typed.trimStart(), line.substring(caret.column).trimStart().startsWith("}}"))
+    }
+
+    private class VariableRef(val line: Int, val start: Int, val end: Int, val name: String) {
+        val key get() = Triple(line, start, end)
+    }
+
+    private fun variableRefs(line: Int): List<VariableRef> {
+        val hook = variableHook ?: return emptyList()
+        val text = lines.getOrNull(line) ?: return emptyList()
+        if (!text.contains("{{")) return emptyList()
+        return hook.pattern.findAll(text).mapNotNull { m ->
+            val name = m.groupValues.getOrNull(1)?.trim().orEmpty()
+            if (name.isEmpty()) null else VariableRef(line, m.range.first, m.range.last + 1, name)
+        }.toList()
+    }
+
+    /** The reference strictly under [point] (the pointer must be over its characters), or null. */
+    private fun variableRefAtPoint(point: Point): VariableRef? {
+        val metrics = getFontMetrics(editorFont)
+        val charWidth = max(1, metrics.charWidth('M'))
+        if (point.x < gutterWidth(metrics, charWidth) || point.y < pinnedHeaderHeight(metrics)) return null
+        val position = positionAt(point)
+        return variableRefs(position.line).firstOrNull { position.column >= it.start && position.column < it.end }
+    }
+
+    private fun anchorOf(ref: VariableRef): java.awt.Rectangle {
+        val metrics = getFontMetrics(editorFont)
+        val charWidth = max(1, metrics.charWidth('M'))
+        val lineHeight = metrics.height.coerceAtLeast(1)
+        val gutter = gutterWidth(metrics, charWidth)
+        val rows = visualRows(metrics, charWidth, gutter)
+        val index = rows.indexOfCaret(BufferPosition(ref.line, ref.start))
+        val row = rows[index]
+        val x = gutter + (ref.start - row.startColumn) * charWidth
+        val y = pinnedHeaderHeight(metrics) + (index - scrollVisualRow) * lineHeight
+        val width = (min(ref.end, row.endColumn) - ref.start).coerceAtLeast(1) * charWidth
+        return java.awt.Rectangle(x, y, width, lineHeight)
+    }
+
+    private fun activate(ref: VariableRef, trigger: VariableTrigger) {
+        val base = offsetFor(BufferPosition(ref.line, 0))
+        onVariableActivated?.invoke(VariableActivation(ref.name, anchorOf(ref), trigger, base + ref.start, base + ref.end))
+    }
+
+    private fun activateVariableAt(point: Point, trigger: VariableTrigger): Boolean {
+        val ref = variableRefAtPoint(point) ?: return false
+        activate(ref, trigger)
+        return true
+    }
+
+    private fun activateVariableAtCaret(): Boolean {
+        val ref = variableRefs(caret.line).firstOrNull { caret.column >= it.start && caret.column <= it.end } ?: return false
+        activate(ref, VariableTrigger.Key)
+        return true
+    }
+
+    private fun trackVariableHover(point: Point) {
+        val ref = variableRefAtPoint(point)
+        if (ref == null) {
+            if (variableHoverKey != null) { variableHoverKey = null; variableHoverTimer.stop(); onVariableHoverEnded?.invoke() }
+            return
+        }
+        if (ref.key == variableHoverKey) return
+        variableHoverKey = ref.key
+        variableHoverTimer.restart()
+    }
+
+    private fun fireVariableHover() {
+        val key = variableHoverKey ?: return
+        if (mouseDown) return
+        val ref = variableRefs(key.first).firstOrNull { it.key == key } ?: return
+        activate(ref, VariableTrigger.Hover)
+    }
+
     private fun resolveHoverInfo() {
         val point = hoverPoint ?: return
         val position = hoverPosition ?: return
         if (position != positionAt(point)) return
         val variable = variableAt(position)
+        if (variable != null && onVariableActivated != null) return
         val symbol = variable ?: symbolAt(position)
         if (symbol.isBlank()) return
         hoverInfo = onHoverInfoRequested?.invoke(
@@ -1138,6 +1271,8 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
 
     private fun clearHover() {
         typeHoverTimer.stop()
+        variableHoverTimer.stop()
+        variableHoverKey = null
         if (hoverPoint == null && hoverPosition == null && hoverInfo == null) return
         hoverPoint = null
         hoverPosition = null

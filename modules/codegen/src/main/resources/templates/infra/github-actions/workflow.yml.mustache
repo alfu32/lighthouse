@@ -1,0 +1,32 @@
+{{=<< >>=}}
+name: API tests (<<name>>)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  collection:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      # Provide the Lighthouse CLI on the PATH (or change `<<lh>>` below to the path of the launcher).
+      - name: Run the collection
+        env:
+          LH_SECRET_<<client.envId>>: ${{ secrets.<<client.envId>> }}
+<<#client.secretNeeded>>
+          LH_SECRET_<<client.envSecret>>: ${{ secrets.<<client.envSecret>> }}
+<</client.secretNeeded>>
+        run: >-
+          <<lh>> run <<collection>><<#environment>> --env <<environment>><</environment>>
+          --reporter junit,html,github --out reports
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lighthouse-reports
+          path: reports/

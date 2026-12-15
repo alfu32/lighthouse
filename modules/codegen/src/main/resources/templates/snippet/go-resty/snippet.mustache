@@ -1,0 +1,78 @@
+{{#hasAuthNote}}
+// {{{authNote}}}
+{{/hasAuthNote}}
+package main
+
+import (
+	"fmt"
+{{#isFile}}
+	"os"
+{{/isFile}}
+{{#insecure}}
+	"crypto/tls"
+{{/insecure}}
+{{#hasTimeout}}
+	"time"
+{{/hasTimeout}}
+{{#noRedirects}}
+	"net/http"
+{{/noRedirects}}
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+{{#natDigest}}
+	client.SetDigestAuth("{{#dq}}{{authUser}}{{/dq}}", "{{#dq}}{{authPass}}{{/dq}}")
+{{/natDigest}}
+{{#hasTimeout}}
+	client.SetTimeout({{timeoutMs}} * time.Millisecond)
+{{/hasTimeout}}
+{{#insecure}}
+	client.SetTLSClientConfig(&tls.Config{InsecureSkipVerify: true})
+{{/insecure}}
+{{#noRedirects}}
+	client.SetRedirectPolicy(resty.RedirectPolicyFunc(func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }))
+{{/noRedirects}}
+	req := client.R()
+{{#headers}}
+	req.SetHeader("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}")
+{{/headers}}
+{{#contentType}}
+	req.SetHeader("Content-Type", "{{#dq}}{{contentType}}{{/dq}}")
+{{/contentType}}
+{{#isText}}
+	req.SetBody("{{#dq}}{{body}}{{/dq}}")
+{{/isText}}
+{{#isForm}}
+	req.SetFormData(map[string]string{
+{{#form}}
+		"{{#dq}}{{name}}{{/dq}}": "{{#dq}}{{value}}{{/dq}}",
+{{/form}}
+	})
+{{/isForm}}
+{{#isMultipart}}
+{{#parts}}
+{{#isFile}}
+	req.SetFile("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{filePath}}{{/dq}}")
+{{/isFile}}
+{{^isFile}}
+	req.SetMultipartFormData(map[string]string{"{{#dq}}{{name}}{{/dq}}": "{{#dq}}{{value}}{{/dq}}"})
+{{/isFile}}
+{{/parts}}
+{{/isMultipart}}
+{{#isFile}}
+	data, err := os.ReadFile("{{#dq}}{{filePath}}{{/dq}}")
+	if err != nil {
+		panic(err)
+	}
+	req.SetBody(data)
+{{/isFile}}
+	res, err := req.Execute("{{method}}", "{{#dq}}{{url}}{{/dq}}")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}

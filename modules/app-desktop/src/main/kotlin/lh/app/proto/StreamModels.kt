@@ -8,9 +8,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import lh.app.vm.RequestTabModel
+import lh.app.vm.TlsFailureLookup
 import lh.exec.Direction
 import lh.exec.ResolvedRequest
 import lh.model.SseSpec
@@ -39,6 +41,8 @@ class WsModel(
     private val interpolate: (String) -> String = { it },
     /** Opens the session for the resolved spec under the resolved TLS trust policy (null = the engine default). */
     private val newSession: (WebSocketSpec, lh.model.TlsPolicy?) -> WebSocketSession = { s, tls -> WebSocketSession(s, tls = tls) },
+    /** Called for every received frame, in order, off the frame list's own collector (the session's per-message script hook). */
+    private val onReceived: (suspend (row: FrameRow, index: Int) -> Unit)? = null,
 ) {
     private val _state = MutableStateFlow<WsState>(WsState.Idle)
     val state: StateFlow<WsState> = _state
@@ -47,6 +51,9 @@ class WsModel(
     private val _error = MutableStateFlow<String?>(null)
     /** Last problem as one line (connect failure, undecodable payload, send while closed); null when there is none. */
     val error: StateFlow<String?> = _error
+    private val _tlsFailure = MutableStateFlow<lh.exec.TlsFailure?>(null)
+    /** Set when the connect failed because the server's certificate is not trusted: the editor shows the trust card. */
+    val tlsFailure: StateFlow<lh.exec.TlsFailure?> = _tlsFailure
 
     @Volatile private var session: WebSocketSession? = null
     @Volatile private var mirrorRun = false
@@ -56,41 +63,55 @@ class WsModel(
     val connected: Boolean get() = _state.value is WsState.Open
     val active: Boolean get() = job?.isActive == true
 
+    private var hookedWs = 0
+    private val hookLockWs = kotlinx.coroutines.sync.Mutex()
+
+    /** Hands every received frame of [s] not yet seen to the script hook, in order (also the ones that arrived just before the end). */
+    private suspend fun drainWs(hook: suspend (FrameRow, Int) -> Unit, s: WebSocketSession) = hookLockWs.withLock {
+        val ins = s.history().filter { it.direction == Direction.IN }
+        while (hookedWs < ins.size) { val f = ins[hookedWs]; hookedWs++; hook(row(f), hookedWs) }
+    }
+
     fun connect(): Job {
         job?.cancel(); session?.cancel(); session = null
-        mirrorRun = false
-        _frames.value = emptyList(); _error.value = null
+        mirrorRun = false; hookedWs = 0
+        _frames.value = emptyList(); _error.value = null; _tlsFailure.value = null
         _state.value = WsState.Connecting(1)
         return scope.launch(Dispatchers.IO) {
             var policy: lh.model.TlsPolicy? = null
             val spec = try {
                 resolve().also { policy = it.tls }.request.websocket ?: throw ResolveException("the request has no websocket section")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
-            } catch (e: Exception) { fail(e.message ?: e.toString()); return@launch }
+            } catch (e: Exception) { fail(e.message ?: e.toString(), (e as? ResolveException)?.tls); return@launch }
             if (spec.url.isBlank()) { fail("enter the WebSocket URL first"); return@launch }
             val s = try { newSession(spec, policy) } catch (e: Exception) { fail(e.message ?: e.toString()); return@launch }
             session = s
             val watchers = listOf(
                 launch { s.state.collect { _state.value = it } },
                 launch { s.frames.collect { f -> _frames.update { (it + row(f)).let { l -> if (l.size > MAX_ROWS) l.drop(l.size - MAX_ROWS) else l } } } },
-            )
+            ) + listOfNotNull(onReceived?.let { hook -> launch { s.frames.collect { drainWs(hook, s) } } })
             try {
-                try { s.connect() } catch (e: WsConnectException) { _error.value = ProtoRuns.oneLine(e.message ?: "could not connect") }
+                try { s.connect() } catch (e: WsConnectException) {
+                    _error.value = ProtoRuns.oneLine(e.message ?: "could not connect")
+                    TlsFailureLookup.find(e, spec.url)?.let { _tlsFailure.value = it }
+                }
                 s.awaitEnd()
+                // frames that arrived just before the end still reach the script hook before the watchers stop
+                onReceived?.let { hook -> drainWs(hook, s) }
             } finally {
                 watchers.forEach { it.cancel() }
                 if (session === s) {
                     // the flows are asynchronous: settle on what the session itself recorded
                     s.history().takeIf { it.size >= _frames.value.size && it.size <= MAX_ROWS }?.let { h -> _frames.value = h.map(::row) }
                     _state.value = s.state.value
-                    (s.state.value as? WsState.Failed)?.let { _error.value = ProtoRuns.oneLine(it.error) }
+                    (s.state.value as? WsState.Failed)?.let { _error.value = ProtoRuns.oneLine(it.error); it.tls?.let { t -> _tlsFailure.value = t } }
                 }
                 s.cancel()
             }
         }.also { job = it }
     }
 
-    private fun fail(message: String) { val m = ProtoRuns.oneLine(message); _error.value = m; _state.value = WsState.Failed(m) }
+    private fun fail(message: String, tls: lh.exec.TlsFailure? = null) { val m = ProtoRuns.oneLine(message); _error.value = m; _tlsFailure.value = tls; _state.value = WsState.Failed(m, tls) }
 
     /** Closes the connection gracefully (code 1000). */
     fun disconnect(): Job = scope.launch(Dispatchers.IO) { session?.close() }
@@ -120,7 +141,7 @@ class WsModel(
     fun clear() { _frames.value = emptyList() }
 
     /** The next frames shown come from a runner run of this tab (Run button), not from the interactive session. */
-    fun followRun() { session?.cancel(); session = null; job?.cancel(); _state.value = WsState.Idle; _frames.value = emptyList(); _error.value = null; mirrorRun = true }
+    fun followRun() { session?.cancel(); session = null; job?.cancel(); _state.value = WsState.Idle; _frames.value = emptyList(); _error.value = null; _tlsFailure.value = null; mirrorRun = true }
 
     fun close() { mirror.cancel(); job?.cancel(); session?.cancel() }
 
@@ -151,6 +172,8 @@ class SseModel(
     private val scope: CoroutineScope,
     private val resolve: suspend () -> ResolvedRequest,
     private val newSession: (SseSpec, CoroutineScope, lh.model.TlsPolicy?) -> SseSession = { s, sc, tls -> SseSession(s, sc, lh.sse.SseClient(tls = tls)) },
+    /** Called for every received event, in order (the session's per-message script hook). */
+    private val onReceived: (suspend (event: SseEvent, index: Int) -> Unit)? = null,
 ) {
     private val _state = MutableStateFlow<SseState>(SseState.Idle)
     val state: StateFlow<SseState> = _state
@@ -161,6 +184,9 @@ class SseModel(
     val info: StateFlow<String> = _info
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
+    private val _tlsFailure = MutableStateFlow<lh.exec.TlsFailure?>(null)
+    /** Set when the stream failed because the server's certificate is not trusted: the editor shows the trust card. */
+    val tlsFailure: StateFlow<lh.exec.TlsFailure?> = _tlsFailure
 
     @Volatile private var session: SseSession? = null
     @Volatile private var sessionScope: CoroutineScope? = null
@@ -175,20 +201,21 @@ class SseModel(
     fun connect(): Job {
         halt()
         mirrorRun = false
-        _events.value = emptyList(); _error.value = null; _info.value = ""
+        _events.value = emptyList(); _error.value = null; _info.value = ""; _tlsFailure.value = null
         _state.value = SseState.Connecting(1)
         return scope.launch(Dispatchers.IO) {
             var policy: lh.model.TlsPolicy? = null
             val spec = try {
                 resolve().also { policy = it.tls }.request.sse ?: throw ResolveException("the request has no sse section")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
-            } catch (e: Exception) { fail(e.message ?: e.toString()); return@launch }
+            } catch (e: Exception) { fail(e.message ?: e.toString(), (e as? ResolveException)?.tls); return@launch }
             if (spec.url.isBlank()) { fail("enter the stream URL first"); return@launch }
             val child = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job) + Dispatchers.IO)
             val s = newSession(spec, child, policy)
             session = s; sessionScope = child
             var retryMs: Long? = null
             var attempt = 1
+            hooked = 0L; hookedCount = 0
             fun info(extra: String = "") {
                 val last = s.events.value.lastOrNull { it.id != null }?.id ?: spec.lastEventId
                 _info.value = listOfNotNull(
@@ -197,8 +224,9 @@ class SseModel(
                 ).joinToString("  ·  ")
             }
             val watchers = listOf(
-                launch { s.state.collect { _state.value = it; if (it is SseState.Failed) _error.value = ProtoRuns.oneLine(it.error) } },
+                launch { s.state.collect { _state.value = it; if (it is SseState.Failed) { _error.value = ProtoRuns.oneLine(it.error); it.tls?.let { t -> _tlsFailure.value = t } } } },
                 launch { s.events.collect { _events.value = it } },
+                *listOfNotNull(onReceived?.let { launch { drainReceived(s) } }).toTypedArray(),
                 launch {
                     s.signals.collect { sig ->
                         when (sig) {
@@ -216,6 +244,8 @@ class SseModel(
             try {
                 s.start()
                 s.join()
+                // events that arrived just before the end are still handed to the script hook before the watchers stop
+                if (onReceived != null) drainReceived(s, untilEnd = true)
             } finally {
                 if (session === s) { _events.value = s.events.value; _state.value = s.state.value.let { if (it is SseState.Connecting || it is SseState.Open || it is SseState.Reconnecting) SseState.Idle else it } }
                 watchers.forEach { it.cancel() }
@@ -223,7 +253,18 @@ class SseModel(
         }.also { job = it }
     }
 
-    private fun fail(message: String) { val m = ProtoRuns.oneLine(message); _error.value = m; _state.value = SseState.Failed(m) }
+    private fun fail(message: String, tls: lh.exec.TlsFailure? = null) { val m = ProtoRuns.oneLine(message); _error.value = m; _tlsFailure.value = tls; _state.value = SseState.Failed(m, tls) }
+
+    private var hooked = 0L
+    private var hookedCount = 0
+    private val hookLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Hands every not yet seen event of [s] to the script hook, in order; with [untilEnd] only what is already there. */
+    private suspend fun drainReceived(s: SseSession, untilEnd: Boolean = false) {
+        val hook = onReceived ?: return
+        suspend fun pass(l: List<SseEvent>) = hookLock.withLock { for (e in l) if (e.seq > hooked) { hooked = e.seq; hook(e, ++hookedCount) } }
+        if (untilEnd) pass(s.events.value) else s.events.collect { pass(it) }
+    }
 
     /** Stops the stream; received events stay in the list. */
     fun stop(): Job = scope.launch(Dispatchers.IO) { session?.stop() }
@@ -232,7 +273,7 @@ class SseModel(
 
     fun clear() { session?.clear(); _events.value = emptyList() }
 
-    fun followRun() { halt(); _state.value = SseState.Idle; _events.value = emptyList(); _error.value = null; _info.value = ""; mirrorRun = true }
+    fun followRun() { halt(); _state.value = SseState.Idle; _events.value = emptyList(); _error.value = null; _tlsFailure.value = null; _info.value = ""; mirrorRun = true }
 
     fun close() { mirror.cancel(); halt() }
 

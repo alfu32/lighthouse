@@ -1,0 +1,63 @@
+{{#hasAuthNote}}
+// {{{authNote}}}
+{{/hasAuthNote}}
+import { request{{#isMultipart}}, FormData{{/isMultipart}}{{#insecure}}, Agent{{/insecure}} } from 'undici';
+{{#isFile}}
+import { readFile } from 'node:fs/promises';
+{{/isFile}}
+{{#isMultipart}}
+import { readFile } from 'node:fs/promises';
+
+const form = new FormData();
+{{#parts}}
+{{#isFile}}
+form.append('{{#sq}}{{name}}{{/sq}}', new Blob([await readFile('{{#sq}}{{filePath}}{{/sq}}')]{{#hasContentType}}, { type: '{{#sq}}{{contentType}}{{/sq}}' }{{/hasContentType}}), '{{#sq}}{{fileName}}{{/sq}}');
+{{/isFile}}
+{{^isFile}}
+form.append('{{#sq}}{{name}}{{/sq}}', '{{#sq}}{{value}}{{/sq}}');
+{{/isFile}}
+{{/parts}}
+{{/isMultipart}}
+
+const { statusCode, body } = await request('{{#sq}}{{url}}{{/sq}}', {
+  method: '{{method}}',
+{{#noRedirects}}
+  maxRedirections: 0,
+{{/noRedirects}}
+{{^noRedirects}}
+  maxRedirections: 10,
+{{/noRedirects}}
+{{#hasTimeout}}
+  bodyTimeout: {{timeoutMs}},
+  headersTimeout: {{timeoutMs}},
+{{/hasTimeout}}
+{{#insecure}}
+  dispatcher: new Agent({ connect: { rejectUnauthorized: false } }),
+{{/insecure}}
+  headers: {
+{{#headers}}
+    '{{#sq}}{{name}}{{/sq}}': '{{#sq}}{{value}}{{/sq}}',
+{{/headers}}
+{{#contentType}}
+    'Content-Type': '{{#sq}}{{contentType}}{{/sq}}',
+{{/contentType}}
+  },
+{{#isText}}
+  body: '{{#sq}}{{body}}{{/sq}}',
+{{/isText}}
+{{#isForm}}
+  body: new URLSearchParams([
+{{#form}}
+    ['{{#sq}}{{name}}{{/sq}}', '{{#sq}}{{value}}{{/sq}}'],
+{{/form}}
+  ]).toString(),
+{{/isForm}}
+{{#isMultipart}}
+  body: form,
+{{/isMultipart}}
+{{#isFile}}
+  body: await readFile('{{#sq}}{{filePath}}{{/sq}}'),
+{{/isFile}}
+});
+console.log(statusCode);
+console.log(await body.text());

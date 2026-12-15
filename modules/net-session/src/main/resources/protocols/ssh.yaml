@@ -1,0 +1,54 @@
+id: ssh
+name: SSH banner and KEXINIT inspection
+rfc: RFC 4253 (SSH transport layer), RFC 4250
+defaultPort: 22
+status: handshake
+summary: Exchanges the identification strings and reads the server's SSH_MSG_KEXINIT, reporting the server software and its key exchange, host key, cipher, MAC and compression lists.
+coverage: Handshake only. No key exchange, no encryption, no authentication; the session ends with SSH_MSG_DISCONNECT. SSH-1 servers are reported but not inspected further.
+session:
+  export: [ssh.software, ssh.kex, ssh.hostKeys, ssh.ciphers, ssh.macs]
+  params:
+    - {name: clientBanner, default: SSH-2.0-LighthouseProbe, description: Identification string sent to the server (without the line end)}
+  states:
+    - name: banner
+      framing: 'delimiter:\n'
+      steps:
+        - {op: send, name: identification, payload: '${clientBanner}\r\n'}
+        - op: expect
+          name: server identification
+          regex: '^SSH-(\d+\.\d+)-(\S+)(?: ([^\r\n]*))?'
+          skip: '^(?!SSH-)'
+          captures:
+            - {var: ssh.banner, regex: '^(SSH-[^\r\n]*)'}
+            - {var: ssh.protocol, group: "1"}
+            - {var: ssh.software, group: "2"}
+            - {var: ssh.comment, group: "3"}
+        - {op: assert, name: SSH protocol 2.0 (or 1.99 compatibility), when: '${ssh.protocol} matches ^(2\.0|1\.99)$', required: true, goto: kexinit}
+    - name: kexinit
+      framing: 'length:0,4,be,0'
+      steps:
+        - op: expect
+          name: SSH_MSG_KEXINIT
+          hex: '?? ?? ?? ?? ?? 14'
+          otherwise: unexpected
+          captures:
+            - {var: ssh.cookie, offset: "6", length: "16", as: hex}
+            - {var: kl0, offset: '22', length: "4", as: uint}
+            - {var: ssh.kex, offset: '26', length: '${kl0}', as: text}
+            - {var: kl1, offset: '26+${kl0}', length: "4", as: uint}
+            - {var: ssh.hostKeys, offset: '30+${kl0}', length: '${kl1}', as: text}
+            - {var: kl2, offset: '30+${kl0}+${kl1}', length: "4", as: uint}
+            - {var: ssh.ciphers, offset: '34+${kl0}+${kl1}', length: '${kl2}', as: text}
+            - {var: kl3, offset: '34+${kl0}+${kl1}+${kl2}', length: "4", as: uint}
+            - {var: ssh.ciphersServerToClient, offset: '38+${kl0}+${kl1}+${kl2}', length: '${kl3}', as: text}
+            - {var: kl4, offset: '38+${kl0}+${kl1}+${kl2}+${kl3}', length: "4", as: uint}
+            - {var: ssh.macs, offset: '42+${kl0}+${kl1}+${kl2}+${kl3}', length: '${kl4}', as: text}
+            - {var: kl5, offset: '42+${kl0}+${kl1}+${kl2}+${kl3}+${kl4}', length: "4", as: uint}
+            - {var: ssh.macsServerToClient, offset: '46+${kl0}+${kl1}+${kl2}+${kl3}+${kl4}', length: '${kl5}', as: text}
+            - {var: kl6, offset: '46+${kl0}+${kl1}+${kl2}+${kl3}+${kl4}+${kl5}', length: "4", as: uint}
+            - {var: ssh.compression, offset: '50+${kl0}+${kl1}+${kl2}+${kl3}+${kl4}+${kl5}', length: '${kl6}', as: text}
+        - {op: send, name: SSH_MSG_DISCONNECT, encoding: hex, payload: '00000014 06 01 0000000b 00000000 00000000 000000000000'}
+    - name: unexpected
+      steps:
+        - {op: match, encoding: hex, value: '${last.hex}', captures: [{var: ssh.message, offset: "5", length: "1", as: uint}, {var: ssh.reason, regex: '([ -~]{4,})'}]}
+        - {op: fail, message: 'the server sent SSH message ${ssh.message} instead of KEXINIT (${ssh.reason})'}

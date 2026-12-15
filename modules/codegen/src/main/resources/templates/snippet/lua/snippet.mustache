@@ -1,0 +1,67 @@
+{{#hasAuthNote}}
+-- {{{authNote}}}
+{{/hasAuthNote}}
+local ltn12 = require("ltn12")
+
+local url = "{{#dq}}{{url}}{{/dq}}"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+{{#hasTimeout}}
+http.TIMEOUT = {{timeoutSec}}
+{{/hasTimeout}}
+{{#isTextual}}
+local body = "{{#dq}}{{body}}{{/dq}}"
+{{/isTextual}}
+{{#isFile}}
+local f = assert(io.open("{{#dq}}{{filePath}}{{/dq}}", "rb"))
+local body = f:read("*a")
+f:close()
+{{/isFile}}
+{{#isMultipart}}
+local boundary = "----LighthouseBoundary"
+local body = ""
+{{#parts}}
+{{#isFile}}
+do
+  local f = assert(io.open("{{#dq}}{{filePath}}{{/dq}}", "rb"))
+  body = body .. "--" .. boundary .. "\r\nContent-Disposition: form-data; name=\"{{#dq}}{{name}}{{/dq}}\"; filename=\"{{#dq}}{{fileName}}{{/dq}}\"\r\nContent-Type: {{#hasContentType}}{{#dq}}{{contentType}}{{/dq}}{{/hasContentType}}{{^hasContentType}}application/octet-stream{{/hasContentType}}\r\n\r\n" .. f:read("*a") .. "\r\n"
+  f:close()
+end
+{{/isFile}}
+{{^isFile}}
+body = body .. "--" .. boundary .. "\r\nContent-Disposition: form-data; name=\"{{#dq}}{{name}}{{/dq}}\"\r\n\r\n{{#dq}}{{value}}{{/dq}}\r\n"
+{{/isFile}}
+{{/parts}}
+body = body .. "--" .. boundary .. "--\r\n"
+{{/isMultipart}}
+local headers = {
+{{#headers}}
+  ["{{#dq}}{{name}}{{/dq}}"] = "{{#dq}}{{value}}{{/dq}}",
+{{/headers}}
+{{#contentType}}
+  ["Content-Type"] = "{{#dq}}{{contentType}}{{/dq}}",
+{{/contentType}}
+{{#isMultipart}}
+  ["Content-Type"] = "multipart/form-data; boundary=" .. boundary,
+{{/isMultipart}}
+{{#hasBody}}
+  ["Content-Length"] = tostring(#body),
+{{/hasBody}}
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "{{method}}",
+  headers = headers,
+{{#hasBody}}
+  source = ltn12.source.string(body),
+{{/hasBody}}
+  sink = ltn12.sink.table(response),
+{{#noRedirects}}
+  redirect = false,
+{{/noRedirects}}
+{{#insecure}}
+  verify = "none",
+{{/insecure}}
+})
+print(status)
+print(table.concat(response))

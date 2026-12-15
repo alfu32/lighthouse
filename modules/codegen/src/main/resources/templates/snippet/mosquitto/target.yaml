@@ -1,0 +1,8 @@
+name: mosquitto
+kind: snippet
+language: shell
+title: "mosquitto_pub / mosquitto_sub"
+description: "mosquitto_pub / mosquitto_sub request snippet"
+files:
+  - template: snippet.mustache
+    output: request.sh

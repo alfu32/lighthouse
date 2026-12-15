@@ -73,11 +73,13 @@ object AiEdits {
 
     fun models(provider: String): List<String> = when (provider) {
         "anthropic" -> listOf("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")
+        "gemini" -> listOf("gemini-2.5-pro", "gemini-2.5-flash")
         else -> emptyList()
     }
 
     fun defaultBase(provider: String): String = when (provider) {
         "anthropic" -> "https://api.anthropic.com"
+        "gemini" -> "https://generativelanguage.googleapis.com"
         "raw" -> "URL of the endpoint"
         else -> "https://api.openai.com/v1  ·  Ollama http://127.0.0.1:11434/v1"
     }
@@ -271,7 +273,7 @@ class AiPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Uni
         } finally { updating = was }
     }
 
-    companion object { val PROVIDERS = listOf("anthropic", "openai", "openai-responses", "raw") }
+    companion object { val PROVIDERS = listOf("anthropic", "openai", "openai-responses", "gemini", "raw") }
 }
 
 /** What the output view shows of a finished run, parsed from the engine's normalized view (`lh-ai` response header). */

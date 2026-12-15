@@ -154,4 +154,74 @@ class TlsRunTest {
             assertTrue(srv.auth.contains("Bearer tok"))
         }
     }
+
+    // ---- items 3 and 5: the policy of the request being run reaches OAuth and script calls; trust failures stay structured ----
+
+    @Test fun `oauth token calls use the full policy of the request, folder included`() {
+        Https(cert).use { srv ->
+            val cfg = mapOf("grant_type" to "client_credentials", "access_token_url" to "${srv.base}/token", "client_id" to "cid", "client_secret" to "sec")
+            fun runOf(req: lh.model.Request, folder: String?, events: MutableList<ExecEvent>? = null): lh.report.ItemResult {
+                val engines = Engines.default(HttpEngineConfig(cookieStore = null))
+                // the token client itself is strict (default policy): only the policy of the request being run can let it through
+                val oauth = OAuthRuntime(EngineTokenHttp(engines.getValue("http")), "c")
+                val config = CollectionConfig(name = "c", baseUrl = srv.base, auth = AuthSpec.OAuth2(cfg))
+                val col = if (folder == null) buildCollection(tmp.resolve("c-${System.nanoTime()}"), config, root = listOf(req))
+                    else buildCollection(tmp.resolve("c-${System.nanoTime()}"), config, folders = mapOf(folder to (FolderMeta(tls = TlsConfig(verify = false)) to listOf(req))))
+                return run(col, events = events, runner = Runner(engines, auth = AuthApplier(oauth))).items.single()
+            }
+            val inside = runOf(get("in", "/in"), "open")
+            assertNull(inside.error, "the folder's verify:false reaches the token call")
+            assertTrue(srv.auth.contains("Bearer tok"))
+            // the request outside the folder fails on trust while fetching the token; the failure stays structured on the event
+            srv.paths.clear()
+            val events = ArrayList<ExecEvent>()
+            val strict = runOf(get("strict", "/strict"), null, events)
+            assertTrue(strict.error!!.startsWith("auth failed:"), strict.error)
+            assertTrue(srv.paths.isEmpty())
+            val failed = events.filterIsInstance<ExecEvent.Failed>().single()
+            assertEquals(TlsFailureReason.SELF_SIGNED, failed.tls?.reason)
+            assertEquals(lh.tls.CertUtil.sha256(cert.certificate), failed.tls!!.chain.single().sha256)
+        }
+    }
+
+    @Test fun `oauth discovery and tokens trust a certificate listed by the request layer`() {
+        Https(cert).use { srv ->
+            val pem = tmp.resolve("dev.pem").also { Files.writeString(it, cert.certificatePem()) }
+            val cfg = mapOf("grant_type" to "client_credentials", "access_token_url" to "${srv.base}/token", "client_id" to "cid", "client_secret" to "sec")
+            val engines = Engines.default(HttpEngineConfig(cookieStore = null))
+            val oauth = OAuthRuntime(EngineTokenHttp(engines.getValue("http")), "c")
+            val own = get("own", "/own", http = HttpSpec("GET", "/own", options = HttpOptions(tls = TlsConfig(trustedCerts = listOf(pem.toString())))))
+            val col = buildCollection(tmp.resolve("c"), CollectionConfig(name = "c", baseUrl = srv.base, auth = AuthSpec.OAuth2(cfg)), root = listOf(own))
+            val report = run(col, runner = Runner(engines, auth = AuthApplier(oauth)))
+            assertTrue(report.passed, report.items.mapNotNull { it.error }.toString())
+        }
+    }
+
+    @Test fun `requests sent by scripts get the policy of the request being run`() {
+        Https(cert).use { srv ->
+            val pem = tmp.resolve("dev.pem").also { Files.writeString(it, cert.certificatePem()) }
+            val hooks = FakeHooks { ScriptOutcome.EMPTY }
+            val col = buildCollection(tmp.resolve("c"), CollectionConfig(name = "c", baseUrl = srv.base),
+                root = listOf(get("plain", "/p", scripts = lh.model.Scripts(pre = "x"))),
+                folders = mapOf("open" to (FolderMeta(tls = TlsConfig(verify = false, trustedCerts = listOf(pem.toString()))) to listOf(get("in", "/in", scripts = lh.model.Scripts(pre = "x"))))))
+            run(col, RunOptions(scriptsTrusted = true), runner = Runner(Engines.default(HttpEngineConfig(cookieStore = null)), hooks = hooks))
+            val byName = hooks.calls.associateBy { it.requestName }
+            assertTrue(byName.getValue("plain").tls!!.verify)
+            val inside = byName.getValue("in").tls!!
+            assertFalse(inside.verify); assertEquals(listOf(pem.toString()), inside.trustedCerts)
+        }
+    }
+
+    @Test fun `the script http bridge judges certificates by the policy it is given`() {
+        Https(cert).use { srv ->
+            val pem = tmp.resolve("dev.pem").also { Files.writeString(it, cert.certificatePem()) }
+            val engine = Engines.default(HttpEngineConfig(cookieStore = null)).getValue("http")
+            val bridge = EngineHttpBridge(engine)
+            fun call(b: lh.script.api.HttpBridge) = runBlocking { b.send(lh.script.api.BridgeRequest("${srv.base}/x", "GET", emptyList(), null)) }
+            val refused = runCatching { call(bridge) }.exceptionOrNull()
+            assertNotNull(refused, "strict by default")
+            assertEquals(200, call(bridge.withPolicy(TlsPolicy(trustedCerts = listOf(pem.toString())))).status)
+            assertEquals(200, call(bridge.withPolicy(TlsPolicy(verify = false))).status)
+        }
+    }
 }

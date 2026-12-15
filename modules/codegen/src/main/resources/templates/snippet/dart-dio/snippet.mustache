@@ -1,0 +1,63 @@
+{{#hasAuthNote}}
+// {{{authNote}}}
+{{/hasAuthNote}}
+import 'package:dio/dio.dart';
+{{#isFile}}
+import 'dart:io';
+{{/isFile}}
+
+Future<void> main() async {
+  final dio = Dio();
+{{#isMultipart}}
+  final data = FormData.fromMap({
+{{#parts}}
+{{#isFile}}
+    '{{#dart}}{{name}}{{/dart}}': await MultipartFile.fromFile('{{#dart}}{{filePath}}{{/dart}}', filename: '{{#dart}}{{fileName}}{{/dart}}'),
+{{/isFile}}
+{{^isFile}}
+    '{{#dart}}{{name}}{{/dart}}': '{{#dart}}{{value}}{{/dart}}',
+{{/isFile}}
+{{/parts}}
+  });
+{{/isMultipart}}
+  final response = await dio.request<String>(
+    '{{#dart}}{{url}}{{/dart}}',
+{{#isText}}
+    data: '{{#dart}}{{body}}{{/dart}}',
+{{/isText}}
+{{#isForm}}
+    data: {
+{{#form}}
+      '{{#dart}}{{name}}{{/dart}}': '{{#dart}}{{value}}{{/dart}}',
+{{/form}}
+    },
+{{/isForm}}
+{{#isMultipart}}
+    data: data,
+{{/isMultipart}}
+{{#isFile}}
+    data: File('{{#dart}}{{filePath}}{{/dart}}').openRead(),
+{{/isFile}}
+    options: Options(
+      method: '{{method}}',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+{{#noRedirects}}
+      followRedirects: false,
+{{/noRedirects}}
+{{#hasTimeout}}
+      receiveTimeout: const Duration(milliseconds: {{timeoutMs}}),
+{{/hasTimeout}}
+      headers: {
+{{#headers}}
+        '{{#dart}}{{name}}{{/dart}}': '{{#dart}}{{value}}{{/dart}}',
+{{/headers}}
+{{#contentType}}
+        'Content-Type': '{{#dart}}{{contentType}}{{/dart}}',
+{{/contentType}}
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}

@@ -53,6 +53,18 @@ Semantics:
 - **Secrets.** `{ secret: true }` marks a write; secret values are redacted from reports and logs, and an overwrite keeps the flag.
 - **Untrusted collections** run no scripts, so they never reach this API.
 
+## Streams and AI conversations
+
+* `lh.response.frames` (post-response and test scripts of streaming protocols: WebSocket, SSE, MQTT, Socket.IO, GraphQL
+  subscriptions, gRPC streams, raw sockets, MCP, AI streams): every frame of the exchange in order, **both directions**, as
+  `{ index, direction ("in" | "out"), time (ms since the start), type, size, event, id, meta, data }` with `text()`, `json()`
+  and `bytes()`. `type` is the frame kind (`text`/`binary` for WebSocket and unknown frames, `event` for SSE and Socket.IO,
+  `publish` for MQTT); `event` and `id` are set where the protocol has them (SSE `event:`/`id:`, Socket.IO event name); `meta` has
+  the protocol's own fields (MQTT `topic`, `qos`). `data` is the text, `undefined` for binary frames (`binary: true`).
+  The array is bounded like the response body (10 000 frames, 16 MB). `lh.response.json()` stays the array of received data.
+* `lh.ai.onToolCall(fn)` in pre-request scripts of `ai` requests: computes tool results in conversation mode
+  (docs/ai-mcp.md).
+
 ## Not supported (throws a clear error unless noted)
 - CryptoJS `AES/DES/TripleDES/RC4/Rabbit/PBKDF2/EvpKDF/SHA3/RIPEMD160/SHA224` (use `crypto.subtle` for HMAC/digest).
 - `cheerio`, `node-fetch`, `fs`, `child_process`, `process`, `XMLHttpRequest`, any other npm package; ES-module `import`.

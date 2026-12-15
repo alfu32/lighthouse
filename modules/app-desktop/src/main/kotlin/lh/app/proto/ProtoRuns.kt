@@ -21,6 +21,11 @@ import lh.model.Scripts
 import lh.model.SseSpec
 import lh.model.WebSocketSpec
 import lh.runner.AuthApplier
+import lh.runner.NoScriptHooks
+import lh.runner.ScriptCall
+import lh.runner.ScriptHooks
+import lh.runner.ScriptOutcome
+import lh.runner.ScriptPhase
 import lh.runner.Plan
 import lh.runner.RunEvent
 import lh.runner.RunOptions
@@ -98,8 +103,13 @@ object ProtoFiles {
     }
 }
 
+/** Lets only the pre-request phase through: an interactive session runs the request's pre-request script, then connects. */
+internal class PreRequestOnly(private val inner: ScriptHooks) : ScriptHooks {
+    override suspend fun run(call: ScriptCall): ScriptOutcome = if (call.phase == ScriptPhase.PRE_REQUEST) inner.run(call) else ScriptOutcome.EMPTY
+}
+
 /** A request could not be resolved for an interactive session; [message] is one line. */
-class ResolveException(message: String) : RuntimeException(message)
+class ResolveException(message: String, /** Set when resolving failed on certificate trust (a token or discovery call of the auth setup). */ val tls: lh.exec.TlsFailure? = null) : RuntimeException(message)
 
 /**
  * Bridges the protocol editors to the SAME runner pipeline `lh run` uses. One-shot runs go through [AppController.send]; this
@@ -122,13 +132,15 @@ object ProtoRuns {
      * The request exactly as the runner would hand it to the protocol engine: inherited headers/auth/variables applied,
      * `{{...}}` (incl. `{{kp:...}}`) interpolated, file references made absolute, auth headers added, TLS policy attached.
      * Runs the runner with a capturing engine, so nothing touches the network (except an OAuth token fetch, as in a run).
-     * Scripts are not run: a session has no single response for them to inspect.
+     * Scripts are not run unless [preScripts] (the collection must be trusted, see [AppController.scriptsAllowed]): then only the
+     * PRE-REQUEST scripts run, as in a send, and their console output is passed to [onLog]. A session has no single response for the others.
      */
-    suspend fun resolve(controller: AppController, tab: RequestTabModel): ResolvedRequest {
+    suspend fun resolve(controller: AppController, tab: RequestTabModel, preScripts: Boolean = false, onLog: (String) -> Unit = {}): ResolvedRequest {
         val root = tab.collectionRoot
         val protocol = tab.draft.protocol
         var captured: ResolvedRequest? = null
         var failure: String? = null
+        var trust: lh.exec.TlsFailure? = null
         val capture = object : ProtocolEngine {
             override val id = protocol
             override val capabilities = emptySet<Capability>()
@@ -141,17 +153,18 @@ object ProtoRuns {
         val environment = controller.sessionVars.overlay(controller.activeEnvironment(tab), rootKey, envName)
         val options = RunOptions(
             environmentName = envName, vars = controller.sessionVars.runtime(), globals = controller.sessionVars.globals(),
-            scriptsTrusted = false, secretProviders = controller.secrets.providers(root),
+            scriptsTrusted = preScripts, secretProviders = controller.secrets.providers(root),
             tlsApp = controller.tls.appLayer(),   // app-level TLS settings must reach protocol sessions too
         )
         try {
-            Runner(mapOf(protocol to capture), auth = AuthApplier(controller.oauth.runtime(controller.oauthKey(root))))
+            Runner(mapOf(protocol to capture), if (preScripts) PreRequestOnly(controller.scripts.hooks { call, outcome -> controller.sessionVars.record(rootKey, envName, call, outcome) }) else NoScriptHooks, AuthApplier(controller.oauth.runtime(controller.oauthKey(root))))
                 .run(Plan(collection.copy(items = replace(collection.items, bare)), listOf(bare)), environment, options) { ev ->
-                    if (ev is RunEvent.Exec) (ev.event as? ExecEvent.Failed)?.let { if (failure == null) failure = it.error }
+                    if (ev is RunEvent.Exec && (ev.event as? ExecEvent.Log)?.level == "console") onLog((ev.event as ExecEvent.Log).text)
+                    if (ev is RunEvent.Exec) (ev.event as? ExecEvent.Failed)?.let { if (failure == null) { failure = it.error; trust = it.tls } }
                 }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) { failure = failure ?: oneLine(e.message ?: e.toString()) }
-        return captured ?: throw ResolveException(oneLine(failure ?: "the request could not be resolved"))
+        return captured ?: throw ResolveException(oneLine(failure ?: "the request could not be resolved"), trust)
     }
 
     private fun replace(items: List<lh.storage.Item>, item: lh.storage.RequestItem): List<lh.storage.Item> = items.map { i ->

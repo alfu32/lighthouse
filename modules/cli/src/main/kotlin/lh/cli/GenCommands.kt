@@ -18,12 +18,12 @@ class Gen : CliktCommand(name = "gen") {
 }
 
 class GenTargets : CliktCommand(name = "targets") {
-    override fun help(context: Context) = "List snippet, client, server and idp targets"
+    override fun help(context: Context) = "List snippet, client, server, idp and infra targets"
     private val generators by option("--generators", help = "directory with user templates (generators/<kind>/<name>/)").path()
     override fun run() {
         echo("snippet:")
         GenService.snippetTargets(generators).forEach { echo("  ${it.id.padEnd(20)} ${it.title}") }
-        for (kind in listOf("client", "server", "idp")) {
+        for (kind in listOf("client", "server", "idp", "infra")) {
             echo("$kind:")
             GenService.projectTargets(kind, generators).forEach { echo("  ${it.substringAfter('/')}") }
         }
@@ -63,8 +63,9 @@ class GenOAuthDefinition : CliktCommand(name = "oauth-definition") {
 
 class GenProject(private val kind: String) : CliktCommand(name = kind) {
     override fun help(context: Context) = when (kind) {
-        "client" -> "Generate an OAuth client project (token acquisition, refresh, interceptor) from a collection or oauth.definition.yaml"
+        "client" -> "Generate a client project (token acquisition, refresh, a typed function per request) from a collection or oauth.definition.yaml"
         "server" -> "Generate a resource-server project (JWT validation, scope guards) from a collection or oauth.definition.yaml"
+        "infra" -> "Generate infrastructure and test outputs (OpenAPI, load and API tests, CI workflows, Docker Compose, Envoy, nginx) from a collection or oauth.definition.yaml"
         else -> "Generate identity-provider configuration (Keycloak realm, client registration) from a collection or oauth.definition.yaml"
     }
     private val source by argument("source", help = "collection folder or oauth.definition.yaml").path(mustExist = true)
@@ -72,12 +73,15 @@ class GenProject(private val kind: String) : CliktCommand(name = kind) {
     private val out by option("--out", "-o", help = "output directory").path().required()
     private val options by option("--option", help = "target option key=value (repeatable)").multiple()
     private val env by option("--env", "-e", help = "environment used to resolve {{variables}} (collection source)")
+    private val collection by option("--collection", help = "collection folder whose requests (parameters, bodies, assertions) feed typed clients, tests and OpenAPI; implied when the source is a collection folder").path(mustExist = true, canBeFile = false)
     private val openapi by option("--openapi", help = "OpenAPI document merged into the definition").path(mustExist = true, canBeDir = false)
     private val generators by option("--generators", help = "directory with user templates").path()
     override fun run() {
         val opts = options.associate { kv -> if (!kv.contains('=')) throw UsageError("--option expects key=value, got '$kv'"); kv.substringBefore('=') to kv.substringAfter('=') }
         val def = GenService.definitionFrom(source, env, openapi, System.err)
-        val s = GenService.project(kind, def, target, out, opts, generators)
+        val requests = collection ?: source.takeIf { Files.isDirectory(it) }
+        val api = requests?.let { GenService.apiModel(it, env, System.err) }
+        val s = GenService.project(kind, def, target, out, opts, generators, api)
         s.written.forEach { echo("  wrote      $it") }
         s.unchanged.forEach { echo("  unchanged  $it") }
         s.diagnostics.forEach { echo("warning: $it", err = true) }
@@ -85,4 +89,4 @@ class GenProject(private val kind: String) : CliktCommand(name = kind) {
     }
 }
 
-fun genCommand(): CliktCommand = Gen().subcommands(GenTargets(), GenSnippet(), GenOAuthDefinition(), GenProject("client"), GenProject("server"), GenProject("idp"))
+fun genCommand(): CliktCommand = Gen().subcommands(GenTargets(), GenSnippet(), GenOAuthDefinition(), GenProject("client"), GenProject("server"), GenProject("idp"), GenProject("infra"))

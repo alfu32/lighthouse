@@ -32,6 +32,11 @@ data class MockDef(
     val fallback: ResponseDef? = null,
     /** HTTPS listener (FR-MOCK-07). Absent = plain HTTP. `tls: {}` = HTTPS with a generated self-signed certificate. */
     val tls: MockTlsDef? = null,
+    /**
+     * A TCP/UDP negotiation session in the server role (`role: server`) served instead of HTTP routes: the same state machine as
+     * the client role, run against every client that connects. [host] and [port] are the listen address. See docs/negotiation.md.
+     */
+    val session: lh.model.SessionSpec? = null,
 )
 
 /**

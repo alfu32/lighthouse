@@ -10,6 +10,7 @@ Exit codes: `0` success, `1` failed assertions or request errors, `2` usage or r
 - [`lh doctor`](#lh-doctor)
 - [`lh version`](#lh-version)
 - [`lh import`](#lh-import)
+- [`lh export`](#lh-export)
 - [`lh mock`](#lh-mock)
   - [`lh mock run`](#lh-mock-run)
   - [`lh mock start`](#lh-mock-start)
@@ -25,6 +26,7 @@ Exit codes: `0` success, `1` failed assertions or request errors, `2` usage or r
   - [`lh gen client`](#lh-gen-client)
   - [`lh gen server`](#lh-gen-server)
   - [`lh gen idp`](#lh-gen-idp)
+  - [`lh gen infra`](#lh-gen-infra)
 - [`lh tls`](#lh-tls)
   - [`lh tls inspect`](#lh-tls-inspect)
   - [`lh tls trust`](#lh-tls-trust)
@@ -36,6 +38,7 @@ Exit codes: `0` success, `1` failed assertions or request errors, `2` usage or r
   - [`lh net protocols`](#lh-net-protocols)
   - [`lh net show`](#lh-net-show)
   - [`lh net new`](#lh-net-new)
+  - [`lh net record`](#lh-net-record)
 
 ## `lh`
 
@@ -52,7 +55,9 @@ Commands:
            3 configuration error.
   doctor   Check the JVM, native libraries and cache directories (FR-RUN-11)
   version  Print the version
-  import   Import a Postman, Insomnia, Bruno, OpenAPI 3, WSDL or cURL file into a new Lighthouse collection
+  import   Import a Postman, Insomnia, Bruno, OpenAPI 3, WSDL, HAR or cURL file into a new Lighthouse
+           collection
+  export   Export a collection as Insomnia v4, Postman v2.1, Bruno, cURL commands or HAR 1.2
   mock     Run and manage mock servers (*.mock.yaml, saved examples, OpenAPI) and the mock OAuth/OIDC provider
   gen      Generate code: request snippets, the OAuth definition, client and server projects
   tls      Inspect server certificates and manage the certificates Lighthouse trusts
@@ -105,6 +110,9 @@ Options:
                                   {{idp.authorization_url}}, ...
   --parallel=<int>                run top-level folders concurrently with N workers; each folder gets isolated
                                   variables (default 1)
+  --parallel-requests=<int>       run individual requests concurrently with N workers, each with isolated
+                                  variables; refused when a script uses setNextRequest or writes variables
+                                  (default 1)
   -h, --help                      Show this message and exit
 
 Arguments:
@@ -138,11 +146,49 @@ Options:
 ```text
 Usage: lh import [<options>] <file>
 
-  Import a Postman, Insomnia, Bruno, OpenAPI 3, WSDL or cURL file into a new Lighthouse collection
+  Import a Postman, Insomnia, Bruno, OpenAPI 3, WSDL, HAR or cURL file into a new Lighthouse collection
 
 Options:
-  -o, --out=<path>  target collection folder
-  -h, --help        Show this message and exit
+  -o, --out=<path>      target collection folder
+  --keep-headers        HAR: keep browser-added headers (Host, Content-Length, Connection, Accept-Encoding,
+                        sec-*)
+  --keep-cookies        HAR: keep Cookie headers (their values become secret variables)
+  --only-xhr            HAR: keep only XHR/fetch/WebSocket/EventSource entries
+  --mime=<text>         HAR: keep entries whose response MIME type matches this glob (repeatable), e.g.
+                        application/json
+  --url-pattern=<text>  HAR: keep entries whose URL matches this regular expression
+  --host=<text>         HAR: keep entries for this host (repeatable; *.example.com allowed)
+  --status=<text>       HAR: keep entries with this response status (repeatable), e.g. 200, 2xx
+  --include-static      HAR: keep images, fonts, stylesheets and scripts (skipped by default)
+  --dedupe              HAR: merge identical requests; their responses become extra examples
+  --flat                HAR: one flat list in capture order instead of folders by page or host
+  --no-responses        HAR: do not save the captured responses as examples
+  --allow-refs-outside  OpenAPI/Swagger: also read file $refs that resolve outside the spec's directory (off
+                        by default)
+  --allow-remote-refs   OpenAPI/Swagger: fetch http(s) $ref targets (relative file refs are always read;
+                        remote ones are off by default)
+  -h, --help            Show this message and exit
+```
+
+## `lh export`
+
+```text
+Usage: lh export [<options>] <collection>
+
+  Export a collection as Insomnia v4, Postman v2.1, Bruno, cURL commands or HAR 1.2
+
+Options:
+  --format=(insomnia|postman|bruno|curl|har)  target format
+  -o, --out=<path>                            output file (a folder for bruno); standard output when omitted
+  -e, --env=<text>                            HAR: resolve {{variables}} with this environment (otherwise they
+                                              are left as written)
+  --include-secrets                           HAR: also write literal secrets (auth credentials,
+                                              Authorization/Cookie headers, secret variables); left out by
+                                              default
+  -h, --help                                  Show this message and exit
+
+Arguments:
+  <collection>  collection folder
 ```
 
 ## `lh mock`
@@ -264,12 +310,18 @@ Usage: lh mock idp [<options>]
   introspection)
 
 Options:
-  -c, --config=<path>  IdP config (YAML: clients, users, scopes, token lifetimes); defaults when omitted
-  -p, --port=<int>     listen port (overrides the config; 0 picks a free one)
-  --detach             run in the background; manage with `lh mock status|stop|logs`
-  --name=<text>        name in the background registry
-  --daemon             register in the background registry (used by --detach)
-  -h, --help           Show this message and exit
+  -c, --config=<path>   IdP config (YAML: clients, users, scopes, token lifetimes); defaults when omitted
+  -p, --port=<int>      listen port (overrides the config; 0 picks a free one)
+  --detach              run in the background; manage with `lh mock status|stop|logs`
+  --name=<text>         name in the background registry
+  --daemon              register in the background registry (used by --detach)
+  --tls                 serve HTTPS with a generated self-signed certificate (issuer and endpoints become
+                        https://)
+  --tls-cert=<path>     serve HTTPS with this PEM certificate (chain)
+  --tls-key=<path>      unencrypted PKCS#8 private key for --tls-cert
+  --export-cert=<path>  write the served certificate (PEM) to this file so clients can trust it (lh run
+                        --cacert FILE)
+  -h, --help            Show this message and exit
 ```
 
 ## `lh mock generate`
@@ -299,17 +351,19 @@ Options:
   -h, --help  Show this message and exit
 
 Commands:
-  targets           List snippet, client, server and idp targets
+  targets           List snippet, client, server, idp and infra targets
   snippet           Print one request as code (cURL, Kotlin, Python, ...). Secrets are hidden unless
                     --include-secrets
   oauth-definition  Extract oauth.definition.yaml from the collection's OAuth settings (never contains
                     secrets)
-  client            Generate an OAuth client project (token acquisition, refresh, interceptor) from a
-                    collection or oauth.definition.yaml
+  client            Generate a client project (token acquisition, refresh, a typed function per request) from
+                    a collection or oauth.definition.yaml
   server            Generate a resource-server project (JWT validation, scope guards) from a collection or
                     oauth.definition.yaml
   idp               Generate identity-provider configuration (Keycloak realm, client registration) from a
                     collection or oauth.definition.yaml
+  infra             Generate infrastructure and test outputs (OpenAPI, load and API tests, CI workflows,
+                    Docker Compose, Envoy, nginx) from a collection or oauth.definition.yaml
 ```
 
 ## `lh gen targets`
@@ -317,7 +371,7 @@ Commands:
 ```text
 Usage: lh gen targets [<options>]
 
-  List snippet, client, server and idp targets
+  List snippet, client, server, idp and infra targets
 
 Options:
   --generators=<path>  directory with user templates (generators/<kind>/<name>/)
@@ -366,7 +420,7 @@ Arguments:
 ```text
 Usage: lh gen client [<options>] <source>
 
-  Generate an OAuth client project (token acquisition, refresh, interceptor) from a collection or
+  Generate a client project (token acquisition, refresh, a typed function per request) from a collection or
   oauth.definition.yaml
 
 Options:
@@ -374,6 +428,8 @@ Options:
   -o, --out=<path>     output directory
   --option=<text>      target option key=value (repeatable)
   -e, --env=<text>     environment used to resolve {{variables}} (collection source)
+  --collection=<path>  collection folder whose requests (parameters, bodies, assertions) feed typed clients,
+                       tests and OpenAPI; implied when the source is a collection folder
   --openapi=<path>     OpenAPI document merged into the definition
   --generators=<path>  directory with user templates
   -h, --help           Show this message and exit
@@ -394,6 +450,8 @@ Options:
   -o, --out=<path>     output directory
   --option=<text>      target option key=value (repeatable)
   -e, --env=<text>     environment used to resolve {{variables}} (collection source)
+  --collection=<path>  collection folder whose requests (parameters, bodies, assertions) feed typed clients,
+                       tests and OpenAPI; implied when the source is a collection folder
   --openapi=<path>     OpenAPI document merged into the definition
   --generators=<path>  directory with user templates
   -h, --help           Show this message and exit
@@ -415,6 +473,31 @@ Options:
   -o, --out=<path>     output directory
   --option=<text>      target option key=value (repeatable)
   -e, --env=<text>     environment used to resolve {{variables}} (collection source)
+  --collection=<path>  collection folder whose requests (parameters, bodies, assertions) feed typed clients,
+                       tests and OpenAPI; implied when the source is a collection folder
+  --openapi=<path>     OpenAPI document merged into the definition
+  --generators=<path>  directory with user templates
+  -h, --help           Show this message and exit
+
+Arguments:
+  <source>  collection folder or oauth.definition.yaml
+```
+
+## `lh gen infra`
+
+```text
+Usage: lh gen infra [<options>] <source>
+
+  Generate infrastructure and test outputs (OpenAPI, load and API tests, CI workflows, Docker Compose, Envoy,
+  nginx) from a collection or oauth.definition.yaml
+
+Options:
+  -t, --target=<text>  target (see `lh gen targets`)
+  -o, --out=<path>     output directory
+  --option=<text>      target option key=value (repeatable)
+  -e, --env=<text>     environment used to resolve {{variables}} (collection source)
+  --collection=<path>  collection folder whose requests (parameters, bodies, assertions) feed typed clients,
+                       tests and OpenAPI; implied when the source is a collection folder
   --openapi=<path>     OpenAPI document merged into the definition
   --generators=<path>  directory with user templates
   -h, --help           Show this message and exit
@@ -553,6 +636,8 @@ Commands:
   protocols  List the bundled well-known protocols (SMTP, IMAP, DNS, PostgreSQL, ...).
   show       Show one protocol: coverage, parameters, exported variables and states.
   new        Create a `session` request from a library protocol.
+  record     Record a conversation: relay a local port to a server (plain TCP; TLS is passed through unparsed)
+             and write the first connection as a session.
 ```
 
 ## `lh net protocols`
@@ -598,4 +683,22 @@ Options:
 
 Arguments:
   <protocol>  Protocol id from `lh net protocols`.
+```
+
+## `lh net record`
+
+```text
+Usage: lh net record [<options>]
+
+  Record a conversation: relay a local port to a server (plain TCP; TLS is passed through unparsed) and write
+  the first connection as a session.
+
+Options:
+  --listen=<text>          Local address to listen on, host:port (port 0 picks a free one).
+  --to=<text>              Server to relay to, host:port.
+  -o, --output=<path>      Session request file to write. Prints to stdout when omitted.
+  --name=<text>            Request name. Default: Recorded session host:port.
+  --max-connections=<int>  Stop after this many connections have closed (only the first is recorded).
+  --force                  Overwrite an existing file.
+  -h, --help               Show this message and exit
 ```

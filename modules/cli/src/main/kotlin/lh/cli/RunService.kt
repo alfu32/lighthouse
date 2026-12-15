@@ -66,6 +66,8 @@ data class RunConfig(
     val withIdp: Path? = null,
     /** Run top-level folders concurrently with this many workers (1 = sequential). See [ParallelRuns]. */
     val parallel: Int = 1,
+    /** `--parallel-requests N`: every request is its own isolated group (refused when scripts make requests depend on each other). */
+    val parallelRequests: Int = 1,
     /** `--cacert`: extra trusted certificate files or directories for this run (FR-TLS-06). */
     val cacerts: List<Path> = emptyList(),
     /** `--no-system-trust-store`. */
@@ -149,14 +151,19 @@ object RunService {
                 }
             }
             cfg.withIdp?.let { f ->
-                val started = IdpService.startIdp(IdpService.load(f, null)).also { idp = it }
+                val started = IdpService.startIdp(IdpService.load(f, null), f.toAbsolutePath().parent).also { idp = it }
                 err.println("mock IdP started at ${started.baseUrl} (issuer ${started.endpoints.issuer})")
                 mockVars.putAll(IdpService.variables(started))
+                started.tlsMaterial?.let { m -> err.println("mock IdP serves HTTPS (certificate SHA-256 ${m.sha256}): trust the certificate of its tls block with --cacert FILE${if (m.generated) ", or use --insecure (a generated certificate cannot be exported before the run; set tls.cert and tls.key in the IdP config)" else ""}") }
                 if (!started.config.autoApprove) err.println("note: the IdP config has autoApprove off; interactive grants (authorization code, device) will wait for a person")
             }
             if (cfg.parallel < 1) throw ConfigError("--parallel must be 1 or more")
+            if (cfg.parallelRequests < 1) throw ConfigError("--parallel-requests must be 1 or more")
+            if (cfg.parallelRequests > 1 && cfg.parallel > 1) throw ConfigError("use either --parallel (folders) or --parallel-requests (requests), not both")
+            if (cfg.parallelRequests > 1) ParallelRuns.requestLevelProblem(plan)?.let { throw ConfigError(it) }
+            val workers = maxOf(cfg.parallel, cfg.parallelRequests)
             val hooks: ScriptHooks = if (!trusted) NoScriptHooks else try {
-                val se = QuickJsScriptEngine(poolSize = cfg.parallel.coerceIn(1, 16)).also { scriptEngine = it }
+                val se = QuickJsScriptEngine(poolSize = workers.coerceIn(1, 16)).also { scriptEngine = it }
                 ScriptSessionHooks(se, EngineHttpBridge(engines.getValue("http")), compatMode)
             } catch (e: Throwable) {
                 err.println("warning: scripting unavailable (${e.message?.lineSequence()?.firstOrNull()}); run `lh doctor`. Scripts are skipped.")
@@ -174,7 +181,11 @@ object RunService {
                 timeoutMs = cfg.timeoutMs, vars = mockVars + cfg.vars, secrets = secrets, scriptsTrusted = trusted, seed = cfg.seed, secretProviders = keepass?.providers,
                 tlsApp = tlsApp, tlsOverride = tlsOverride,
             )
-            val report = try { runBlocking { ParallelRuns.run(plan, cfg.parallel) { part -> Runner(engines, hooks, AuthApplier(oauth)).run(part, environmentModel, options) } } } catch (e: lh.runner.SecretResolutionException) {
+            val bailed = java.util.concurrent.atomic.AtomicBoolean(false)
+            val groupOptions = if (workers > 1 && cfg.bail) options.copy(shouldStop = { bailed.get() }) else options
+            val report = try { runBlocking { ParallelRuns.run(plan, workers, cfg.parallelRequests > 1) { part ->
+                Runner(engines, hooks, AuthApplier(oauth)).run(part, environmentModel, groupOptions) { ev -> if (cfg.bail && ev is lh.runner.RunEvent.ItemFinished && !ev.result.passed) bailed.set(true) }
+            } } } catch (e: lh.runner.SecretResolutionException) {
                 throw ConfigError(e.message ?: "secret reference could not be resolved")
             }
             emit(report, cfg, out, err)

@@ -72,6 +72,7 @@
                 "auth": {
                   "type": "inherit"
                 },
+                "tls": null,
                 "vars": [],
                 "scripts": {
                   "pre": null,
@@ -160,6 +161,7 @@
                     "scope": "pets:write"
                   }
                 },
+                "tls": null,
                 "vars": [],
                 "scripts": {
                   "pre": null,
@@ -261,6 +263,7 @@
                 "auth": {
                   "type": "inherit"
                 },
+                "tls": null,
                 "vars": [],
                 "scripts": {
                   "pre": null,
@@ -348,6 +351,7 @@
                 "auth": {
                   "type": "none"
                 },
+                "tls": null,
                 "vars": [],
                 "scripts": {
                   "pre": null,
@@ -377,7 +381,14 @@
                 "http": {
                   "method": "POST",
                   "url": "{{baseUrl}}/pets/:petId/photo",
-                  "headers": [],
+                  "headers": [
+                    {
+                      "key": "Cookie",
+                      "value": "session=",
+                      "enabled": false,
+                      "secret": false
+                    }
+                  ],
                   "query": [],
                   "pathParams": [
                     {
@@ -430,6 +441,7 @@
                 "auth": {
                   "type": "inherit"
                 },
+                "tls": null,
                 "vars": [],
                 "scripts": {
                   "pre": null,
@@ -525,6 +537,7 @@
                   "username": "{{username}}",
                   "password": "{{password}}"
                 },
+                "tls": null,
                 "vars": [],
                 "scripts": {
                   "pre": null,
@@ -608,6 +621,7 @@
               "value": "{{apiKey}}",
               "location": "header"
             },
+            "tls": null,
             "vars": [],
             "scripts": {
               "pre": null,
@@ -659,9 +673,9 @@
       "message": "2 servers declared; 'baseUrl' is the first one"
     },
     {
-      "severity": "WARNING",
+      "severity": "INFO",
       "where": "POST /pets/{petId}/photo",
-      "message": "cookie parameter 'session' is not imported; add a Cookie header if needed"
+      "message": "cookie parameters (session) are sent as one Cookie header; it is disabled because none is required"
     }
   ]
 }

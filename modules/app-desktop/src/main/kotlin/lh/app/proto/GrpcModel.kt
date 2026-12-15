@@ -11,6 +11,9 @@ import lh.exec.ResolvedRequest
 import lh.grpc.GrpcMethodInfo
 import lh.grpc.GrpcSchema
 import lh.grpc.GrpcSchemaService
+import lh.grpc.GrpcSession
+import lh.grpc.GrpcSessionException
+import lh.grpc.GrpcState
 import lh.model.GrpcSpec
 
 /** gRPC editor state (no Swing): the loaded service schema (proto files or server reflection), pickers and sample messages. */
@@ -20,12 +23,17 @@ class GrpcModel(
     /** The request as the runner would send it: target interpolated, proto paths absolute, metadata with auth. */
     private val resolve: suspend () -> ResolvedRequest,
     private val service: GrpcSchemaService = GrpcSchemaService(),
+    /** Applies `{{variables}}` to message text typed into the composer. */
+    private val interpolate: (String) -> String = { it },
+    /** What the response viewer's notes show for a finished interactive call (unresolved variables, warnings). */
+    private val prepared: () -> lh.app.vm.Prepared = { lh.app.vm.Prepared(ResolvedRequest(tab.draft, emptyMap()), emptySet(), emptySet(), emptyList()) },
+    private val newSession: (GrpcSpec, lh.model.TlsPolicy?) -> GrpcSession = { g, tls -> GrpcSession(g, tls, service) },
 ) {
     sealed interface SchemaState {
         data object None : SchemaState
         data class Loading(val source: String) : SchemaState
         class Ready(val schema: GrpcSchema, val methods: List<GrpcMethodInfo>, val source: String) : SchemaState
-        data class Failed(val message: String) : SchemaState
+        data class Failed(val message: String, /** Set when the load failed on certificate trust. */ val tls: lh.exec.TlsFailure? = null) : SchemaState
     }
 
     private val _schema = MutableStateFlow<SchemaState>(SchemaState.None)
@@ -41,16 +49,18 @@ class GrpcModel(
         val source = if (spec.useReflection) "reflection" else "proto files"
         _schema.value = SchemaState.Loading(source)
         return scope.launch(Dispatchers.IO) {
+            var endpoint: String? = null
             _schema.value = try {
                 val resolved = resolve()
                 val g = resolved.request.grpc ?: throw ResolveException("the request has no grpc section")
+                endpoint = g.target
                 if (g.useReflection && g.target.isBlank()) throw ResolveException("enter the target (host:port) first")
                 if (!g.useReflection && g.protoFiles.isEmpty()) throw ResolveException("add a .proto file, or switch to 'Use reflection'")
                 val s = service.load(g, resolved.tls)
                 val methods = service.listMethods(s)
                 SchemaState.Ready(s, methods, if (g.useReflection) "reflection on ${g.target}" else "${g.protoFiles.size} proto file(s)").also { adoptDefaults(methods) }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
-            } catch (e: Exception) { SchemaState.Failed(ProtoRuns.oneLine(e.message ?: e.toString())) }
+            } catch (e: Exception) { SchemaState.Failed(ProtoRuns.oneLine(e.message ?: e.toString()), (e as? ResolveException)?.tls ?: lh.app.vm.TlsFailureLookup.find(e, endpoint)) }
         }.also { loadJob = it }
     }
 
@@ -91,5 +101,101 @@ class GrpcModel(
         return true
     }
 
-    fun close() { loadJob?.cancel() }
+    // ---- interactive call (client-streaming and bidi) ---------------------------------------------------------------------
+
+    private val _call = MutableStateFlow<GrpcState>(GrpcState.Idle)
+    /** State of the interactive call; [GrpcState.Idle] when none was opened. */
+    val call: StateFlow<GrpcState> = _call
+    private val _callError = MutableStateFlow<String?>(null)
+    /** Last problem of the interactive call as one line (could not open, message refused); null when there is none. */
+    val callError: StateFlow<String?> = _callError
+    private val _callTlsFailure = MutableStateFlow<lh.exec.TlsFailure?>(null)
+    /** Set when opening the call failed on certificate trust (the editor then offers "Trust this certificate" and retries). */
+    val callTlsFailure: StateFlow<lh.exec.TlsFailure?> = _callTlsFailure
+
+    @Volatile private var session: GrpcSession? = null
+    private var callJob: Job? = null
+
+    /** An interactive call is possible for methods that stream requests; unary and server-streaming methods are sent in one go. */
+    fun canInteract(): Boolean = clientStreaming()
+
+    /** True while an interactive call is running (opened and not yet closed by the server or the client). */
+    val callOpen: Boolean get() = _call.value.let { it is GrpcState.Open || it is GrpcState.Connecting }
+
+    /**
+     * Opens the call: the request is resolved through the runner pipeline (variables, inherited metadata and auth, TLS policy)
+     * and a [GrpcSession] is started. Nothing is sent until [sendMessage]. Frames go to the tab's live list (the response panel
+     * shows them), the final status, headers and trailers become the tab's response when the call ends.
+     */
+    fun openCall(): Job {
+        callJob?.cancel(); session?.cancel(); session = null
+        tab.clearLive(); _callError.value = null; _callTlsFailure.value = null
+        _call.value = GrpcState.Connecting
+        return scope.launch(Dispatchers.IO) {
+            val resolved = try { resolve() } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { failCall(e.message ?: e.toString()); return@launch }
+            val g = resolved.request.grpc
+            if (g == null || g.target.isBlank()) { failCall("enter the target (host:port) first"); return@launch }
+            val s = newSession(g, resolved.tls)
+            session = s
+            val watchers = listOf(
+                launch { s.events.collect { e -> if (e is lh.exec.ExecEvent.Message) tab.appendLive(e) } },
+                launch { s.state.collect { _call.value = it } },
+            )
+            try {
+                try { s.start() } catch (e: GrpcSessionException) {
+                    _callError.value = ProtoRuns.oneLine(e.message ?: "could not open the call")
+                    val tls = s.events.replayCache.filterIsInstance<lh.exec.ExecEvent.Failed>().lastOrNull()?.tls ?: lh.app.vm.TlsFailureLookup.find(e, g.target)
+                    _callTlsFailure.value = tls
+                    tab.setResponse(lh.app.vm.ResponseState.Failed(_callError.value!!, prepared(), tls))
+                    return@launch
+                }
+                s.awaitEnd()
+                // the flows are asynchronous: settle on what the session itself finished with
+                val end = s.state.value
+                _call.value = end
+                when (end) {
+                    is GrpcState.Closed -> tab.setResponse(lh.app.vm.ResponseState.Done(lh.app.vm.ResponseViews.from(end.response, logs(s)), prepared()))
+                    is GrpcState.Failed -> {
+                        _callError.value = ProtoRuns.oneLine(end.error)
+                        val tls = s.events.replayCache.filterIsInstance<lh.exec.ExecEvent.Failed>().lastOrNull()?.tls
+                        _callTlsFailure.value = tls
+                        tab.setResponse(lh.app.vm.ResponseState.Failed(_callError.value!!, prepared(), tls))
+                    }
+                    else -> Unit
+                }
+            } finally {
+                watchers.forEach { it.cancel() }
+                s.cancel()
+            }
+        }.also { callJob = it }
+    }
+
+    private fun logs(s: GrpcSession): List<String> = s.events.replayCache.filterIsInstance<lh.exec.ExecEvent.Log>().map { it.text }
+
+    private fun failCall(message: String) {
+        val m = ProtoRuns.oneLine(message)
+        _callError.value = m; _call.value = GrpcState.Failed(m)
+        tab.setResponse(lh.app.vm.ResponseState.Failed(m, prepared()))
+    }
+
+    /** Sends [json] (with `{{variables}}` applied) as the next request message. False, with [callError] set, when it was refused. */
+    fun sendMessage(json: String): Boolean {
+        val s = session
+        if (s == null || _call.value !is GrpcState.Open) { _callError.value = "No open call: open the call before sending."; return false }
+        val ok = s.send(interpolate(json))
+        _callError.value = if (ok) null else s.events.replayCache.filterIsInstance<lh.exec.ExecEvent.Log>().lastOrNull { it.level == "warn" }?.text?.let { ProtoRuns.oneLine(it) } ?: "The message was not sent."
+        return ok
+    }
+
+    /** Sends saved message [index] of the request. */
+    fun sendSaved(index: Int): Boolean { val m = spec.messages.getOrNull(index) ?: return false; return sendMessage(m) }
+
+    /** Tells the server no more messages follow. The call ends when the server finishes. */
+    fun halfClose() { session?.halfClose() }
+
+    /** Aborts the call; the status shows as CANCELLED. */
+    fun cancelCall() { session?.cancel() }
+
+    fun close() { loadJob?.cancel(); callJob?.cancel(); session?.cancel() }
 }

@@ -1,0 +1,8 @@
+name: kotlin-httpclient
+kind: snippet
+language: kotlin
+title: "Kotlin (java.net.http)"
+description: "Kotlin (java.net.http) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.kt

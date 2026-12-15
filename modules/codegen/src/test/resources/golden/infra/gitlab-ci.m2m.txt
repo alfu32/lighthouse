@@ -1,0 +1,57 @@
+=== .gitlab-ci.lighthouse.yml ===
+# Include from your .gitlab-ci.yml:  include: { local: .gitlab-ci.lighthouse.yml }
+# Set OAUTH_CLIENT_ID and OAUTH_CLIENT_SECRET as masked CI/CD variables.
+# The job image must provide Java 21 and the Lighthouse CLI (`lh`).
+api-tests-export-api:
+  stage: test
+  image: eclipse-temurin:21-jre
+  variables:
+    LH_SECRET_OAUTH_CLIENT_ID: $OAUTH_CLIENT_ID
+    LH_SECRET_OAUTH_CLIENT_SECRET: $OAUTH_CLIENT_SECRET
+  script:
+    - lh run . --reporter junit,html --out reports
+  artifacts:
+    when: always
+    paths:
+      - reports/
+    reports:
+      junit: reports/*.xml
+=== oauth.definition.yaml ===
+name: export-api
+tokenUrl: https://login.example.com/oauth/token
+deviceAuthorizationUrl: https://login.example.com/oauth/device
+grants:
+  - client_credentials
+  - device_code
+clients:
+  - id: cli
+    clientId: cli
+    grants:
+      - device_code
+    scopes:
+      - admin
+  - id: svc
+    clientId: svc
+    authMethod: client_secret_post
+    grants:
+      - client_credentials
+    scopes:
+      - export:read
+      - export:write
+scopes:
+  - name: admin
+  - name: export:read
+  - name: export:write
+operations:
+  - method: DELETE
+    path: /admin/cache
+    name: Admin
+    scopes:
+      - admin
+  - method: GET
+    path: /export/{kind}
+    name: Export
+    scopes:
+      - export:read
+      - export:write
+tokenPlacement: query

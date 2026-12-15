@@ -39,6 +39,7 @@ object TlsInheritance {
         var verify: Boolean? = null
         var store: Boolean? = null
         val certs = mutableListOf<String>()
+        r.tls?.let { t -> verify = t.verify; store = t.useSystemStore; certs += t.trustedCerts }
         r.http?.options?.let { o ->
             o.tls?.let { t -> verify = t.verify; store = t.useSystemStore; certs += t.trustedCerts }
             if (o.verifyTls != null && verify == null) verify = o.verifyTls
@@ -52,6 +53,10 @@ object TlsInheritance {
             g.caCertFile?.takeIf { it.isNotBlank() }?.let { certs += it }
         }
         r.net?.let { n ->
+            if (!n.tls.verify) verify = false
+            certs += n.tls.caCertPem.filter { it.isNotBlank() }
+        }
+        r.session?.let { n -> // negotiation sessions carry the same tls block as raw net requests
             if (!n.tls.verify) verify = false
             certs += n.tls.caCertPem.filter { it.isNotBlank() }
         }
@@ -143,6 +148,14 @@ class TlsTrustStore(private val repo: CollectionRepository = CollectionRepositor
         if (listedAs !in cfg.trustedCerts) return false
         saveConfig(target, cfg.copy(trustedCerts = cfg.trustedCerts - listedAs))
         return true
+    }
+
+    /** Deletes the files of [refs] that sit in the target's own `certs/` folder and are listed by no collection or folder level any more. */
+    fun deleteUnreferenced(refs: List<String>, target: TlsTarget) {
+        val root = baseDir(target) ?: return
+        if (target == TlsTarget.App) return
+        val still = referenced(root)
+        TlsFiles.deleteOwned(refs.filter { TlsLayers.absolute(it, root) !in still }, root, root.resolve(CERTS_DIR))
     }
 
     private fun referenced(root: Path): Set<String> {

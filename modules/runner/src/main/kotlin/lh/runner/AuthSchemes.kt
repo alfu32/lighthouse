@@ -111,8 +111,10 @@ object AuthSchemes {
                 val service = v(spec.service).ifEmpty { guessAwsService(req) ?: throw IllegalArgumentException("AWS Signature needs a service name (e.g. s3, execute-api)") }
                 val region = v(spec.region).ifEmpty { "us-east-1" }
                 val now = ctx.clock.instant()
-                if (spec.placement.equals("query", true)) AwsSigV4.presign(req, creds, region, service, now, spec.expiresSeconds, signPayload = !spec.unsignedPayload && !ctx.opaqueBody)
-                else AwsSigV4.sign(req, creds, region, service, now, unsignedPayload = spec.unsignedPayload || ctx.opaqueBody)
+                val v4a = spec.algorithm.equals(AwsSigV4.ALG_V4A, true) || spec.algorithm.equals("sigv4a", true)
+                val regionSet = if (v4a) v(spec.regionSet).ifEmpty { v(spec.region).ifEmpty { "*" } } else null
+                if (spec.placement.equals("query", true)) AwsSigV4.presign(req, creds, region, service, now, spec.expiresSeconds, signPayload = !spec.unsignedPayload && !ctx.opaqueBody, regionSet = regionSet)
+                else AwsSigV4.sign(req, creds, region, service, now, unsignedPayload = spec.unsignedPayload || ctx.opaqueBody, regionSet = regionSet, signAllHeaders = spec.signAllHeaders)
                 if (ctx.opaqueBody && !spec.unsignedPayload) return "AWS Signature: this body cannot be hashed (multipart or large file), sent as UNSIGNED-PAYLOAD"
             }
             is AuthSpec.OAuth1 -> {
@@ -124,6 +126,10 @@ object AuthSchemes {
                 ), ctx.clock.instant())
                 if (ctx.opaqueBody && spec.includeBodyHash) return "OAuth 1.0: this body cannot be hashed (multipart or large file), oauth_body_hash omitted"
             }
+            is AuthSpec.EdgeGrid -> lh.auth.EdgeGrid.apply(req, lh.auth.EdgeGrid.Params(
+                v(spec.clientToken), v(spec.clientSecret), v(spec.accessToken), v(spec.headersToSign).split(',').map { it.trim() }.filter { it.isNotEmpty() },
+                spec.maxBody, v(spec.timestamp), v(spec.nonce)), ctx.clock.instant())
+            is AuthSpec.Asap -> lh.auth.Asap.apply(req, v(spec.issuer), v(spec.audience), v(spec.keyId), v(spec.privateKey), v(spec.algorithm).ifEmpty { "RS256" }, v(spec.subject), spec.lifetimeSeconds, ctx.clock.instant())
             is AuthSpec.Hawk -> {
                 Hawk.apply(req, Hawk.Params(
                     v(spec.id), v(spec.key), v(spec.algorithm).ifEmpty { "sha256" }, v(spec.ext), v(spec.app), v(spec.dlg), v(spec.nonce), v(spec.timestamp),
@@ -150,6 +156,7 @@ object AuthSchemes {
                 // Prefer SHA-256 when the server offers several Digest challenges (RFC 7616 §3.7).
                 val challenges = offers.flatMap(::splitChallenges).filter { it.startsWith("Digest", true) }.mapNotNull(DigestAuth::parseChallenge)
                 val c = challenges.firstOrNull { it.algorithm?.startsWith("SHA-256", true) == true }
+                    ?: challenges.firstOrNull { it.algorithm?.startsWith("SHA-512-256", true) == true }
                     ?: challenges.firstOrNull { it.algorithm == null || it.algorithm!!.startsWith("MD5", true) } ?: return false
                 // The same nonce was already rejected and is not merely stale: the credentials are wrong.
                 val sent = req.header("Authorization")

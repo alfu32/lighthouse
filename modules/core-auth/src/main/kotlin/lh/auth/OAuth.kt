@@ -50,6 +50,8 @@ data class TokenSet(
     val idToken: String? = null,
     val scope: String? = null,
     val obtainedAt: Long = 0,
+    /** OAuth 1.0a token secret (the access token is then `oauth_token`); null for OAuth 2.0 tokens. */
+    val tokenSecret: String? = null,
 ) {
     fun expiresWithin(now: Instant, skew: Duration): Boolean = expiresAt?.let { now.toEpochMilli() + skew.toMillis() >= it } ?: false
 }

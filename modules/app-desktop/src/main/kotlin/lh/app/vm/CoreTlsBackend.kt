@@ -46,6 +46,8 @@ class CoreTlsBackend(repo: CollectionRepository = CollectionRepository()) : TlsB
 
     override fun addCertificate(cert: CertInfo, target: TlsTarget): String = store.add(cert.pem, target.toStore()).listedAs
 
+    override fun deleteUnreferenced(refs: List<String>, target: TlsTarget) = store.deleteUnreferenced(refs, target.toStore())
+
     override fun removeCertificate(ref: String, target: TlsTarget) {
         val t = target.toStore()
         // a single-certificate entry goes by fingerprint (its stored file is cleaned up); bundles, folders and unreadable entries by path
@@ -56,6 +58,20 @@ class CoreTlsBackend(repo: CollectionRepository = CollectionRepository()) : TlsB
 
 /** Finds the structured certificate failure inside whatever a failed call threw. */
 object TlsFailureLookup {
+    /**
+     * Like [find], and for stacks that drop the cause chain also the last failure recorded for [endpoint] (a URL, `host:port` or
+     * `host`): schema loads and connects report a bare "handshake failed" there.
+     */
+    fun find(t: Throwable?, endpoint: String?): TlsFailure? {
+        find(t)?.let { return it }
+        if (t == null || endpoint.isNullOrBlank()) return null
+        val e = endpoint.trim()
+        val uri = runCatching { java.net.URI(if ("://" in e) e else "tcp://$e") }.getOrNull()
+        val host = uri?.host ?: return null
+        val port = if (uri.port > 0) uri.port else if (uri.scheme.equals("http", true) || uri.scheme.equals("ws", true)) 80 else 443
+        return runCatching { TlsErrors.failureOf(t, host, port) }.getOrNull()
+    }
+
     fun find(t: Throwable?): TlsFailure? {
         var c = t
         var depth = 0

@@ -76,10 +76,26 @@ class ScopeSettingsModel(
     /** Re-reads the file (e.g. after a git pull); unsaved edits are dropped. */
     fun reload() { loadFromDisk().let { s -> _state.value = State(s, s, location = folderPath) } }
 
+    /** Certificate lists of this scope's TLS tab; set by the settings panel. Without it certificate files are listed as they are. */
+    @Volatile var certFiles: TlsCertLists? = null
+    private val stagedCerts = java.util.concurrent.CopyOnWriteArraySet<String>()
+
+    /** Certificate files added in the TLS tab (by path): copied into `certs/` by [save], not before. */
+    fun stageCerts(refs: List<String>) { stagedCerts += refs }
+
+    private fun certTarget(): TlsTarget = if (isCollection) TlsTarget.Collection(root) else TlsTarget.Folder(root, folderPath)
+
     /** Writes the draft atomically. Returns false and sets [State.error] on failure; the draft is kept. */
     fun save(): Boolean {
-        val d = _state.value.draft
+        var d = _state.value.draft
+        val before = _state.value.saved.tls?.trustedCerts.orEmpty()
         return try {
+            val lists = certFiles
+            val staged = d.tls?.trustedCerts.orEmpty().filter { it in stagedCerts }
+            if (lists != null && staged.isNotEmpty()) {
+                val mapping = lists.materialize(certTarget(), staged)
+                d = d.copy(tls = d.tls!!.copy(trustedCerts = d.tls!!.trustedCerts.flatMap { mapping[it] ?: listOf(it) }.distinct()))
+            }
             if (isCollection) {
                 val current = workspace.collection(root)?.loaded?.config ?: error("collection is not open")
                 workspace.repo.saveConfig(root, current.copy(
@@ -94,6 +110,10 @@ class ScopeSettingsModel(
                     tls = d.tls?.takeUnless { it.isEmpty() },
                 ))
             }
+            // certificates taken out of the list: their files go when nothing else (another level of this collection) lists them
+            val removed = before - d.tls?.trustedCerts.orEmpty().toSet()
+            if (removed.isNotEmpty()) lists?.backend?.deleteUnreferenced(removed, certTarget())
+            stagedCerts.clear()
             workspace.reload(root)
             _state.update { it.copy(draft = d, saved = d, error = null) }
             true

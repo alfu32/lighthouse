@@ -23,9 +23,9 @@ class SearchIndex {
         docs[item.path] = Doc(
             item,
             item.request.name.lowercase(),
-            http?.url.orEmpty().lowercase(),
+            (http?.url ?: ProtocolInheritance.url(item.request)).orEmpty().lowercase(),
             item.path.lowercase(),
-            http?.method.orEmpty().lowercase(),
+            (http?.method ?: item.request.protocol.takeIf { it != "http" }).orEmpty().lowercase(),
             bodyText(http?.body).lowercase(),
             item.request.docs.orEmpty().lowercase(),
         )

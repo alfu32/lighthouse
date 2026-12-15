@@ -1,0 +1,58 @@
+{{#hasAuthNote}}
+# {{{authNote}}}
+{{/hasAuthNote}}
+Mix.install([:httpoison])
+
+headers = [
+{{#headers}}
+  {"{{#ex}}{{name}}{{/ex}}", "{{#ex}}{{value}}{{/ex}}"},
+{{/headers}}
+{{#contentType}}
+  {"Content-Type", "{{#ex}}{{contentType}}{{/ex}}"},
+{{/contentType}}
+]
+
+{{#isText}}
+body = "{{#ex}}{{body}}{{/ex}}"
+{{/isText}}
+{{#isForm}}
+body = {:form, [
+{{#form}}
+  {"{{#ex}}{{name}}{{/ex}}", "{{#ex}}{{value}}{{/ex}}"},
+{{/form}}
+]}
+{{/isForm}}
+{{#isMultipart}}
+body = {:multipart, [
+{{#parts}}
+{{#isFile}}
+  {:file, "{{#ex}}{{filePath}}{{/ex}}", {"form-data", [name: "{{#ex}}{{name}}{{/ex}}", filename: "{{#ex}}{{fileName}}{{/ex}}"]}, [{"Content-Type", "{{#hasContentType}}{{#ex}}{{contentType}}{{/ex}}{{/hasContentType}}{{^hasContentType}}application/octet-stream{{/hasContentType}}"}]},
+{{/isFile}}
+{{^isFile}}
+  {"{{#ex}}{{name}}{{/ex}}", "{{#ex}}{{value}}{{/ex}}"},
+{{/isFile}}
+{{/parts}}
+]}
+{{/isMultipart}}
+{{#isFile}}
+body = File.read!("{{#ex}}{{filePath}}{{/ex}}")
+{{/isFile}}
+{{^hasBody}}
+body = ""
+{{/hasBody}}
+
+options = [
+{{^noRedirects}}
+  follow_redirect: true,
+{{/noRedirects}}
+{{#hasTimeout}}
+  recv_timeout: {{timeoutMs}},
+{{/hasTimeout}}
+{{#insecure}}
+  hackney: [:insecure],
+{{/insecure}}
+]
+
+{:ok, response} = HTTPoison.request(:{{methodLower}}, "{{#ex}}{{url}}{{/ex}}", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)

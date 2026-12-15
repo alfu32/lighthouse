@@ -153,7 +153,10 @@ class SessionDesignerModel(initial: SessionSpec = SessionSpec(), private val onC
             "branch" -> SessionStep(op = op, cases = listOf(SessionCase(`when` = "", goto = state)))
             "set", "compute", "incr" -> SessionStep(op = op, `var` = "name", value = if (op == "incr") "1" else "")
             "assert" -> SessionStep(op = op, `when` = "")
-            "wait" -> SessionStep(op = op, ms = 100)
+            "wait", "delay" -> SessionStep(op = op, ms = 100)
+            "truncate" -> SessionStep(op = op, payload = "", value = "")
+            "garbage" -> SessionStep(op = op, value = "16")
+            "slow-write" -> SessionStep(op = op, payload = "", value = "10")
             "goto" -> SessionStep(op = op, goto = state)
             "fail", "log" -> SessionStep(op = op, message = "")
             else -> SessionStep(op = op)
@@ -205,7 +208,11 @@ class SessionDesignerModel(initial: SessionSpec = SessionSpec(), private val onC
             "assert" -> listOf(name, t("when", "Condition", s.`when`), b("required", "Fail the session when false", s.required), t("message", "Message", s.message))
             "upgrade-tls", "starttls" -> listOf(t("value", "Server name (default: host)", s.value), channel, then)
             "open" -> listOf(t("channel", "Channel name", s.channel), t("host", "Host (default: session host)", s.host), t("port", "Port", s.port), StepField("transport", "Transport", s.transport ?: "tcp", "choice", listOf("tcp", "tls", "udp")), then)
-            "wait" -> listOf(StepField("ms", "Milliseconds", s.ms?.toString().orEmpty(), "int"), then)
+            "wait", "delay" -> listOf(StepField("ms", "Milliseconds", s.ms?.toString().orEmpty(), "int"), then)
+            "drop" -> listOf(channel)
+            "truncate" -> listOf(name, t("payload", "Payload", s.payload), StepField("encoding", "Encoding", s.encoding, "choice", ENCODINGS), t("value", "Bytes to send before closing (default half)", s.value), channel)
+            "garbage" -> listOf(name, t("payload", "Bytes (empty: random)", s.payload), StepField("encoding", "Encoding", s.encoding, "choice", ENCODINGS), t("value", "Random byte count", s.value), channel, then)
+            "slow-write" -> listOf(name, t("payload", "Payload", s.payload), StepField("encoding", "Encoding", s.encoding, "choice", ENCODINGS), t("value", "Bytes per second", s.value), channel, then)
             "log", "fail" -> listOf(t("message", "Message", s.message))
             "tls-info", "close", "shutdown-output" -> listOf(channel, then)
             else -> emptyList()
@@ -244,6 +251,39 @@ class SessionDesignerModel(initial: SessionSpec = SessionSpec(), private val onC
         return null
     }
 
+    // ---- state graph -----------------------------------------------------------------------------------------------------
+
+    fun graph(): StateGraphModel = effective().let { StateGraphModel.build(it.states, it.start) }
+
+    /** States the run has entered so far, in order of first entry (drives the graph's visited tint). */
+    fun visitedStates(): Set<String> = _run.value.logs.mapNotNull { l -> l.removePrefix("[info] state ").takeIf { l.startsWith("[info] state ") } }.toCollection(LinkedHashSet())
+
+    // ---- record to session -----------------------------------------------------------------------------------------------
+
+    /** Starts a relay on 127.0.0.1:[listenPort] (0 = a free port) to [targetHost]:[targetPort] that records the first connection. */
+    fun startRecording(targetHost: String, targetPort: Int, listenPort: Int = 0, onChunk: ((lh.session.RecordedChunk) -> Unit)? = null): lh.session.SessionRecorder =
+        lh.session.SessionRecorder(targetHost, targetPort, "127.0.0.1", listenPort, maxConnections = Int.MAX_VALUE, onChunk = onChunk)
+
+    /**
+     * Replaces the states of the request by the recording (the host, port, TLS options and parameters stay); returns a message
+     * and changes nothing when there is nothing to use.
+     */
+    fun applyRecording(recorder: lh.session.SessionRecorder): String? {
+        recorder.error?.let { return it }
+        if (recorder.recorded.isEmpty()) return if (recorder.tlsDetected) "The connection used TLS, which the relay passes through unparsed: nothing could be recorded. Record against a plain-text port." else "Nothing was recorded: no client connected, or it exchanged no data."
+        val rec = recorder.toSpec(spec.host, spec.port.toIntOrNull() ?: 0)
+        change { s -> s.copy(library = null, with = emptyMap(), framing = rec.framing, start = null, states = rec.states, params = emptyList()) }
+        return null
+    }
+
+    // ---- mock export -----------------------------------------------------------------------------------------------------
+
+    /** The session as a `*.mock.yaml` (server role, listening on [host]:[port]) that the Mocks view and `lh mock run` serve. */
+    fun mockYaml(name: String, host: String = "127.0.0.1", port: Int = 0): String {
+        val e = effective().copy(role = "server", host = host, port = port.toString())
+        return LhYaml.encode(lh.mock.MockDef.serializer(), lh.mock.MockDef(name = name.trim().replace(Regex("[\\s/\\\\]+"), "-").ifBlank { "session" }, host = host, port = port, session = e))
+    }
+
     // ---- YAML mode -------------------------------------------------------------------------------------------------------
 
     fun yaml(): String = LhYaml.encode(SessionSpec.serializer(), spec)
@@ -260,8 +300,10 @@ class SessionDesignerModel(initial: SessionSpec = SessionSpec(), private val onC
         val e = try { ProtocolLibrary.resolve(spec) } catch (ex: Exception) { return listOf(oneLine(ex)) }
         val names = e.states.map { it.name }.toSet()
         return buildList {
-            if (e.host.isBlank()) add("Enter the host.")
-            if (e.port.isBlank()) add("Enter the port.")
+            val server = e.role.equals("server", true)
+            if (e.host.isBlank() && !server) add("Enter the host.")
+            if (e.port.isBlank() && !server) add("Enter the port.")
+            if (server) add("Server role: this session runs as a mock (Save as mock, then start it in the Mocks view or with `lh mock run`); Run here is for client sessions.")
             if (e.states.isEmpty()) add("Add a state, or pick a well-known protocol.")
             e.start?.let { if (it !in names) add("Start state '$it' does not exist.") }
             for (st in e.states) st.steps.forEachIndexed { i, s ->
@@ -285,7 +327,8 @@ class SessionDesignerModel(initial: SessionSpec = SessionSpec(), private val onC
      * Runs [resolved] (variables already interpolated, library applied) on a background thread. With [stepThrough] the run
      * pauses before every step until [step] or [resume]. A run in progress is cancelled first.
      */
-    fun start(resolved: SessionSpec, stepThrough: Boolean = false) {
+    /** [tls] is the whole effective trust policy of the request (see [SessionInterpreter]). */
+    fun start(resolved: SessionSpec, stepThrough: Boolean = false, tls: lh.model.TlsPolicy? = null) {
         cancel(); thread?.join(5_000)
         cancelled.set(false); gate.drainPermits(); stepping = stepThrough
         _run.value = RunView(status = RunStatus.RUNNING)
@@ -303,7 +346,7 @@ class SessionDesignerModel(initial: SessionSpec = SessionSpec(), private val onC
             override fun cancelled(): Boolean = cancelled.get()
         }
         thread = Thread({
-            val r = SessionInterpreter(resolved, listener).run()
+            val r = SessionInterpreter(resolved, listener, policy = tls).run()
             _run.update {
                 it.copy(
                     status = when { r.cancelled -> RunStatus.CANCELLED; r.ok && it.tests.all { t -> t.second } -> RunStatus.PASSED; else -> RunStatus.FAILED },
@@ -331,7 +374,7 @@ class SessionDesignerModel(initial: SessionSpec = SessionSpec(), private val onC
     fun clearRun() { if (!_run.value.active) _run.value = RunView() }
 
     companion object {
-        val OPS = listOf("send", "expect", "match", "branch", "goto", "set", "compute", "incr", "assert", "upgrade-tls", "tls-info", "open", "wait", "log", "shutdown-output", "close", "fail", "end")
+        val OPS = listOf("send", "expect", "match", "branch", "goto", "set", "compute", "incr", "assert", "upgrade-tls", "tls-info", "open", "wait", "delay", "drop", "truncate", "garbage", "slow-write", "log", "shutdown-output", "close", "fail", "end")
         val ENCODINGS = listOf("text", "template", "hex", "base64")
         val FRAMINGS = listOf("none", "line", "delimiter:\\r\\n", "fixed:4", "length:0,2,be,0", "tlv:1,1", "ber", "all")
 
@@ -353,7 +396,11 @@ class SessionDesignerModel(initial: SessionSpec = SessionSpec(), private val onC
                 "set", "compute" -> "${s.`var`.orEmpty()} = ${q(s.value)}$then"
                 "incr" -> "${s.`var`.orEmpty()} += ${q(s.value ?: "1")}$then"
                 "assert" -> q(s.`when`) + if (s.required) "  (required)" else ""
-                "wait" -> "${s.ms ?: 0} ms$then"
+                "wait", "delay" -> "${s.ms ?: 0} ms$then"
+                "drop" -> "reset the connection"
+                "truncate" -> "send ${s.value?.ifBlank { null } ?: "half of"} byte(s) of ${q(s.payload)}, then close"
+                "garbage" -> if (s.payload.isNullOrEmpty()) "${s.value ?: "16"} random bytes$then" else "[${s.encoding}] ${q(s.payload)}$then"
+                "slow-write" -> "${s.value ?: "10"} B/s: ${q(s.payload)}$then"
                 "open" -> "${s.channel.orEmpty()} → ${s.host ?: "host"}:${s.port.orEmpty()}$then"
                 "log", "fail" -> q(s.message)
                 else -> (s.channel ?: s.value.orEmpty()) + then

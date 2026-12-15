@@ -14,6 +14,8 @@ object AuthSecrets {
         is AuthSpec.OAuth1 -> listOf(spec.consumerSecret, spec.tokenSecret, spec.privateKey)
         is AuthSpec.Ntlm -> listOf(spec.password)
         is AuthSpec.Hawk -> listOf(spec.key)
+        is AuthSpec.EdgeGrid -> listOf(spec.clientSecret, spec.accessToken)
+        is AuthSpec.Asap -> listOf(spec.privateKey)
     }.filter { it.isNotBlank() }
 
     /** Names of the secret fields, for editors (masked input) and exporters. */
@@ -26,6 +28,8 @@ object AuthSecrets {
         is AuthSpec.AwsV4 -> setOf("secretKey", "sessionToken")
         is AuthSpec.OAuth1 -> setOf("consumerSecret", "tokenSecret", "privateKey")
         is AuthSpec.Hawk -> setOf("key")
+        is AuthSpec.EdgeGrid -> setOf("clientSecret", "accessToken")
+        is AuthSpec.Asap -> setOf("privateKey")
     }
 
     val SECRET_OAUTH2_KEYS: Set<String> = setOf("client_secret", "password", "access_token", "refresh_token", "assertion", "private_key", "client_assertion_key")

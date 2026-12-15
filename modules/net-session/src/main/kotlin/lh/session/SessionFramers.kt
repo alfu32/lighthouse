@@ -15,6 +15,7 @@ object SessionFramers {
     fun parse(key: String): Framer = when (key.trim().lowercase()) {
         "all", "until-close" -> AllFramer()
         "ber" -> BerFramer()
+        "mqtt", "varint" -> VarintLengthFramer()
         "line" -> Lines()
         else -> if (key.startsWith("delimiter:")) DelimiterFramer(Escapes.decode(key.substring(10)), keepDelimiter = false) else Framers.parse(key)
     }
@@ -33,6 +34,36 @@ object SessionFramers {
         private val buf = ByteArrayOutputStream()
         override fun feed(data: ByteArray, off: Int, len: Int): List<ByteArray> { buf.write(data, off, len); return emptyList() }
         override fun drain(): ByteArray = buf.toByteArray().also { buf.reset() }
+        override fun takeWarnings(): List<String> = emptyList()
+    }
+
+    /**
+     * One packet per frame for protocols with a 1-byte type and a variable-length "remaining length" (MQTT: 1 to 4 bytes of 7 bits,
+     * high bit = more). The frame is the whole packet, header included.
+     */
+    private class VarintLengthFramer(private val maxFrame: Int = 16 shl 20) : Framer {
+        private var buf = ByteArray(0)
+        override fun feed(data: ByteArray, off: Int, len: Int): List<ByteArray> {
+            buf += data.copyOfRange(off, off + len)
+            val out = ArrayList<ByteArray>()
+            while (buf.size >= 2) {
+                var rem = 0L; var n = 0; var done = false
+                while (n < 4 && 1 + n < buf.size) {
+                    val b = buf[1 + n].toInt() and 0xFF
+                    rem = rem or ((b and 0x7F).toLong() shl (7 * n)); n++
+                    if (b and 0x80 == 0) { done = true; break }
+                }
+                require(done || n < 4) { "malformed remaining length (more than 4 bytes)" }
+                if (!done) break
+                val total = 1 + n + rem
+                require(total <= maxFrame) { "packet of $total bytes exceeds the $maxFrame byte frame limit" }
+                if (buf.size < total) break
+                out += buf.copyOfRange(0, total.toInt())
+                buf = buf.copyOfRange(total.toInt(), buf.size)
+            }
+            return out
+        }
+        override fun drain(): ByteArray = buf.also { buf = ByteArray(0) }
         override fun takeWarnings(): List<String> = emptyList()
     }
 

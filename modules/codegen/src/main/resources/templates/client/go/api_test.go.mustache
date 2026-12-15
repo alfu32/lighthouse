@@ -1,0 +1,80 @@
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"testing"
+)
+
+var _ = json.Valid
+
+type seen struct {
+	method, path, auth, body string
+}
+
+func stub(t *testing.T, status int, reply string) (*httptest.Server, *[]seen) {
+	var got []seen
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		got = append(got, seen{r.Method, r.URL.EscapedPath(), r.Header.Get("Authorization"), string(raw)})
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(reply))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &got
+}
+{{#hasSample}}
+{{#sample}}
+
+func Test{{fnPascal}}SendsTheRequest(t *testing.T) {
+	srv, got := stub(t, 200, `{"ok":true}`)
+	api := NewAPI(srv.URL, func(context.Context) (string, error) { return "tok", nil }, nil)
+	result, err := api.{{groupPascal}}.{{fnPascal}}(context.Background(){{#args}}, {{#isBody}}{{#bodyJson}}map[string]any{"a": 1}{{/bodyJson}}{{^bodyJson}}"x"{{/bodyJson}}{{/isBody}}{{^isBody}}{{#required}}"1"{{/required}}{{^required}}""{{/required}}{{/isBody}}{{/args}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(result, map[string]any{"ok": true}) {
+		t.Fatalf("unexpected result %v", result)
+	}
+	s := (*got)[0]
+	if s.method != "{{method}}" || s.path != "{{#dq}}{{#pathSegments}}{{#isParam}}1{{/isParam}}{{^isParam}}{{literal}}{{/isParam}}{{/pathSegments}}{{/dq}}" {
+		t.Fatalf("unexpected request %+v", s)
+	}
+{{#hasBody}}
+	{{#bodyJson}}
+	var sent any
+	if err := json.Unmarshal([]byte(s.body), &sent); err != nil || !reflect.DeepEqual(sent, map[string]any{"a": float64(1)}) {
+		t.Fatalf("unexpected body %q", s.body)
+	}
+	{{/bodyJson}}
+	{{^bodyJson}}
+	if s.body != "x" {
+		t.Fatalf("unexpected body %q", s.body)
+	}
+	{{/bodyJson}}
+{{/hasBody}}
+{{#useToken}}
+{{^tokenInQuery}}
+	if s.auth != "{{tokenHeaderPrefix}} tok" {
+		t.Fatalf("unexpected authorization %q", s.auth)
+	}
+{{/tokenInQuery}}
+{{/useToken}}
+}
+{{/sample}}
+{{/hasSample}}
+
+func TestErrorsCarryTheStatusAndTheParsedBody(t *testing.T) {
+	srv, _ := stub(t, 404, `{"error":"nope"}`)
+	api := NewAPI(srv.URL, nil, nil)
+	_, err := api.Transport.Call(context.Background(), "GET", "/missing", nil, nil, nil, "", false)
+	e, ok := err.(*APIError)
+	if !ok || e.Status != 404 || !reflect.DeepEqual(e.Body, map[string]any{"error": "nope"}) {
+		t.Fatalf("got %v", err)
+	}
+}

@@ -7,11 +7,14 @@ dependencies {
     testImplementation(projects.cli)
     testImplementation(projects.runner)
     testImplementation(projects.storage)
+    testImplementation(projects.mockIdp)
+    testImplementation(projects.coreAuth)
     testImplementation(projects.coreModel)
     testImplementation(projects.reporters)
     testImplementation(projects.protoGrpc)      // GrpcSchemaService builds the descriptors the test gRPC server serves
     testImplementation(projects.protoNet)       // framers/checksums for the raw TCP echo server
     testImplementation(projects.protoMqtt)      // packet codec for the fake MQTT broker
+    testImplementation(projects.netSession)     // the protocol library size the `lh net protocols` test expects
     testImplementation(projects.protoSocketio)  // packet codec for the fake Socket.IO server
     testImplementation(libs.kotlinx.serialization.json)
     testImplementation(libs.okhttp.mockwebserver3)

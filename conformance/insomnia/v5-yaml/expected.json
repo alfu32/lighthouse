@@ -73,6 +73,7 @@
                   "type": "bearer",
                   "token": "{{token}}"
                 },
+                "tls": null,
                 "vars": [],
                 "scripts": {
                   "pre": null,
@@ -126,6 +127,7 @@
                 "auth": {
                   "type": "inherit"
                 },
+                "tls": null,
                 "vars": [],
                 "scripts": {
                   "pre": "insomnia.variables.set(\"now\", Date.now());",
@@ -201,6 +203,7 @@
               "value": "{{apiKey}}",
               "location": "header"
             },
+            "tls": null,
             "vars": [],
             "scripts": {
               "pre": null,

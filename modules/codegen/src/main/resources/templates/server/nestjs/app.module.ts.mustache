@@ -1,0 +1,21 @@
+import { Module, type DynamicModule } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { AccessGuard, AUTH_OPTIONS, ProblemFilter } from './access';
+import { ApiController } from './api.controller';
+import type { AuthOptions } from './security';
+
+@Module({})
+export class AppModule {
+  /** [options] come from [optionsFromEnv] in production and from a local JWKS in tests. */
+  static register(options: AuthOptions): DynamicModule {
+    return {
+      module: AppModule,
+      controllers: [ApiController],
+      providers: [
+        { provide: AUTH_OPTIONS, useValue: options },
+        { provide: APP_GUARD, useClass: AccessGuard },
+        { provide: APP_FILTER, useClass: ProblemFilter },
+      ],
+    };
+  }
+}

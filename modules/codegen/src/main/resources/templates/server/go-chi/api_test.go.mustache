@@ -1,0 +1,163 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
+	"encoding/json"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MicahParks/keyfunc/v3"
+	"github.com/golang-jwt/jwt/v5"
+)
+
+const (
+	iss = "https://idp.test/realms/test"
+	aud = "test-audience"
+)
+
+var (
+	key, _      = rsa.GenerateKey(rand.Reader, 2048)
+	otherKey, _ = rsa.GenerateKey(rand.Reader, 2048)
+)
+
+type operation struct {
+	method, path string
+	scopes, roles []string
+	public       bool
+}
+
+// method, path with sample parameters, scopes, roles, public
+var operations = []operation{
+{{#routes}}
+	{"{{method}}", strings.NewReplacer("{{placeholder}}", "1").Replace("{{path}}"), []string{ {{scopesJson}} }, []string{ {{rolesJson}} }, {{public}}},
+{{/routes}}
+}
+
+func jwks(t *testing.T) jwt.Keyfunc {
+	t.Helper()
+	pub := key.PublicKey
+	jwk := map[string]string{
+		"kty": "RSA", "kid": "k1", "use": "sig", "alg": "RS256",
+		"n": base64.RawURLEncoding.EncodeToString(pub.N.Bytes()),
+		"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pub.E)).Bytes()),
+	}
+	doc, _ := json.Marshal(map[string]any{"keys": []map[string]string{jwk}})
+	k, err := keyfunc.NewJWKSetJSON(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k.Keyfunc
+}
+
+func token(t *testing.T, scope string, roles []string, mutate func(jwt.MapClaims), signWith *rsa.PrivateKey) string {
+	t.Helper()
+	claims := jwt.MapClaims{"iss": iss, "aud": aud, "sub": "u1", "scope": scope, "iat": time.Now().Unix(), "exp": time.Now().Add(5 * time.Minute).Unix()}
+	if len(roles) > 0 {
+		claims["realm_access"] = map[string]any{"roles": roles}
+	}
+	if mutate != nil {
+		mutate(claims)
+	}
+	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+	tok.Header["kid"] = "k1"
+	s, err := tok.SignedString(signWith)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func call(h http.Handler, method, path, bearer string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, nil)
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func router(t *testing.T) http.Handler {
+	return NewRouter(AuthOptions{Issuer: iss, Audience: aud, Keyfunc: jwks(t)}, []string{"http://localhost:3000"})
+}
+
+func TestHealthIsPublic(t *testing.T) {
+	if rec := call(router(t), "GET", "/health", ""); rec.Code != 200 {
+		t.Fatalf("status %d", rec.Code)
+	}
+}
+
+func TestMissingTokenIs401ProblemJSON(t *testing.T) {
+	h := router(t)
+	for _, op := range operations {
+		if op.public {
+			continue
+		}
+		rec := call(h, op.method, op.path, "")
+		if rec.Code != 401 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/problem+json") || !strings.Contains(rec.Header().Get("WWW-Authenticate"), "Bearer") {
+			t.Fatalf("%s %s: %d %v", op.method, op.path, rec.Code, rec.Header())
+		}
+	}
+}
+
+func TestValidTokenPasses(t *testing.T) {
+	h := router(t)
+	for _, op := range operations {
+		if rec := call(h, op.method, op.path, token(t, strings.Join(op.scopes, " "), op.roles, nil, key)); rec.Code != 200 {
+			t.Fatalf("%s %s: %d %s", op.method, op.path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestMissingScopeIs403(t *testing.T) {
+	h := router(t)
+	for _, op := range operations {
+		if op.public || len(op.scopes) == 0 {
+			continue
+		}
+		rec := call(h, op.method, op.path, token(t, "unrelated", op.roles, nil, key))
+		if rec.Code != 403 || !strings.Contains(rec.Header().Get("WWW-Authenticate"), "insufficient_scope") {
+			t.Fatalf("%s %s: %d", op.method, op.path, rec.Code)
+		}
+	}
+}
+
+func TestBadTokensAre401(t *testing.T) {
+	h := router(t)
+	for _, op := range operations {
+		if op.public {
+			continue
+		}
+		scope := strings.Join(op.scopes, " ")
+		bad := map[string]string{
+			"expired":        token(t, scope, op.roles, func(c jwt.MapClaims) { c["exp"] = time.Now().Add(-time.Hour).Unix() }, key),
+			"wrong issuer":   token(t, scope, op.roles, func(c jwt.MapClaims) { c["iss"] = "https://evil.test" }, key),
+			"wrong audience": token(t, scope, op.roles, func(c jwt.MapClaims) { c["aud"] = "someone-else" }, key),
+			"wrong key":      token(t, scope, op.roles, nil, otherKey),
+			"no exp":         token(t, scope, op.roles, func(c jwt.MapClaims) { delete(c, "exp") }, key),
+			"garbage":        "not.a.jwt",
+		}
+		for name, tok := range bad {
+			if rec := call(h, op.method, op.path, tok); rec.Code != 401 {
+				t.Fatalf("%s %s %s: %d", name, op.method, op.path, rec.Code)
+			}
+		}
+		return
+	}
+}
+
+func TestCorsPreflight(t *testing.T) {
+	req := httptest.NewRequest("OPTIONS", "/health", nil)
+	req.Header.Set("Origin", "http://localhost:3000")
+	rec := httptest.NewRecorder()
+	router(t).ServeHTTP(rec, req)
+	if rec.Code != 204 || rec.Header().Get("Access-Control-Allow-Origin") != "http://localhost:3000" {
+		t.Fatalf("%d %v", rec.Code, rec.Header())
+	}
+}

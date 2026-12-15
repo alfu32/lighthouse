@@ -1,5 +1,7 @@
 package lh.app.proto
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import lh.app.ui.Themes
 import lh.app.ui.collectOnEdt
 import lh.app.vm.AppController
@@ -147,6 +149,8 @@ class GraphQlPanel(controller: AppController, tab: RequestTabModel, onSave: () -
     }
 
     private var lastQuery: String? = null
+
+    override fun tlsFailureSource() = TlsFailureSource(model.schema.map { (it as? GraphQlModel.SchemaState.Failed)?.tls }.distinctUntilChanged()) { model.introspect() }
 
     override fun renderSpec(r: Request) {
         val g = r.gql()

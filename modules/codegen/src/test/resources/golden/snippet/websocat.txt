@@ -1,0 +1,10 @@
+{
+  printf '%s\n' 'hello '\''world'\'' $HOME'
+  printf '%s' 'aGk=' | base64 -d
+  printf '%s' '6869' | xxd -r -p
+  sleep 2
+} | websocat \
+  -H 'Origin: https://a.example' \
+  --protocol 'chat' \
+  'wss://api.example.com/stream?x=1'
+

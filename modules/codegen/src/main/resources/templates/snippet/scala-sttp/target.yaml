@@ -1,0 +1,8 @@
+name: scala-sttp
+kind: snippet
+language: scala
+title: "Scala (sttp)"
+description: "Scala (sttp) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.sc

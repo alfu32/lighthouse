@@ -11,7 +11,6 @@ import lh.auth.OAuthException
 import lh.auth.OAuthFlows
 import lh.auth.FlowTokenRefresher
 import lh.auth.OidcDiscovery
-import lh.auth.SystemBrowserLauncher
 import lh.auth.TokenKey
 import lh.auth.TokenManager
 import lh.auth.TokenSet
@@ -33,7 +32,7 @@ import java.security.SecureRandom
 class OAuthService(
     private val engine: ProtocolEngine,
     val store: TokenStore = defaultStore(),
-    private val browser: BrowserLauncher = SystemBrowserLauncher,
+    private val browser: BrowserLauncher = AwtBrowserLauncher,
 ) {
     /** All HTTP exchanges of token flows, with secrets masked (FR-OAUTH-11). Cleared at the start of each manual flow. */
     @Volatile var trace: FlowTrace = FlowTrace()
@@ -43,26 +42,15 @@ class OAuthService(
     /** What the user must do right now (open this URL, enter this device code). Null when nothing is pending. */
     val prompt: StateFlow<String?> = _prompt
 
-    private val lastTlsFailure = java.util.concurrent.atomic.AtomicReference<lh.exec.TlsFailure?>()
-
-    /**
-     * The certificate failure of the most recent token or discovery call, handed out once. The runner reports a failed token
-     * acquisition as plain text ("auth failed: ..."); the response panel asks here so it can still offer the trust card.
-     */
-    fun takeTlsFailure(): lh.exec.TlsFailure? = lastTlsFailure.getAndSet(null)
-
     /**
      * Trust policy for token and discovery calls of a collection (key as in [runtime]): the app's and the collection's certificate
      * handling, so a certificate trusted from the card also makes the identity provider reachable. Null = the engine's default.
      */
     @Volatile var tlsPolicy: (collection: String) -> lh.model.TlsPolicy? = { null }
 
-    private fun http(collection: String): lh.auth.TokenHttp {
-        val inner = TracingHttp(EngineTokenHttp(engine, tls = runCatching { tlsPolicy(collection) }.getOrNull()), trace)
-        return lh.auth.TokenHttp { request ->
-            try { inner.send(request).also { lastTlsFailure.set(null) } } catch (e: OAuthException) { e.tlsFailure?.let(lastTlsFailure::set); throw e }
-        }
-    }
+    /** [tls] is the policy of the request the call is for (app + collection + folders + request); without it the collection's policy applies. */
+    private fun http(collection: String, tls: lh.model.TlsPolicy? = null): lh.auth.TokenHttp =
+        TracingHttp(EngineTokenHttp(engine, tls = tls ?: runCatching { tlsPolicy(collection) }.getOrNull()), trace)
 
     /** Runtime used by the runner for requests: shares store, trace and prompt with the auth tab. */
     fun runtime(collection: String): OAuthRuntime = OAuthRuntime(http(collection), collection, store, browser, prompt = { _prompt.value = it })
@@ -74,34 +62,40 @@ class OAuthService(
     data class Resolved(val key: TokenKey, val config: OAuthConfig, val grant: String)
 
     /** Maps the raw auth-tab settings to a token key (may call OIDC discovery when only an issuer is configured). */
-    suspend fun resolve(collection: String, raw: Map<String, String>): Resolved {
-        val r = OAuthConfigMapper.resolve(raw, OidcDiscovery(http(collection)), collection)
+    suspend fun resolve(collection: String, raw: Map<String, String>, tls: lh.model.TlsPolicy? = null): Resolved {
+        val r = OAuthConfigMapper.resolve(raw, OidcDiscovery(http(collection, tls)), collection)
         return Resolved(TokenKey(collection, r.config.id, r.user), r.config, r.grant)
     }
 
-    suspend fun stored(collection: String, raw: Map<String, String>): TokenSet? =
+    suspend fun stored(collection: String, raw: Map<String, String>, tls: lh.model.TlsPolicy? = null): TokenSet? =
         if (OAuthConfigMapper.staticToken(raw) != null) TokenSet(OAuthConfigMapper.staticToken(raw)!!)
-        else runCatching { store.get(resolve(collection, raw).key) }.getOrNull()
+        else runCatching { store.get(resolve(collection, raw, tls).key) }.getOrNull()
 
     /** Gets a valid token: stored if still good, refreshed if expired, otherwise a fresh flow. */
-    suspend fun acquire(collection: String, raw: Map<String, String>): TokenSet = runtime(collection).token(raw).token
+    suspend fun acquire(collection: String, raw: Map<String, String>, tls: lh.model.TlsPolicy? = null): TokenSet = runtime(collection).token(raw, tls).token
 
     /** Discards the stored token and runs the whole flow again. */
-    suspend fun reauthorize(collection: String, raw: Map<String, String>): TokenSet {
+    suspend fun reauthorize(collection: String, raw: Map<String, String>, tls: lh.model.TlsPolicy? = null): TokenSet {
         newTrace()
-        runCatching { store.delete(resolve(collection, raw).key) }
-        return acquire(collection, raw)
+        runCatching { store.delete(resolve(collection, raw, tls).key) }
+        return acquire(collection, raw, tls)
     }
 
-    suspend fun refresh(collection: String, raw: Map<String, String>): TokenSet {
+    /** OAuth 1.0a three-legged flow for an interpolated [spec] (system browser + loopback callback, or `oob`); the token is stored for later sends. */
+    suspend fun oauth1Authorize(collection: String, spec: lh.model.AuthSpec.OAuth1, tls: lh.model.TlsPolicy? = null): TokenSet {
         newTrace()
-        val r = resolve(collection, raw)
-        val manager = TokenManager(store, FlowTokenRefresher(OAuthFlows(http(collection))))
+        return runtime(collection).oauth1Authorize(spec)
+    }
+
+    suspend fun refresh(collection: String, raw: Map<String, String>, tls: lh.model.TlsPolicy? = null): TokenSet {
+        newTrace()
+        val r = resolve(collection, raw, tls)
+        val manager = TokenManager(store, FlowTokenRefresher(OAuthFlows(http(collection, tls))))
         return manager.forceRefresh(r.key, r.config)
     }
 
-    suspend fun forget(collection: String, raw: Map<String, String>) {
-        runCatching { store.delete(resolve(collection, raw).key) }
+    suspend fun forget(collection: String, raw: Map<String, String>, tls: lh.model.TlsPolicy? = null) {
+        runCatching { store.delete(resolve(collection, raw, tls).key) }
     }
 
     companion object {

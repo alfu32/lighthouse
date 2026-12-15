@@ -51,6 +51,8 @@ data class RunOptions(
     val data: List<Map<String, String>> = emptyList(),
     val delayMs: Long = 0,
     val bail: Boolean = false,
+    /** Polled before every request: true ends the run (parallel `--bail` stopping the other groups). */
+    val shouldStop: () -> Boolean = { false },
     /** Per-request total timeout (HttpOptions.timeoutMs unless the request sets its own) and script timeout. */
     val timeoutMs: Long? = null,
     /** `--var k=v`: runtime-scope values re-applied at the start of every iteration. */
@@ -114,6 +116,9 @@ class Runner(
     private val assertions: AssertionEvaluator = EngineAssertions,
     private val clock: Clock = Clock.systemUTC(),
 ) {
+    /** Access tokens obtained for MCP servers by automatic OAuth, by server URL: later requests of the run send them right away. */
+    private val mcpTokens = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     /** Mutable run-level state: global/collection/environment scopes persist across iterations (Postman semantics). */
     private class State(val plan: Plan, environment: Environment?, options: RunOptions) {
         val providers: SecretProviders? = options.secretProviders
@@ -201,6 +206,7 @@ class Runner(
             var index = 0
             var steps = 0
             while (index in plan.items.indices && !stop) {
+                if (options.shouldStop()) { stop = true; break }
                 if (++steps > options.maxStepsPerIteration) {
                     results += ItemResult("(runner)", iteration = iteration, error = "iteration exceeded ${options.maxStepsPerIteration} steps (setNextRequest loop?)").also { listener(RunEvent.ItemFinished(it)) }
                     stop = true; break
@@ -257,7 +263,14 @@ class Runner(
         val authSecrets = linkedSetOf<String>() // resolved secret auth fields (passwords, signing keys) of this request
         fun redactor() = Redactor(state.secretValues(overlays) + authSecrets)
         suspend fun log(level: String, text: String) = emit(ExecEvent.Log(level, redactor().redact(text)))
-        suspend fun fail(msg: String): ItemControl { emit(ExecEvent.Failed(redactor().redact(msg))); emit(ExecEvent.Completed); return ItemControl() }
+        suspend fun fail(msg: String, tls: lh.exec.TlsFailure? = null): ItemControl { emit(ExecEvent.Failed(redactor().redact(msg), null, tls)); emit(ExecEvent.Completed); return ItemControl() }
+        // TLS trust policy (FR-TLS-02): app settings, collection, folders, request, then command line overrides.
+        fun tlsPolicyFor(request: lh.model.Request): lh.model.TlsPolicy = lh.tls.TlsLayers.resolve(
+            lh.storage.TlsInheritance.layers(plan.collection, item.path, request, options.tlsApp) +
+                listOfNotNull(options.tlsOverride?.let { lh.tls.TlsLayer(it, null, "command line") }),
+        )
+        // what scripts and OAuth calls of this request use (the final policy below may differ when a trusted-certificate path holds a variable)
+        val earlyTls: lh.model.TlsPolicy? = runCatching { tlsPolicyFor(eff.request) }.getOrNull()
 
         val protocol = eff.request.protocol
         if (!ProtocolInheritance.hasSpec(eff.request)) return fail("request '${item.name}' has no $protocol specification")
@@ -270,7 +283,7 @@ class Runner(
         fun scriptsOf(l: List<lh.storage.ScriptSource>) = if (trusted) l else emptyList()
 
         var nextSet = false; var next: String? = null
-        suspend fun runScripts(phase: ScriptPhase, scripts: List<lh.storage.ScriptSource>, request: ScriptRequestView, response: ScriptResponseView?): ScriptOutcome? {
+        suspend fun runScripts(phase: ScriptPhase, scripts: List<lh.storage.ScriptSource>, request: ScriptRequestView, response: ScriptResponseView?, tool: ScriptToolCall? = null): ScriptOutcome? {
             if (scripts.isEmpty()) return ScriptOutcome.EMPTY
             val runRequest: (suspend (String) -> ScriptResponseView)? = if (nested >= MAX_NESTED_RUNS) null else { ref -> runNested(plan, ref, state, options, iteration, iterations, nested + 1) }
             val scriptVars = ScriptVars(
@@ -287,8 +300,10 @@ class Runner(
             )
             val outcome = hooks.run(ScriptCall(
                 phase, item.name, item.path, request, response, state.scopeView(eff, overlays), scripts, iteration, iterations, options.timeoutMs,
-                environmentName = options.environmentName.orEmpty(), collectionRoot = plan.collection.root, runRequest = runRequest, vars = scriptVars,
+                environmentName = options.environmentName.orEmpty(), collectionRoot = plan.collection.root, runRequest = runRequest, vars = scriptVars, tls = earlyTls, aiToolCall = tool,
             ))
+            // A script run to answer an `ai` tool call has no side effects: only its tool result counts.
+            if (tool != null) return if (outcome.error != null) outcome.copy(toolResult = "script error: ${outcome.error}", toolFailed = true) else outcome
             state.apply(outcome.updates, overlays)
             if (outcome.updates.any { it.scope == Scope.FOLDER || it.scope == Scope.REQUEST }) {
                 emit(ExecEvent.Log("console", "folder/request scope changes are not persisted: they apply to this run only"))
@@ -350,15 +365,15 @@ class Runner(
         try {
             if (wired) {
                 authSecrets += lh.model.AuthSecrets.values(eff.auth).map(::i).filter { it.isNotBlank() }
-                auth.apply(eff.auth, ar, ::i, opaqueBody = authBody.opaque, challengeCapable = http != null)?.let { log("warn", it) }
+                auth.apply(eff.auth, ar, ::i, opaqueBody = authBody.opaque, challengeCapable = http != null, tls = earlyTls)?.let { log("warn", it) }
                 // OAuth 1.0 `body` placement appends its parameters to the form body.
                 val signed = ar.body
                 val rb = resolvedBody
                 if (signed != null && rb is Body.Text && !signed.contentEquals(authBody.bytes)) resolvedBody = rb.copy(content = String(signed, StandardCharsets.UTF_8))
             }
         } catch (e: CancellationException) { throw e
-        } catch (e: OAuthException) { return fail("auth failed: ${e.message}")
-        } catch (e: Exception) { return fail("auth failed: ${e.message ?: e::class.simpleName}") }
+        } catch (e: OAuthException) { return fail("auth failed: ${e.message}", tlsFailureOf(e))
+        } catch (e: Exception) { return fail("auth failed: ${e.message ?: e::class.simpleName}", tlsFailureOf(e)) }
 
         state.providers?.let { providers ->
             val bad = unresolved.filter { n -> n.contains(':') && providers.provider(n.substringBefore(':')) != null }
@@ -389,14 +404,15 @@ class Runner(
             }
         }
         // TLS trust policy (FR-TLS-02): app settings, collection, folders, request, then command line overrides.
-        val tlsPolicy = try {
-            lh.tls.TlsLayers.resolve(
-                lh.storage.TlsInheritance.layers(plan.collection, item.path, sent, options.tlsApp) +
-                    listOfNotNull(options.tlsOverride?.let { lh.tls.TlsLayer(it, null, "command line") }),
-            )
-        } catch (e: IllegalArgumentException) { return fail(e.message ?: "invalid TLS settings") }
+        val tlsPolicy = try { tlsPolicyFor(sent) } catch (e: IllegalArgumentException) { return fail(e.message ?: "invalid TLS settings") }
         if (!tlsPolicy.verify) log("warn", lh.model.TlsPolicy.VERIFY_DISABLED_WARNING)
-        var resolved = ResolvedRequest(sent, ctx.snapshot(), tlsPolicy)
+        // `ai` conversation mode: pre-request scripts that call lh.ai.onToolCall compute tool results (re-run per tool call, see docs/ai-mcp.md).
+        val toolHookScripts = if (protocol == "ai" && sent.ai?.tools?.isNotEmpty() == true) scriptsOf(eff.preScripts).filter { "onToolCall" in it.code } else emptyList()
+        val toolHook = if (toolHookScripts.isEmpty()) null else lh.exec.ToolCallHandler { id, name, argsJson ->
+            val o = runScripts(ScriptPhase.PRE_REQUEST, toolHookScripts, rawView, null, ScriptToolCall(id, name, argsJson))
+            o?.toolResult?.let { lh.exec.ToolCallAnswer(redactor().redact(it), o.toolFailed, o.console.map { c -> redactor().redact(c) }) }
+        }
+        var resolved = ResolvedRequest(sent, ctx.snapshot(), tlsPolicy, toolHook)
         val wireUrl = finalUrl; val wireMethod = method; var wireHeaders = finalHeaders; val wireBody = resolvedBody
 
         // ---- send --------------------------------------------------------------------------------------------
@@ -414,8 +430,12 @@ class Runner(
                 // Streamed frames carry whatever the peer sent: mask secrets before they reach reports or the console.
                 is ExecEvent.Message -> {
                     if (e.direction == Direction.IN) frames.add(e.payload)
-                    // Frames are masked like before auth secrets existed (secret variables only): what a server echoes back stays readable, as in HTTP bodies.
-                    emit(ExecEvent.Message(e.direction, StreamBody.redact(e.payload, Redactor(state.secretValues(overlays))), e.atMs))
+                    // Masking rule for frames (docs/spec): what we send is masked like our logs (secret variables AND resolved auth secrets);
+                    // what the server sends is shown as received, like an HTTP body, and only secret variables are masked in it.
+                    val mask = if (e.direction == Direction.OUT) redactor() else Redactor(state.secretValues(overlays))
+                    val shown = StreamBody.redact(e.payload, mask)
+                    frames.record(e.direction, shown, e.atMs, e.meta)
+                    emit(ExecEvent.Message(e.direction, shown, e.atMs, e.meta))
                 }
                 else -> emit(e)
             }
@@ -432,6 +452,24 @@ class Runner(
                     resolved = ResolvedRequest(sent.copy(http = sent.http?.copy(headers = wireHeaders)), ctx.snapshot(), tlsPolicy)
                     engine.execute(resolved).collect { onEvent(it) }
                 } else first.forEach { onEvent(it) }
+            } else if (protocol == "mcp" && auth.oauth != null && sent.mcp?.oauth?.auto == true && sent.mcp?.headers.orEmpty().none { it.enabled && it.key.equals("authorization", true) }) {
+                // MCP authorization: a 401 starts discovery, client registration and a token, then the request is sent once more.
+                val first = ArrayList<ExecEvent>()
+                val knownToken = mcpTokens[sent.mcp!!.url]
+                if (knownToken != null) resolved = ResolvedRequest(sent.copy(mcp = sent.mcp!!.copy(headers = sent.mcp!!.headers + KeyValue("Authorization", "Bearer $knownToken"))), ctx.snapshot(), tlsPolicy)
+                engine.execute(resolved).collect { first += it }
+                val denied = first.filterIsInstance<ExecEvent.Failed>().firstNotNullOfOrNull { (it.cause as? lh.mcp.McpHttpException)?.takeIf { c -> c.status == 401 } }
+                if (denied != null && knownToken != null) mcpTokens.remove(sent.mcp!!.url, knownToken)
+                if (denied == null) first.forEach { onEvent(it) } else {
+                    val token = try { McpOAuth(auth.oauth!!).accessToken(sent.mcp!!, denied.wwwAuthenticate, tlsPolicy) { log("info", it) } }
+                    catch (e: Exception) { onEvent(ExecEvent.Failed("mcp: HTTP 401 Unauthorized; automatic OAuth failed: ${e.message}", e)); null }
+                    if (token != null) {
+                        mcpTokens[sent.mcp!!.url] = token
+                        log("info", "mcp: retrying with the OAuth access token")
+                        val retry = sent.copy(mcp = sent.mcp!!.copy(headers = sent.mcp!!.headers + KeyValue("Authorization", "Bearer $token")))
+                        engine.execute(ResolvedRequest(retry, ctx.snapshot(), tlsPolicy)).collect { onEvent(it) }
+                    }
+                }
             } else engine.execute(resolved).collect { onEvent(it) }
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) { failed = true; emit(ExecEvent.Failed(redactor().redact(e.message ?: e::class.simpleName.orEmpty()), e)) }
@@ -459,7 +497,7 @@ class Runner(
         val streamed = if (r.body.isEmpty() && frames.list.isNotEmpty()) frames.list else null
         val respView = ScriptResponseView(
             r.status, r.statusText, r.headers, streamed?.let(StreamBody::asJsonArray) ?: String(r.body, StandardCharsets.UTF_8), r.timings.totalMs,
-            messages = frames.list.map { String(it, StandardCharsets.UTF_8) },
+            messages = frames.list.map { String(it, StandardCharsets.UTF_8) }, frames = frames.all.toList(),
         )
         suspend fun emitTests(tests: List<ScriptTest>) = tests.forEach { emit(ExecEvent.TestResult(redactor().redact(it.name), it.passed, it.message?.let { m -> redactor().redact(m) })) }
 
@@ -471,6 +509,65 @@ class Runner(
         if (tests != null) emitTests(tests.tests)
         emit(ExecEvent.Completed)
         return ItemControl(nextSet = nextSet, next = next)
+    }
+
+    /**
+     * The per-message script hook of an interactive session (WebSocket, SSE): after each received message the request's inherited
+     * post-response and test scripts run through the same [ScriptHooks] as a run, with that message as the response body
+     * (`pm.response.text()`, `response.json()`) and as the only element of the received frames. Variables the scripts set land in
+     * the same scopes a run uses (the hooks' own recording makes them visible to the app); nothing else is carried over.
+     * Only trusted collections run scripts ([RunOptions.scriptsTrusted]).
+     */
+    fun sessionScripts(plan: Plan, item: RequestItem, environment: Environment?, options: RunOptions = RunOptions()): SessionScripts =
+        SessionScripts(plan, item, environment, options)
+
+    /** What the scripts of one received message reported. */
+    data class MessageScriptResult(val console: List<String> = emptyList(), val tests: List<ScriptTest> = emptyList(), val error: String? = null) {
+        companion object { val EMPTY = MessageScriptResult() }
+    }
+
+    inner class SessionScripts internal constructor(private val plan: Plan, private val item: RequestItem, environment: Environment?, private val options: RunOptions) {
+        private val state = State(plan, environment, options).also { s -> s.runtime = LinkedHashMap<String, String>().also { it.putAll(options.vars); it.putAll(options.secrets) } }
+        private val eff = Inheritance.resolve(plan.collection, item.path)
+        private val overlays = Overlays(state.folderOverlays.getOrPut(item.path.substringBeforeLast('/', "")) { LinkedHashMap() })
+        private val pinned = PinnedDynamics(state.dynamic)
+        private var seq = 0
+
+        /** True when there is anything to run for a message (scripts exist and the collection is trusted). */
+        val active: Boolean get() = options.scriptsTrusted && (eff.postScripts.isNotEmpty() || eff.testScripts.isNotEmpty())
+
+        suspend fun onMessage(text: String, atMs: Long): MessageScriptResult {
+            if (!active) return MessageScriptResult.EMPTY
+            val request = ScriptRequestView(ProtocolInheritance.method(eff.request), eff.url, eff.headers.filter { it.enabled }.map { it.key to it.value }, null)
+            val response = ScriptResponseView(200, "OK (message ${++seq})", emptyList(), text, atMs, listOf(text))
+            val console = ArrayList<String>()
+            val tests = ArrayList<ScriptTest>()
+            var error: String? = null
+            for ((phase, scripts) in listOf(ScriptPhase.POST_RESPONSE to eff.postScripts, ScriptPhase.TESTS to eff.testScripts)) {
+                if (scripts.isEmpty()) continue
+                val vars = ScriptVars(
+                    secretNames = state.secretNames.toSet(),
+                    origins = mapOf(
+                        Scope.GLOBAL to "global", Scope.COLLECTION to "collection", Scope.ENVIRONMENT to (options.environmentName ?: "environment"),
+                        Scope.FOLDER to item.path.substringBeforeLast('/', "").ifEmpty { "collection" }, Scope.REQUEST to item.path,
+                        Scope.RUNTIME to "runtime", Scope.ITERATION_DATA to "iteration data",
+                    ),
+                    dynamic = pinned::value,
+                    handlesExternal = { n -> state.external.any { it.handles(n) } },
+                    lookupExternal = if (state.external.isEmpty()) null else { n -> state.external.firstOrNull { it.handles(n) }?.lookup(n) },
+                )
+                val outcome = hooks.run(ScriptCall(
+                    phase, item.name, item.path, request, response, state.scopeView(eff, overlays), scripts, 1, 1, options.timeoutMs,
+                    environmentName = options.environmentName.orEmpty(), collectionRoot = plan.collection.root, vars = vars,
+                ))
+                state.apply(outcome.updates, overlays)
+                val redact = Redactor(state.secretValues(overlays))
+                outcome.console.forEach { console += redact.redact(it) }
+                tests += outcome.tests
+                if (outcome.error != null) { error = redact.redact("script error (${phase.name.lowercase().replace('_', '-')}): ${outcome.error}"); break }
+            }
+            return MessageScriptResult(console, tests, error)
+        }
     }
 }
 
@@ -496,4 +593,15 @@ internal object UrlTools {
     }
 
     fun absolute(root: Path, file: String): String = Path.of(file).let { if (it.isAbsolute) file else root.resolve(file).normalize().toString() }
+}
+
+/** The structured certificate failure carried by [t] or one of its causes (token and discovery calls report it on [OAuthException]). */
+internal fun tlsFailureOf(t: Throwable): lh.exec.TlsFailure? {
+    var c: Throwable? = t
+    var depth = 0
+    while (c != null && depth++ < 12) {
+        (c as? OAuthException)?.tlsFailure?.let { return it }
+        c = c.cause?.takeIf { it !== c }
+    }
+    return null
 }

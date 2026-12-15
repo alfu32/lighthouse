@@ -1,0 +1,115 @@
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace {{projectPascal}}.Client;
+
+/// <summary>The server answered with a status of 400 or more. <see cref="Body"/> is the parsed JSON or the text.</summary>
+public sealed class ApiException : Exception
+{
+    public int Status { get; }
+    public JsonNode? Body { get; }
+
+    public ApiException(int status, JsonNode? body) : base($"HTTP {status}") { Status = status; Body = body; }
+}
+
+/// <summary>Sends the requests. Query and header values that are null are left out.</summary>
+public sealed class Transport
+{
+    private readonly string baseUrl;
+    private readonly Func<CancellationToken, Task<string>>? token;
+    private readonly HttpClient http;
+
+    public Transport(string baseUrl, Func<CancellationToken, Task<string>>? token, HttpClient? http = null)
+    {
+        this.baseUrl = baseUrl.TrimEnd('/');
+        this.token = token;
+        this.http = http ?? new HttpClient();
+    }
+
+    public async Task<JsonNode?> CallAsync(string method, string path, Dictionary<string, string?> query, Dictionary<string, string?> headers, string? body, string? contentType, bool useToken, CancellationToken ct)
+    {
+        var q = query.Where(kv => kv.Value is not null).ToList();
+        string? bearer = null;
+        if (useToken && token is not null)
+        {
+            bearer = await token(ct);
+{{#tokenInQuery}}
+            q.Add(new("{{tokenQueryParam}}", bearer));
+{{/tokenInQuery}}
+        }
+        var url = baseUrl + path + (q.Count == 0 ? "" : "?" + string.Join("&", q.Select(kv => Uri.EscapeDataString(kv.Key) + "=" + Uri.EscapeDataString(kv.Value!))));
+        using var req = new HttpRequestMessage(new HttpMethod(method), url);
+        foreach (var (k, v) in headers) if (v is not null) req.Headers.TryAddWithoutValidation(k, v);
+{{^tokenInQuery}}
+        if (bearer is not null) req.Headers.TryAddWithoutValidation("Authorization", "{{tokenHeaderPrefix}} " + bearer);
+{{/tokenInQuery}}
+        if (body is not null) req.Content = new StringContent(body, Encoding.UTF8, MediaTypeHeaderValue.Parse(contentType ?? "text/plain"));
+        using var res = await http.SendAsync(req, ct);
+        var text = await res.Content.ReadAsStringAsync(ct);
+        JsonNode? parsed = JsonValue.Create(text);
+        if (text.Length > 0 && (res.Content.Headers.ContentType?.MediaType ?? "").Contains("json"))
+        {
+            try { parsed = JsonNode.Parse(text); } catch (JsonException) { }
+        }
+        if ((int)res.StatusCode >= 400) throw new ApiException((int)res.StatusCode, parsed);
+        return parsed;
+    }
+}
+{{#folders}}
+
+{{^isRoot}}
+/// <summary>Requests of the folder <c>{{path}}</c>.</summary>
+{{/isRoot}}
+{{#isRoot}}
+/// <summary>Requests that are not in a folder.</summary>
+{{/isRoot}}
+public sealed class {{className}}
+{
+    private readonly Transport transport;
+
+    internal {{className}}(Transport transport) => this.transport = transport;
+{{#requests}}
+
+    /// <summary>{{method}} {{path}} ({{name}})</summary>
+    public Task<JsonNode?> {{fnPascal}}Async({{#args}}{{#isBody}}{{#bodyJson}}JsonNode{{/bodyJson}}{{^bodyJson}}string{{/bodyJson}}{{/isBody}}{{^isBody}}string{{/isBody}}{{^required}}?{{/required}} {{ident}}{{^required}} = null{{/required}}, {{/args}}CancellationToken ct = default)
+    {
+        var query = new Dictionary<string, string?>();
+{{#queryParams}}
+        query["{{#dq}}{{wire}}{{/dq}}"] = {{ident}}{{#hasDefault}} ?? "{{#dq}}{{default}}{{/dq}}"{{/hasDefault}};
+{{/queryParams}}
+        var headers = new Dictionary<string, string?>();
+{{#headerParams}}
+        headers["{{#dq}}{{wire}}{{/dq}}"] = {{ident}}{{#hasDefault}} ?? "{{#dq}}{{default}}{{/dq}}"{{/hasDefault}};
+{{/headerParams}}
+        // <lh:keep id=request-{{group}}-{{fn}}>
+        // </lh:keep>
+        return transport.CallAsync("{{method}}", ""{{#pathSegments}} + {{#isParam}}Uri.EscapeDataString({{ident}}){{/isParam}}{{^isParam}}"{{#dq}}{{literal}}{{/dq}}"{{/isParam}}{{/pathSegments}}, query, headers, {{#hasBody}}{{bodyIdent}}{{#bodyJson}}.ToJsonString(){{/bodyJson}}, "{{#dq}}{{contentType}}{{/dq}}"{{/hasBody}}{{^hasBody}}null, null{{/hasBody}}, {{#useToken}}true{{/useToken}}{{^useToken}}false{{/useToken}}, ct);
+    }
+{{/requests}}
+}
+{{/folders}}
+
+/// <summary>All request groups of {{name}}: <c>api.{{#folders}}{{pascal}}{{/folders}}.&lt;Function&gt;Async(...)</c>.</summary>
+public sealed class Api
+{
+    public const string DefaultBaseUrl = "{{baseUrl}}";
+
+    public Transport Transport { get; }
+{{#folders}}
+    public {{className}} {{pascal}} { get; }
+{{/folders}}
+
+    public Api(string? baseUrl = null, Func<CancellationToken, Task<string>>? token = null, HttpClient? http = null)
+    {
+        var configured = baseUrl ?? Environment.GetEnvironmentVariable("API_BASE_URL");
+        Transport = new Transport(string.IsNullOrEmpty(configured) ? DefaultBaseUrl : configured, token, http);
+{{#folders}}
+        {{pascal}} = new {{className}}(Transport);
+{{/folders}}
+    }
+
+    /// <summary>The API with tokens from the OAuth client.</summary>
+    public static Api FromOAuth(OAuthClient oauth, string? baseUrl = null, HttpClient? http = null) => new(baseUrl, oauth.TokenAsync, http);
+}

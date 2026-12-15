@@ -1,0 +1,10 @@
+name: auth0-terraform
+kind: idp
+language: hcl
+title: Auth0 (Terraform)
+description: Terraform for the Auth0 provider - API (resource server) with scopes, one application per client, client grants and roles. Provider credentials and client secrets come from variables and sensitive outputs, never from the files.
+files:
+  - template: main.tf.mustache
+    output: auth0/main.tf
+  - template: README.md.mustache
+    output: auth0/README.md

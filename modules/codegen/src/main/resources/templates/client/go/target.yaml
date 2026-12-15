@@ -1,0 +1,22 @@
+name: go
+kind: client
+language: go
+title: Go (net/http)
+description: OAuth client with token cache, refresh, PKCE, OIDC discovery and a typed function per request of the collection (standard library only).
+options:
+  module: example.com/oauth-client
+files:
+  - template: go.mod.mustache
+    output: go.mod
+  - template: oauth.go.mustache
+    output: oauth.go
+  - template: api.go.mustache
+    output: api.go
+  - template: oauth_test.go.mustache
+    output: oauth_test.go
+  - template: api_test.go.mustache
+    output: api_test.go
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example

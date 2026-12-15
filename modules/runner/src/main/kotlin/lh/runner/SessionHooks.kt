@@ -85,7 +85,7 @@ class ScriptSessionHooks(
         val session = ScriptSession(
             engine,
             SessionOptions(
-                compat = shims, limits = ScriptLimits(timeoutMs = call.timeoutMs ?: defaultTimeoutMs), http = http, requestRunner = runner,
+                compat = shims, limits = ScriptLimits(timeoutMs = call.timeoutMs ?: defaultTimeoutMs), http = (http as? PolicyHttpBridge)?.withPolicy(call.tls) ?: http, requestRunner = runner,
                 collectionRoot = call.collectionRoot, processEnv = processEnv,
                 externals = call.vars.lookupExternal?.let { lookup -> ExternalResolver { name -> lookup(name) } },
             ),
@@ -99,7 +99,7 @@ class ScriptSessionHooks(
         )
         var layers = layersOf(call)
         val response = call.response?.let { r ->
-            ResponseView(code = r.status, status = r.statusText, headers = r.headers.map { HeaderEntry(it.first, it.second) }, body = r.body, responseTime = r.timeMs)
+            ResponseView(code = r.status, status = r.statusText, headers = r.headers.map { HeaderEntry(it.first, it.second) }, body = r.body, responseTime = r.timeMs, frames = r.frames)
         }
         val phase = when (call.phase) { ScriptPhase.PRE_REQUEST -> lh.script.api.ScriptPhase.PRE; ScriptPhase.POST_RESPONSE -> lh.script.api.ScriptPhase.POST; ScriptPhase.TESTS -> lh.script.api.ScriptPhase.TESTS }
         val scriptDir = "/" + call.requestPath.substringBeforeLast('/', "").trim('/')
@@ -111,12 +111,15 @@ class ScriptSessionHooks(
         var next: String? = null
         var skip = false
         var error: String? = null
+        var toolResult: String? = null
+        var toolFailed = false
 
         for (src in call.scripts) {
             val context = ScriptContext(
                 phase = phase, request = request, response = response, layers = layers,
                 info = ScriptInfo(requestName = call.requestName, requestId = call.requestPath, iteration = call.iteration - 1, iterationCount = call.iterationCount),
                 environmentName = call.environmentName, scriptDir = scriptDir,
+                aiToolCall = call.aiToolCall?.let { t -> lh.script.api.AiToolCallInfo(t.id, t.name, runCatching { kotlinx.serialization.json.Json.parseToJsonElement(t.argumentsJson) }.getOrNull(), t.argumentsJson) },
             )
             val o = session.run(src.code, context, trusted = true, sourceName = src.origin)
             console += o.console
@@ -127,6 +130,7 @@ class ScriptSessionHooks(
             o.changes.forEach { c -> mapScope(c.scope)?.let { updates += VarUpdate(it, c.key, if (c.deleted) null else c.value?.asText(), c.secret) } }
             o.layers?.let { layers = it }
             o.request?.let { request = it }
+            if (toolResult == null && o.aiToolResult != null) { toolResult = o.aiToolResult; toolFailed = o.aiToolFailed }
             o.nextRequest?.let { nextSet = true; next = it.name }
             o.error?.let { e -> error = describe(e.name, e.message, e.stack, src.origin); break }
             if (o.skipRequest) { skip = true; break }
@@ -142,7 +146,7 @@ class ScriptSessionHooks(
         return ScriptOutcome(
             tests = tests, updates = updates, console = console, nextRequestSet = nextSet, nextRequest = next, skip = skip,
             headers = headerChanges, method = request.method.takeIf { !it.equals(before.method, true) }?.uppercase(),
-            url = request.url.takeIf { it != before.url }, body = newBody, error = error,
+            url = request.url.takeIf { it != before.url }, body = newBody, error = error, toolResult = toolResult, toolFailed = toolFailed,
         )
     }
 
@@ -197,11 +201,17 @@ class ScriptSessionHooks(
     }
 }
 
+/** An [HttpBridge] whose TLS trust policy can be set per request (script requests use the policy of the request being run). */
+interface PolicyHttpBridge : HttpBridge { fun withPolicy(policy: lh.model.TlsPolicy?): HttpBridge }
+
 /**
  * [HttpBridge] backed by a protocol engine: `fetch`, `lh.sendRequest`, `pm.sendRequest`, `bru.sendRequest` use the run's
  * HTTP engine, so cookies, proxy and TLS options are shared with the collection's own requests.
  */
-class EngineHttpBridge(private val engine: ProtocolEngine) : HttpBridge {
+class EngineHttpBridge(private val engine: ProtocolEngine, private val tls: lh.model.TlsPolicy? = null) : PolicyHttpBridge {
+    /** The same bridge judging certificates by [policy] (the request being run); null keeps this bridge's own policy. */
+    override fun withPolicy(policy: lh.model.TlsPolicy?): HttpBridge = if (policy == null) this else EngineHttpBridge(engine, policy)
+
     override suspend fun send(request: BridgeRequest): BridgeResponse {
         val ct = request.headers.firstOrNull { it.first.equals("Content-Type", true) }?.second
         val rest = request.headers.filterNot { it.first.equals("Content-Type", true) }.map { KeyValue(it.first, it.second) }
@@ -215,7 +225,7 @@ class EngineHttpBridge(private val engine: ProtocolEngine) : HttpBridge {
         val started = System.nanoTime()
         var response: lh.exec.HttpResponse? = null
         var failure: String? = null
-        engine.execute(ResolvedRequest(Request(name = "script request", http = spec), emptyMap())).collect { e ->
+        engine.execute(ResolvedRequest(Request(name = "script request", http = spec), emptyMap(), tls)).collect { e ->
             when (e) { is ExecEvent.Response -> response = e.response; is ExecEvent.Failed -> failure = e.error; else -> {} }
         }
         val r = response ?: throw IllegalStateException(failure ?: "no response from ${request.url}")

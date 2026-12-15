@@ -1,0 +1,12 @@
+use {{projectIdent}}_server::{routes::router, security::AuthOptions};
+use std::sync::Arc;
+
+#[tokio::main]
+async fn main() {
+    let auth = Arc::new(AuthOptions::from_env().expect("OAUTH_ISSUER"));
+    let origins = std::env::var("CORS_ALLOWED_ORIGINS").unwrap_or_else(|_| "http://localhost:3000".into()).split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
+    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}")).await.expect("bind");
+    println!("{{name}} resource server listening on :{port}");
+    axum::serve(listener, router(auth, origins)).await.expect("serve");
+}

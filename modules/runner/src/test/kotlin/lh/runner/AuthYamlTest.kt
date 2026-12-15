@@ -14,6 +14,10 @@ class AuthYamlTest {
         AuthSpec.OAuth1("ck", "{{cs}}", "tok", "{{ts}}", "HMAC-SHA256"),
         AuthSpec.Ntlm("ada", "{{pw}}", "CORP"),
         AuthSpec.Hawk("dh37fgj492je", "{{hawkKey}}", includePayloadHash = true),
+        AuthSpec.EdgeGrid("akab-c", "{{egSecret}}", "akab-a", "X-Test1,X-Test2", 2048),
+        AuthSpec.Asap("issuer/app", "svc", "issuer/key-1", "{{asapKey}}", "ES256", "sub", 600),
+        AuthSpec.AwsV4("ak", "{{sk}}", algorithm = "AWS4-ECDSA-P256-SHA256", regionSet = "us-east-1,eu-west-1", signAllHeaders = true),
+        AuthSpec.OAuth1("ck", "{{cs}}", requestTokenUrl = "https://p/rt", authorizeUrl = "https://p/auth", accessTokenUrl = "https://p/at", callback = "oob"),
     )
 
     @Test fun everySchemeRoundTripsThroughTheCollectionYaml(): Unit {

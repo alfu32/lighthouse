@@ -18,7 +18,22 @@ data class SyntaxColorPalette(
     val property: Color,
     val tag: Color,
     val attribute: Color,
+    /** `{{secret}}` variables (value masked in the hover). */
+    val variableSecret: Color = Color(0xe5c07b),
+    /** `{{$guid}}`, `{{$timestamp}}`... generated per request. */
+    val variableDynamic: Color = Color(0x8b9bb4),
+    /** External sources: `{{kp:...}}`, `{{process.env.X}}`, `.env`. */
+    val variableExternal: Color = Color(0x6fb3b8),
 ) {
+    /** Colour of a `{{variable}}` reference in resolution state [state]. */
+    fun variableColor(state: VariableState): Color = when (state) {
+        VariableState.Unresolved -> variableUnresolved
+        VariableState.Secret -> variableSecret
+        VariableState.Dynamic -> variableDynamic
+        VariableState.External -> variableExternal
+        else -> variable
+    }
+
     fun color(role: TokenRole): Color = when (role) {
         TokenRole.Keyword -> keyword
         TokenRole.Property -> property
@@ -42,6 +57,7 @@ object RegexSyntaxHighlighter {
         variable = Color(0xc586c0), variableUnresolved = Color(0xf48771),
         functionSymbol = Color(0xdcdcaa), typeSymbol = Color(0x4ec9b0), valueSymbol = Color(0x9cdcfe),
         property = Color(0x9cdcfe), tag = Color(0x569cd6), attribute = Color(0x9cdcfe),
+        variableSecret = Color(0xe5c07b), variableDynamic = Color(0x8b9bb4), variableExternal = Color(0x6fb3b8),
     )
     val LightPalette = SyntaxColorPalette(
         default = Color(0x24292f), keyword = Color(0x8250df), comment = Color(0x6a737d),
@@ -49,6 +65,7 @@ object RegexSyntaxHighlighter {
         variable = Color(0x953800), variableUnresolved = Color(0xcf222e),
         functionSymbol = Color(0x6f42c1), typeSymbol = Color(0x007c83), valueSymbol = Color(0x005cc5),
         property = Color(0x0550ae), tag = Color(0x116329), attribute = Color(0x953800),
+        variableSecret = Color(0x7d6608), variableDynamic = Color(0x6e7781), variableExternal = Color(0x0b6e75),
     )
 
     private val numberPattern = Regex("""\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b""")
@@ -85,7 +102,7 @@ object RegexSyntaxHighlighter {
         if (variableHook != null && line.contains("{{")) {
             for (m in variableHook.pattern.findAll(line)) {
                 val name = m.groupValues.getOrNull(1).orEmpty().trim()
-                val color = if (variableHook.resolver(name) == VariableState.Unresolved) palette.variableUnresolved else palette.variable
+                val color = palette.variableColor(variableHook.resolver(name))
                 add(m.range.first, m.range.last + 1, color)
             }
         }

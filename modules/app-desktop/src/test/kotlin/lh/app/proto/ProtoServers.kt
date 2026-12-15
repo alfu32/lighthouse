@@ -219,6 +219,8 @@ service Greeter {
   rpc SayHello(HelloRequest) returns (HelloReply);
   rpc Countdown(HelloRequest) returns (stream HelloReply);
   rpc Fail(HelloRequest) returns (HelloReply);
+  rpc Collect(stream HelloRequest) returns (HelloReply);
+  rpc Chat(stream HelloRequest) returns (stream HelloReply);
 }
 """
 const val COMMON_PROTO = """
@@ -254,9 +256,34 @@ class GrpcGreeterServer(schema: GrpcSchema) : AutoCloseable {
                 for (i in field(req, "count") as Int downTo 1) out.onNext(reply("t-$i", i)); out.onCompleted()
             })
             .addMethod(methods["Fail"]!!, ServerCalls.asyncUnaryCall<DynamicMessage, DynamicMessage> { _, out -> out.onError(Status.NOT_FOUND.withDescription("nope").asRuntimeException()) })
+            // client streaming: one reply after the client half-closed, listing the names it sent
+            .addMethod(methods["Collect"]!!, ServerCalls.asyncClientStreamingCall { out ->
+                val names = java.util.Collections.synchronizedList(ArrayList<String>())
+                object : io.grpc.stub.StreamObserver<DynamicMessage> {
+                    override fun onNext(v: DynamicMessage) { names += field(v, "name") as String }
+                    override fun onError(t: Throwable) {}
+                    override fun onCompleted() { out.onNext(reply(names.joinToString(","), names.size)); out.onCompleted() }
+                }
+            })
+            // bidi: every message is answered at once, so a test can interleave sends and receives
+            .addMethod(methods["Chat"]!!, ServerCalls.asyncBidiStreamingCall { out ->
+                var n = 0
+                object : io.grpc.stub.StreamObserver<DynamicMessage> {
+                    override fun onNext(v: DynamicMessage) { out.onNext(reply("re:${field(v, "name")}", ++n)) }
+                    override fun onError(t: Throwable) {}
+                    override fun onCompleted() { out.onCompleted() }
+                }
+            })
             .build()
         val recorder = object : ServerInterceptor {
-            override fun <Q, R> interceptCall(call: ServerCall<Q, R>, headers: Metadata, next: ServerCallHandler<Q, R>): ServerCall.Listener<Q> { lastMetadata = headers; return next.startCall(call, headers) }
+            override fun <Q, R> interceptCall(call: ServerCall<Q, R>, headers: Metadata, next: ServerCallHandler<Q, R>): ServerCall.Listener<Q> {
+                lastMetadata = headers
+                val wrapped = object : io.grpc.ForwardingServerCall.SimpleForwardingServerCall<Q, R>(call) {
+                    override fun sendHeaders(h: Metadata) { h.put(Metadata.Key.of("x-header", Metadata.ASCII_STRING_MARSHALLER), "h1"); super.sendHeaders(h) }
+                    override fun close(status: Status, trailers: Metadata) { trailers.put(Metadata.Key.of("x-trailer", Metadata.ASCII_STRING_MARSHALLER), "t1"); super.close(status, trailers) }
+                }
+                return next.startCall(wrapped, headers)
+            }
         }
         server = NettyServerBuilder.forAddress(InetSocketAddress(LOOPBACK, 0))
             .addService(ServerInterceptors.intercept(def, recorder)).addService(ProtoReflectionServiceV1.newInstance()).build().start()

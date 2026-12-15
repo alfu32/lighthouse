@@ -1,0 +1,12 @@
+[package]
+name = "{{project}}-client"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+base64 = "0.22"
+percent-encoding = "2"
+rand = "0.9"
+reqwest = { version = "0.13", features = ["blocking", "query", "form"] }
+serde_json = "1"
+sha2 = "0.10"

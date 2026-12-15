@@ -63,6 +63,9 @@ class SessionResult(
     val port: Int,
 )
 
+/** A connection that can be torn down with a TCP reset (the `drop` step). */
+interface Resettable { fun reset() }
+
 private class Cancelled : RuntimeException("cancelled")
 private class Goto(val state: String) : RuntimeException(null, null, false, false)
 private class End : RuntimeException(null, null, false, false)
@@ -76,10 +79,17 @@ private class End : RuntimeException(null, null, false, false)
 class SessionInterpreter(
     private val spec: SessionSpec,
     private val listener: SessionListener = object : SessionListener {},
-    private val open: (NetSpec) -> Connections.Opened = { Connections.open(it) },
+    open: ((NetSpec) -> Connections.Opened)? = null,
     /** Parameters whose values must not appear in results (type `secret`). */
     private val secretNames: Set<String> = spec.params.filter { it.type.equals("secret", true) }.map { it.name }.toSet(),
+    /**
+     * The whole effective trust policy (app + collection + folders + request, FR-TLS): handshakes of every channel, implicit TLS and
+     * `upgrade-tls`, are judged by it, so `useSystemStore: false` and the listed certificates apply as they do for any request.
+     * Null: the session's own `tls` options decide.
+     */
+    private val policy: lh.model.TlsPolicy? = null,
 ) {
+    private val opener: (NetSpec) -> Connections.Opened = open ?: { Connections.open(it, policy) }
     private val vars = SessionVars()
     private val transcript = Transcript()
     private val started = System.nanoTime()
@@ -129,7 +139,7 @@ class SessionInterpreter(
             val main = if (given != null) Chan("main", given, host) else {
                 val transport = spec.transport.ifBlank { "tcp" }.lowercase()
                 listener.onLog("info", "connecting to $host:$port ($transport)")
-                val o = open(NetSpec(
+                val o = opener(NetSpec(
                     transport = transport, host = host, port = port, tls = spec.tls, connectTimeoutMs = spec.connectTimeoutMs ?: 10_000,
                     localHost = spec.localHost, proxy = spec.proxy,
                 ))
@@ -248,7 +258,7 @@ class SessionInterpreter(
                 c.key = null; c.framer = null; c.queue.clear(); c.raw.reset(); c.consumed = 0
                 val name = s.value?.let { vars.text(it) }?.takeIf { it.isNotBlank() } ?: spec.tls.sni ?: c.host
                 val t0 = System.nanoTime()
-                c.conn.upgradeTls(spec.tls, name)
+                c.conn.upgradeTls(spec.tls, name, policy)
                 if (c.name == "main") setVar("tls.active", "true")
                 listener.onLog("info", "TLS established with $name in ${(System.nanoTime() - t0) / 1_000_000} ms${c.conn.tlsSession()?.let { " (${it.protocol}, ${it.cipherSuite})" }.orEmpty()}")
                 tlsInfo(c)
@@ -261,9 +271,51 @@ class SessionInterpreter(
                 val p = vars.text(s.port ?: fail("open needs 'port'")).trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: fail("open: bad port '${vars.text(s.port!!)}'")
                 val tr = (s.transport?.let { vars.text(it) } ?: "tcp").lowercase()
                 listener.onLog("info", "opening channel '$name' to $h:$p ($tr)")
-                channels[name] = Chan(name, open(NetSpec(transport = tr, host = h, port = p, tls = spec.tls, connectTimeoutMs = spec.connectTimeoutMs ?: 10_000, localHost = spec.localHost, proxy = spec.proxy)).connection, h)
+                channels[name] = Chan(name, opener(NetSpec(transport = tr, host = h, port = p, tls = spec.tls, connectTimeoutMs = spec.connectTimeoutMs ?: 10_000, localHost = spec.localHost, proxy = spec.proxy)).connection, h)
             }
-            "wait" -> {
+            "drop" -> {
+                val c = chan(s)
+                listener.onLog("info", "dropping the connection (reset)")
+                (c.conn as? Resettable)?.reset() ?: c.conn.close()
+                channels.remove(c.name)
+                if (c.name == "main") throw End()
+            }
+            "truncate" -> {
+                val c = chan(s)
+                val all = payload(s)
+                val n = (s.value?.let { int(it) } ?: (all.size / 2)).coerceIn(0, all.size)
+                if (n > 0) write(c, all.copyOf(n), s.sensitive)
+                listener.onLog("info", "truncated: sent $n of ${all.size} bytes, closing")
+                runCatching { c.conn.close() }
+                channels.remove(c.name)
+                if (c.name == "main") throw End()
+            }
+            "garbage" -> {
+                val c = chan(s)
+                val bytes = if (s.payload != null) payload(s) else java.util.Random(0x5eedL).let { r -> ByteArray(s.value?.let { int(it) } ?: 16).also(r::nextBytes) }
+                write(c, bytes, s.sensitive)
+            }
+            "slow-write" -> {
+                val c = chan(s)
+                val all = payload(s)
+                val bps = (s.value?.let { int(it) } ?: 10).coerceAtLeast(1)
+                val chunk = maxOf(1, bps / 20)
+                var i = 0
+                val t0 = System.nanoTime()
+                while (i < all.size) {
+                    checkCancel()
+                    val n = minOf(chunk, all.size - i)
+                    c.conn.write(all, i, n)
+                    i += n
+                    if (i < all.size) { val due = t0 + i * 1_000_000_000L / bps; val wait = (due - System.nanoTime()) / 1_000_000; if (wait > 0) Thread.sleep(wait) }
+                }
+                val shown = if (s.sensitive) "<hidden: ${all.size} bytes>".toByteArray() else all
+                val at = nowMs()
+                transcript.record(Direction.OUT, at, shown, 0, shown.size)
+                framesOut++; bytesOut += all.size
+                listener.onMessage(Direction.OUT, shown, at, state, label, c.name)
+            }
+            "wait", "delay" -> {
                 val until = System.nanoTime() + (s.ms ?: 0) * 1_000_000
                 while (System.nanoTime() < until) { checkCancel(); Thread.sleep(minOf(50, maxOf(1, (until - System.nanoTime()) / 1_000_000))) }
             }
@@ -277,7 +329,7 @@ class SessionInterpreter(
             }
             "fail" -> fail(vars.text(s.message ?: "failed"))
             "end" -> throw End()
-            else -> fail("unknown op '${s.op}' (send, expect, match, branch, goto, set, compute, incr, assert, upgrade-tls, tls-info, open, wait, log, shutdown-output, close, fail, end)")
+            else -> fail("unknown op '${s.op}' (send, expect, match, branch, goto, set, compute, incr, assert, upgrade-tls, tls-info, open, wait, delay, drop, truncate, garbage, slow-write, log, shutdown-output, close, fail, end)")
         }
     }
 
@@ -566,7 +618,7 @@ class SessionInterpreter(
             return true
         }
 
-        /** Folds the effective TLS policy (app/collection trust settings) into the session's own TLS options. */
+        /** Older, lossy way of applying a policy (folds verify and certificates into the options; `useSystemStore` is lost). Prefer passing the policy to [SessionInterpreter]. */
         fun withPolicy(tls: NetTls, policy: lh.model.TlsPolicy?): NetTls =
             if (policy == null) tls else tls.copy(verify = tls.verify && policy.verify, caCertPem = (tls.caCertPem + policy.trustedCerts).distinct())
     }

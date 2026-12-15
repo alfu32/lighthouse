@@ -1,0 +1,356 @@
+##### get-simple
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        String response = client.method(HttpMethod.valueOf("GET"))
+            .uri(java.net.URI.create("https://api.example.com/ping"))
+            .header("X-Trace", "abc")
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### get-query-path
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        String response = client.method(HttpMethod.valueOf("GET"))
+            .uri(java.net.URI.create("https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx"))
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### post-json-bearer
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        String response = client.method(HttpMethod.valueOf("POST"))
+            .uri(java.net.URI.create("https://api.example.com/orders"))
+            .header("X-Custom", "v1")
+            .header("Authorization", "Bearer tok-123")
+            .contentType(MediaType.parseMediaType("application/json"))
+            .body("{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}")
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### post-form
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("a", "1");
+        form.add("b", "x y&z");
+        form.add("c", "é");
+        String response = client.method(HttpMethod.valueOf("POST"))
+            .uri(java.net.URI.create("https://api.example.com/login"))
+            .contentType(MediaType.parseMediaType("application/x-www-form-urlencoded"))
+            .body(form)
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### multipart
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
+        form.add("title", "hello");
+        form.add("file", new FileSystemResource(Path.of("/tmp/lh-upload.txt")));
+        String response = client.method(HttpMethod.valueOf("POST"))
+            .uri(java.net.URI.create("https://api.example.com/upload"))
+            .contentType(MediaType.MULTIPART_FORM_DATA)
+            .body(form)
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### put-file
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        String response = client.method(HttpMethod.valueOf("PUT"))
+            .uri(java.net.URI.create("https://api.example.com/blob"))
+            .contentType(MediaType.parseMediaType("text/plain"))
+            .body(new FileSystemResource(Path.of("/tmp/lh-upload.txt")))
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### basic-auth
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        String response = client.method(HttpMethod.valueOf("GET"))
+            .uri(java.net.URI.create("https://api.example.com/secure"))
+            .header("Authorization", "Basic YWRhOnB3LTQ1Ng==")
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### apikey-query
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        String response = client.method(HttpMethod.valueOf("GET"))
+            .uri(java.net.URI.create("https://api.example.com/data?api_key=key-789"))
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### apikey-header
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        String response = client.method(HttpMethod.valueOf("GET"))
+            .uri(java.net.URI.create("https://api.example.com/data"))
+            .header("X-Api-Key", "key-789")
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### delete-no-body
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        String response = client.method(HttpMethod.valueOf("DELETE"))
+            .uri(java.net.URI.create("https://api.example.com/orders/7"))
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### patch-text
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        String response = client.method(HttpMethod.valueOf("PATCH"))
+            .uri(java.net.URI.create("https://api.example.com/orders/7"))
+            .contentType(MediaType.parseMediaType("text/plain"))
+            .body("line1\nline2 'quoted' $HOME `tick`")
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### flags
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        String response = client.method(HttpMethod.valueOf("GET"))
+            .uri(java.net.URI.create("https://api.example.com/slow"))
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### unresolved
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        String response = client.method(HttpMethod.valueOf("GET"))
+            .uri(java.net.URI.create("https://api.example.com/x/{{id}}"))
+            .header("X-Env", "{{env}}")
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### secrets-hidden
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        String response = client.method(HttpMethod.valueOf("GET"))
+            .uri(java.net.URI.create("https://api.example.com/s"))
+            .header("X-Secret", "<redacted>")
+            .header("X-Ref", "{{token}}")
+            .header("Authorization", "Bearer <token>")
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### oauth2
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        String response = client.method(HttpMethod.valueOf("GET"))
+            .uri(java.net.URI.create("https://api.example.com/me"))
+            .header("Authorization", "Bearer <access_token>")
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}

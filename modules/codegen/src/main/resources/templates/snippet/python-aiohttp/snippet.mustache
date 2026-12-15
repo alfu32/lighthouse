@@ -1,0 +1,63 @@
+{{#hasAuthNote}}
+# {{{authNote}}}
+{{/hasAuthNote}}
+import asyncio
+import aiohttp
+
+
+async def main():
+{{#isMultipart}}
+    form = aiohttp.FormData()
+{{#parts}}
+{{#isFile}}
+    form.add_field("{{#dq}}{{name}}{{/dq}}", open("{{#dq}}{{filePath}}{{/dq}}", "rb"), filename="{{#dq}}{{fileName}}{{/dq}}"{{#hasContentType}}, content_type="{{#dq}}{{contentType}}{{/dq}}"{{/hasContentType}})
+{{/isFile}}
+{{^isFile}}
+    form.add_field("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}")
+{{/isFile}}
+{{/parts}}
+{{/isMultipart}}
+    headers = {
+{{#headers}}
+        "{{#dq}}{{name}}{{/dq}}": "{{#dq}}{{value}}{{/dq}}",
+{{/headers}}
+{{#contentType}}
+        "Content-Type": "{{#dq}}{{contentType}}{{/dq}}",
+{{/contentType}}
+    }
+{{#hasTimeout}}
+    timeout = aiohttp.ClientTimeout(total={{timeoutSec}})
+{{/hasTimeout}}
+    async with aiohttp.ClientSession({{#hasTimeout}}timeout=timeout{{/hasTimeout}}) as session:
+        async with session.request(
+            "{{method}}",
+            "{{#dq}}{{url}}{{/dq}}",
+            headers=headers,
+{{#isText}}
+            data="{{#dq}}{{body}}{{/dq}}".encode("utf-8"),
+{{/isText}}
+{{#isForm}}
+            data={
+{{#form}}
+                "{{#dq}}{{name}}{{/dq}}": "{{#dq}}{{value}}{{/dq}}",
+{{/form}}
+            },
+{{/isForm}}
+{{#isMultipart}}
+            data=form,
+{{/isMultipart}}
+{{#isFile}}
+            data=open("{{#dq}}{{filePath}}{{/dq}}", "rb"),
+{{/isFile}}
+{{#noRedirects}}
+            allow_redirects=False,
+{{/noRedirects}}
+{{#insecure}}
+            ssl=False,
+{{/insecure}}
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())

@@ -1,0 +1,353 @@
+//! OAuth 2.0 / OIDC client for {{name}}. Grants: {{grantsCsv}}.
+//! Secrets are read from the environment ({{client.envSecret}}); nothing sensitive is embedded here.
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::Engine;
+use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
+use rand::RngCore;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// client_secret_basic, client_secret_post or none.
+pub const AUTH_METHOD: &str = "{{client.authMethod}}";
+const EXPIRY_SKEW_MS: u64 = 30_000;
+
+/// An OAuth error response or a configuration problem.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OAuthError {
+    pub error: String,
+    pub description: String,
+}
+
+impl OAuthError {
+    pub fn new(error: &str, description: &str) -> Self {
+        OAuthError { error: error.to_string(), description: description.to_string() }
+    }
+}
+
+impl std::fmt::Display for OAuthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.description.is_empty() { write!(f, "{}", self.error) } else { write!(f, "{}: {}", self.error, self.description) }
+    }
+}
+
+impl std::error::Error for OAuthError {}
+
+/// A token response. `expires_at` is epoch milliseconds, `None` when the server gave no lifetime.
+#[derive(Debug, Clone, Default)]
+pub struct TokenSet {
+    pub access_token: String,
+    pub token_type: String,
+    pub refresh_token: Option<String>,
+    pub expires_at: Option<u64>,
+    pub scope: Option<String>,
+    pub id_token: Option<String>,
+}
+
+/// The settings of one client; `Config::from_env` reads them from environment variables.
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub client_id: String,
+    pub client_secret: Option<String>,
+    pub scope: String,
+    pub issuer: Option<String>,
+    pub token_url: Option<String>,
+    pub authorization_url: Option<String>,
+    pub device_authorization_url: Option<String>,
+    pub audience: Option<String>,
+    pub redirect_uri: String,
+}
+
+fn env_or(name: &str, fallback: &str) -> Option<String> {
+    match std::env::var(name) {
+        Ok(v) if !v.is_empty() => Some(v),
+        _ => if fallback.is_empty() { None } else { Some(fallback.to_string()) },
+    }
+}
+
+impl Config {
+    /// Reads {{client.envId}}, {{client.envSecret}}, OAUTH_ISSUER, OAUTH_TOKEN_URL, OAUTH_SCOPE, ... from the environment.
+    pub fn from_env() -> Self {
+        Config {
+            client_id: env_or("{{client.envId}}", "{{client.clientId}}").unwrap_or_default(),
+            client_secret: std::env::var("{{client.envSecret}}").ok().filter(|s| !s.is_empty()),
+            scope: env_or("OAUTH_SCOPE", "{{defaultScope}}").unwrap_or_default(),
+            issuer: env_or("OAUTH_ISSUER", "{{issuer}}"),
+            token_url: env_or("OAUTH_TOKEN_URL", "{{tokenUrl}}"),
+            authorization_url: env_or("OAUTH_AUTHORIZATION_URL", "{{authorizationUrl}}"),
+            device_authorization_url: env_or("OAUTH_DEVICE_AUTHORIZATION_URL", "{{deviceAuthorizationUrl}}"),
+            audience: env_or("OAUTH_AUDIENCE", "{{audience}}"),
+            redirect_uri: "{{redirectUri}}".to_string(),
+        }
+    }
+}
+
+/// RFC 3986 unreserved characters stay as they are.
+pub(crate) const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
+
+fn enc(s: &str) -> String {
+    utf8_percent_encode(s, COMPONENT).to_string()
+}
+
+fn b64url(data: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(data)
+}
+
+/// Returns the code verifier and its S256 challenge.
+pub fn pkce_pair() -> (String, String) {
+    let mut raw = [0u8; 48];
+    rand::rng().fill_bytes(&mut raw);
+    let verifier = b64url(&raw);
+    let challenge = pkce_challenge(&verifier);
+    (verifier, challenge)
+}
+
+pub fn pkce_challenge(verifier: &str) -> String {
+    b64url(&Sha256::digest(verifier.as_bytes()))
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+#[derive(Default)]
+struct State {
+    tokens: Option<TokenSet>,
+    token_url: Option<String>,
+    authorization_url: Option<String>,
+    device_url: Option<String>,
+}
+
+/// Acquires, caches and refreshes tokens.
+pub struct OAuthClient {
+    config: Config,
+    http: reqwest::blocking::Client,
+    clock: Box<dyn Fn() -> u64 + Send + Sync>,
+    state: Mutex<State>,
+}
+
+fn text(v: &Value, key: &str) -> Option<String> {
+    v.get(key).and_then(|x| x.as_str()).map(|s| s.to_string()).filter(|s| !s.is_empty())
+}
+
+impl OAuthClient {
+    pub fn new(config: Config) -> Self {
+        Self::with_clock(config, Box::new(now_ms))
+    }
+
+    /// `clock` returns epoch milliseconds (replaceable in tests).
+    pub fn with_clock(config: Config, clock: Box<dyn Fn() -> u64 + Send + Sync>) -> Self {
+        let state = State {
+            tokens: None,
+            token_url: config.token_url.clone(),
+            authorization_url: config.authorization_url.clone(),
+            device_url: config.device_authorization_url.clone(),
+        };
+        OAuthClient { config, http: reqwest::blocking::Client::new(), clock, state: Mutex::new(state) }
+    }
+
+    /// Seeds the cache, for example with a stored refresh token.
+    pub fn set_tokens(&self, tokens: TokenSet) {
+        self.state.lock().unwrap().tokens = Some(tokens);
+    }
+
+    fn send(&self, req: reqwest::blocking::RequestBuilder) -> Result<Value, OAuthError> {
+        let res = req.send().map_err(|e| OAuthError::new("transport_error", &e.to_string()))?;
+        let status = res.status().as_u16();
+        let raw = res.text().unwrap_or_default();
+        let body: Value = serde_json::from_str(&raw).unwrap_or(Value::Object(Default::default()));
+        if status >= 400 && body.get("error").is_none() {
+            let short: String = raw.chars().take(200).collect();
+            return Ok(serde_json::json!({"error": format!("http_{}", status), "error_description": short}));
+        }
+        Ok(body)
+    }
+
+    fn discover(&self, st: &mut State) -> Result<(), OAuthError> {
+        let has_token = st.token_url.is_some();
+        if has_token && (st.authorization_url.is_some() || self.config.issuer.is_none()) {
+            return Ok(());
+        }
+        let issuer = self.config.issuer.clone().ok_or_else(|| OAuthError::new("invalid_config", "set OAUTH_TOKEN_URL or OAUTH_ISSUER"))?;
+        let meta = self.send(self.http.get(format!("{}/.well-known/openid-configuration", issuer.trim_end_matches('/'))).header("Accept", "application/json"))?;
+        st.token_url = st.token_url.take().or_else(|| text(&meta, "token_endpoint"));
+        st.authorization_url = st.authorization_url.take().or_else(|| text(&meta, "authorization_endpoint"));
+        st.device_url = st.device_url.take().or_else(|| text(&meta, "device_authorization_endpoint"));
+        if st.token_url.is_none() {
+            return Err(OAuthError::new("invalid_config", "discovery document has no token_endpoint"));
+        }
+        Ok(())
+    }
+
+    fn post(&self, url: &str, form: &[(&str, String)], client_auth: bool) -> Result<Value, OAuthError> {
+        let mut params: BTreeMap<String, String> = form.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k.to_string(), v.clone())).collect();
+        let mut req = self.http.post(url).header("Accept", "application/json");
+        if client_auth {
+            match (AUTH_METHOD, &self.config.client_secret) {
+                ("client_secret_basic", Some(secret)) => {
+                    req = req.header("Authorization", format!("Basic {}", STANDARD.encode(format!("{}:{}", enc(&self.config.client_id), enc(secret)))));
+                }
+                _ => {
+                    params.insert("client_id".into(), self.config.client_id.clone());
+                    if let ("client_secret_post", Some(secret)) = (AUTH_METHOD, &self.config.client_secret) {
+                        params.insert("client_secret".into(), secret.clone());
+                    }
+                }
+            }
+            if let Some(a) = &self.config.audience {
+                params.entry("audience".into()).or_insert_with(|| a.clone());
+            }
+        } else {
+            params.insert("client_id".into(), self.config.client_id.clone());
+        }
+        self.send(req.form(&params))
+    }
+
+    fn token_request(&self, st: &mut State, form: &[(&str, String)]) -> Result<TokenSet, OAuthError> {
+        self.discover(st)?;
+        let url = st.token_url.clone().unwrap_or_default();
+        let body = self.post(&url, form, true)?;
+        if let Some(e) = text(&body, "error") {
+            return Err(OAuthError::new(&e, &text(&body, "error_description").unwrap_or_default()));
+        }
+        let access = text(&body, "access_token").ok_or_else(|| OAuthError::new("invalid_response", "token response has no access_token"))?;
+        let expires_at = body.get("expires_in").and_then(|v| v.as_f64()).filter(|s| *s > 0.0).map(|s| (self.clock)() + (s * 1000.0) as u64);
+        let refresh = text(&body, "refresh_token").or_else(|| st.tokens.as_ref().and_then(|t| t.refresh_token.clone()));
+        Ok(TokenSet {
+            access_token: access,
+            token_type: text(&body, "token_type").unwrap_or_else(|| "Bearer".into()),
+            refresh_token: refresh,
+            expires_at,
+            scope: text(&body, "scope"),
+            id_token: text(&body, "id_token"),
+        })
+    }
+
+    fn fresh(&self, t: &Option<TokenSet>) -> bool {
+        match t {
+            Some(t) => t.expires_at.map(|e| (self.clock)() + EXPIRY_SKEW_MS < e).unwrap_or(true),
+            None => false,
+        }
+    }
+
+    /// A valid access token: cached, refreshed when it is about to expire, acquired again when it cannot be refreshed.
+    pub fn token(&self) -> Result<String, OAuthError> {
+        let mut st = self.state.lock().unwrap();
+        if self.fresh(&st.tokens) {
+            return Ok(st.tokens.as_ref().unwrap().access_token.clone());
+        }
+        if st.tokens.as_ref().and_then(|t| t.refresh_token.as_ref()).is_some() {
+            if let Ok(t) = self.refresh_locked(&mut st) {
+                return Ok(t.access_token);
+            }
+        }
+        Ok(self.acquire(&mut st)?.access_token)
+    }
+
+    pub fn refresh(&self) -> Result<TokenSet, OAuthError> {
+        let mut st = self.state.lock().unwrap();
+        self.refresh_locked(&mut st)
+    }
+
+    fn refresh_locked(&self, st: &mut State) -> Result<TokenSet, OAuthError> {
+        let refresh = st.tokens.as_ref().and_then(|t| t.refresh_token.clone()).ok_or_else(|| OAuthError::new("no_refresh_token", ""))?;
+        let t = self.token_request(st, &[("grant_type", "refresh_token".into()), ("refresh_token", refresh), ("scope", self.config.scope.clone())])?;
+        st.tokens = Some(t.clone());
+        Ok(t)
+    }
+
+    fn acquire(&self, st: &mut State) -> Result<TokenSet, OAuthError> {
+{{#hasClientCredentials}}
+        if "{{defaultGrant}}" == "client_credentials" {
+            return self.client_credentials_locked(st);
+        }
+{{/hasClientCredentials}}
+        let _ = st;
+        Err(OAuthError::new("login_required", "no cached token; sign in with the {{grantsCsv}} flow first"))
+    }
+{{#hasClientCredentials}}
+
+    fn client_credentials_locked(&self, st: &mut State) -> Result<TokenSet, OAuthError> {
+        let t = self.token_request(st, &[("grant_type", "client_credentials".into()), ("scope", self.config.scope.clone())])?;
+        st.tokens = Some(t.clone());
+        Ok(t)
+    }
+
+    pub fn client_credentials(&self) -> Result<TokenSet, OAuthError> {
+        let mut st = self.state.lock().unwrap();
+        self.client_credentials_locked(&mut st)
+    }
+{{/hasClientCredentials}}
+{{#hasPassword}}
+
+    pub fn password(&self, username: &str, password: &str) -> Result<TokenSet, OAuthError> {
+        let mut st = self.state.lock().unwrap();
+        let t = self.token_request(&mut st, &[("grant_type", "password".into()), ("username", username.into()), ("password", password.into()), ("scope", self.config.scope.clone())])?;
+        st.tokens = Some(t.clone());
+        Ok(t)
+    }
+{{/hasPassword}}
+{{#hasAuthorizationCode}}
+
+    /// The URL to open in the browser plus the state and PKCE verifier to keep for `exchange_code`.
+    pub fn authorization_request(&self, redirect_uri: Option<&str>) -> Result<(String, String, String), OAuthError> {
+        let mut st = self.state.lock().unwrap();
+        self.discover(&mut st)?;
+        let base = st.authorization_url.clone().ok_or_else(|| OAuthError::new("invalid_config", "no authorization endpoint"))?;
+        let (verifier, challenge) = pkce_pair();
+        let mut s = [0u8; 16];
+        rand::rng().fill_bytes(&mut s);
+        let state = b64url(&s);
+        let mut q = vec![
+            ("response_type", "code".to_string()), ("client_id", self.config.client_id.clone()),
+            ("redirect_uri", redirect_uri.unwrap_or(&self.config.redirect_uri).to_string()), ("scope", self.config.scope.clone()),
+            ("state", state.clone()), ("code_challenge", challenge), ("code_challenge_method", "S256".to_string()),
+        ];
+        if let Some(a) = &self.config.audience {
+            q.push(("audience", a.clone()));
+        }
+        let query = q.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!("{}={}", enc(k), enc(v))).collect::<Vec<_>>().join("&");
+        let sep = if base.contains('?') { '&' } else { '?' };
+        Ok((format!("{}{}{}", base, sep, query), state, verifier))
+    }
+
+    pub fn exchange_code(&self, code: &str, verifier: &str, redirect_uri: Option<&str>) -> Result<TokenSet, OAuthError> {
+        let mut st = self.state.lock().unwrap();
+        let t = self.token_request(&mut st, &[
+            ("grant_type", "authorization_code".into()), ("code", code.into()), ("code_verifier", verifier.into()),
+            ("redirect_uri", redirect_uri.unwrap_or(&self.config.redirect_uri).to_string()),
+        ])?;
+        st.tokens = Some(t.clone());
+        Ok(t)
+    }
+{{/hasAuthorizationCode}}
+{{#hasDeviceCode}}
+
+    /// Device authorization grant: `prompt` gets the verification URI and the user code, then this polls until the user approves.
+    pub fn device_login(&self, prompt: &dyn Fn(&str, &str), sleep: &dyn Fn(std::time::Duration)) -> Result<TokenSet, OAuthError> {
+        let mut st = self.state.lock().unwrap();
+        self.discover(&mut st)?;
+        let url = st.device_url.clone().ok_or_else(|| OAuthError::new("invalid_config", "no device authorization endpoint"))?;
+        let started = self.post(&url, &[("scope", self.config.scope.clone())], false)?;
+        let device_code = text(&started, "device_code").ok_or_else(|| OAuthError::new(&text(&started, "error").unwrap_or_else(|| "invalid_response".into()), &text(&started, "error_description").unwrap_or_default()))?;
+        prompt(&text(&started, "verification_uri_complete").or_else(|| text(&started, "verification_uri")).unwrap_or_default(), &text(&started, "user_code").unwrap_or_default());
+        let mut interval = started.get("interval").and_then(|v| v.as_u64()).unwrap_or(5);
+        let deadline = (self.clock)() + started.get("expires_in").and_then(|v| v.as_u64()).unwrap_or(600) * 1000;
+        while (self.clock)() < deadline {
+            sleep(std::time::Duration::from_secs(interval));
+            match self.token_request(&mut st, &[("grant_type", "urn:ietf:params:oauth:grant-type:device_code".into()), ("device_code", device_code.clone())]) {
+                Ok(t) => {
+                    st.tokens = Some(t.clone());
+                    return Ok(t);
+                }
+                Err(e) if e.error == "authorization_pending" => continue,
+                Err(e) if e.error == "slow_down" => interval += 5,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(OAuthError::new("expired_token", "device code expired"))
+    }
+{{/hasDeviceCode}}
+}

@@ -38,6 +38,20 @@ object TlsEdits {
         return if (c?.verify == null && o.verifyTls != null) (c ?: TlsConfig()).copy(verify = o.verifyTls) else c
     }
 
+    /** The request's own TLS layer wherever its protocol keeps it: `http.options` (HTTP), `soap.options` (SOAP), `tls` (every other protocol). */
+    fun ownLayer(r: lh.model.Request): TlsConfig? = when (r.protocol) {
+        "http" -> requestLayer(r.http?.options)
+        "soap" -> requestLayer(r.soap?.options)
+        else -> r.tls
+    }
+
+    /** [r] with its own certificate-checking choice set to [mode] (in the place [ownLayer] reads). */
+    fun withOwnMode(r: lh.model.Request, mode: TlsMode): lh.model.Request = when (r.protocol) {
+        "http" -> r.http?.let { h -> r.copy(http = h.copy(options = withRequestMode(h.options, mode))) } ?: r
+        "soap" -> r.soap?.let { s -> r.copy(soap = s.copy(options = withRequestMode(s.options, mode))) } ?: r
+        else -> r.copy(tls = withMode(r.tls, mode).takeUnless { it.isEmpty() })
+    }
+
     /** Writes [mode] into a request's options; the shorthand is cleared so there is one source of truth. */
     fun withRequestMode(o: HttpOptions, mode: TlsMode): HttpOptions {
         val layer = (o.tls ?: TlsConfig()).copy(verify = mode.verify)
@@ -49,7 +63,7 @@ object TlsEdits {
  * Reading and changing the certificate list of a layer: the one place that knows how a file becomes a list entry (PEM copy in the
  * target's certificate folder, relative reference inside a collection, absolute path in the app config).
  */
-class TlsCertLists(private val backend: TlsBackend) {
+class TlsCertLists(val backend: TlsBackend) {
     data class AddResult(val added: List<String>, val errors: List<String>) {
         val ok: Boolean get() = errors.isEmpty() && added.isNotEmpty()
     }
@@ -82,6 +96,31 @@ class TlsCertLists(private val backend: TlsBackend) {
             }
         }
         return AddResult(added, errors)
+    }
+
+    /**
+     * Checks [files] and returns the references to list for them WITHOUT copying anything (the absolute path of each file): the
+     * settings tab keeps them in its draft and [materialize] imports them when the tab is saved, so an unsaved or reverted
+     * edit leaves no file behind in `certs/`.
+     */
+    fun stage(target: TlsTarget, files: List<Path>, existing: List<String> = emptyList()): AddResult {
+        val added = ArrayList<String>(); val errors = ArrayList<String>()
+        for (f in files) {
+            val abs = f.toAbsolutePath().normalize()
+            val ref = abs.toString()
+            val problem = if (java.nio.file.Files.isDirectory(abs)) null
+                else backend.describe(listOf(ref), null).firstNotNullOfOrNull { it.problem ?: if (it.info == null) "no certificate found" else null }
+            if (problem != null) { errors += "${f.fileName}: $problem"; continue }
+            if (ref !in existing && ref !in added) added += ref
+        }
+        return AddResult(added, errors)
+    }
+
+    /** Imports the files staged by [stage] into [target]'s certificate folder: each staged reference maps to the references to list instead. */
+    fun materialize(target: TlsTarget, staged: Collection<String>): Map<String, List<String>> = staged.associateWith { ref ->
+        val file = Path.of(ref)
+        val pems = if (java.nio.file.Files.isDirectory(file)) listOf(file) else backend.importFile(file, backend.certDir(target))
+        pems.map { refFor(target, it) }
     }
 
     /** Imports [files] and adds them to the list of [target], saving the layer. */

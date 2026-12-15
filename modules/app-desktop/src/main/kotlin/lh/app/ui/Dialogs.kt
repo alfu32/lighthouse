@@ -70,6 +70,8 @@ class EnvironmentsDialog(owner: Window?, private val controller: AppController, 
             add(JButton("Close").apply { addActionListener { dispose() } })
         }, BorderLayout.SOUTH)
         size = Dimension(820, 460)
+        // `{{other}}` references inside variable values: highlighted, hover shows the value, `{{` completes (the collection's scope)
+        VariableUi.attach(contentPane as javax.swing.JComponent, VariableSupport.forScope(controller, root, null))
         setLocationRelativeTo(owner)
         val active = controller.workspace.activeEnvironmentName(root)
         if (active != null) list.setSelectedValue(active, true) else if (names.size() > 0) list.selectedIndex = 0
@@ -145,6 +147,40 @@ class ImportDialog(owner: Window?, private val controller: AppController, defaul
     private val report = JTextArea(10, 60).apply { isEditable = false; font = Themes.monospace(12) }
     private val importButton = JButton("Import")
 
+    // HAR options (FR-WS-10); shown only when the chosen file is detected as a HAR capture
+    private val harKeepHeaders = javax.swing.JCheckBox("Keep browser headers (Host, Content-Length, sec-*)")
+    private val harKeepCookies = javax.swing.JCheckBox("Keep cookies (as secret variables)")
+    private val harOnlyXhr = javax.swing.JCheckBox("Only XHR / fetch / WebSocket")
+    private val harStatic = javax.swing.JCheckBox("Include images, fonts, CSS and scripts")
+    private val harDedupe = javax.swing.JCheckBox("Merge identical requests")
+    private val harFlat = javax.swing.JCheckBox("Flat list (no folders)")
+    private val harNoResponses = javax.swing.JCheckBox("Do not save responses as examples")
+    private val harMime = JTextField(16).apply { toolTipText = "Comma separated MIME globs, e.g. application/json, text/*" }
+    private val harUrl = JTextField(16).apply { toolTipText = "Regular expression matched against the URL" }
+    private val harHost = JTextField(16).apply { toolTipText = "Comma separated hosts, e.g. api.example.com, *.example.com" }
+    private val harStatus = JTextField(8).apply { toolTipText = "Comma separated statuses, e.g. 200, 2xx" }
+    private val harPanel = JPanel(GridBagLayout()).apply {
+        border = BorderFactory.createTitledBorder("HAR options")
+        isVisible = false
+        fun cell(c: java.awt.Component, x: Int, y: Int, w: Int = 1) = add(c, GridBagConstraints().apply { gridx = x; gridy = y; gridwidth = w; anchor = GridBagConstraints.WEST; fill = GridBagConstraints.HORIZONTAL; weightx = 1.0; insets = Insets(1, 4, 1, 4) })
+        cell(harKeepHeaders, 0, 0); cell(harKeepCookies, 1, 0)
+        cell(harOnlyXhr, 0, 1); cell(harStatic, 1, 1)
+        cell(harDedupe, 0, 2); cell(harFlat, 1, 2)
+        cell(harNoResponses, 0, 3)
+        cell(JLabel("MIME types:"), 0, 4); cell(harMime, 1, 4)
+        cell(JLabel("URL pattern:"), 0, 5); cell(harUrl, 1, 5)
+        cell(JLabel("Hosts:"), 0, 6); cell(harHost, 1, 6)
+        cell(JLabel("Statuses:"), 0, 7); cell(harStatus, 1, 7)
+    }
+
+    private fun csv(f: JTextField) = f.text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun harOptions() = lh.importers.HarOptions(
+        keepAllHeaders = harKeepHeaders.isSelected, keepCookies = harKeepCookies.isSelected, onlyXhr = harOnlyXhr.isSelected,
+        mimeTypes = csv(harMime), urlPattern = harUrl.text.trim().ifEmpty { null }, hosts = csv(harHost), statuses = csv(harStatus),
+        includeStatic = harStatic.isSelected, dedupe = harDedupe.isSelected, flat = harFlat.isSelected, includeResponses = !harNoResponses.isSelected,
+    )
+
     init {
         ButtonGroup().also { it.add(newRadio); it.add(existingRadio) }
         val form = JPanel(GridBagLayout()).apply { border = BorderFactory.createEmptyBorder(10, 10, 4, 10) }
@@ -157,10 +193,11 @@ class ImportDialog(owner: Window?, private val controller: AppController, defaul
         row(1, null, detected)
         row(2, newRadio, newDir, JButton("Browse…").apply { addActionListener { browseDir() } })
         row(3, existingRadio, existing)
+        row(4, null, harPanel)
         contentPane.add(form, BorderLayout.NORTH)
         contentPane.add(JScrollPane(report).apply { border = BorderFactory.createTitledBorder("Report") }, BorderLayout.CENTER)
         contentPane.add(JPanel(FlowLayout(FlowLayout.RIGHT)).apply {
-            add(JLabel("Supports Postman, Insomnia, Bruno and cURL.").apply { foreground = Themes.muted() })
+            add(JLabel("Supports Postman, Insomnia, Bruno, OpenAPI, HAR and cURL.").apply { foreground = Themes.muted() })
             add(importButton.apply { addActionListener { runImport() } })
             add(JButton("Close").apply { addActionListener { dispose() } })
         }, BorderLayout.SOUTH)
@@ -176,6 +213,8 @@ class ImportDialog(owner: Window?, private val controller: AppController, defaul
         val p = runCatching { Path.of(source.text.trim()) }.getOrNull()
         val name = p?.takeIf { java.nio.file.Files.exists(it) }?.let { controller.detectImport(it) }
         detected.text = if (source.text.isBlank()) " " else name?.let { "Detected: $it" } ?: "Format not recognised"
+        harPanel.isVisible = name == lh.importers.HarImporter.displayName
+        if (harPanel.isVisible) pack()
         if (name != null && newDir.text.isBlank() && p != null) newDir.text = (p.parent ?: p).resolve(p.fileName.toString().substringBeforeLast('.') + "-lighthouse").toString()
     }
 
@@ -199,11 +238,12 @@ class ImportDialog(owner: Window?, private val controller: AppController, defaul
             val root = existing.selectedItem as? Path ?: run { report.text = "No collection is open."; return }
             ImportTarget.IntoExisting(root)
         }
+        val har = if (harPanel.isVisible) harOptions() else null
         importButton.isEnabled = false
         report.text = "Importing…"
         Thread {
             val text = try {
-                val out = controller.importFrom(src, target)
+                val out = controller.importFrom(src, target, har)
                 buildString {
                     appendLine(if (out.root == null) "Nothing was imported." else "Imported ${out.requests} requests, ${out.folders} folders, ${out.environments} environments into ${out.root}.")
                     out.messages.forEach { appendLine(it) }

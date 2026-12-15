@@ -1,0 +1,26 @@
+[package]
+name = "{{project}}-resource-server"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "{{projectIdent}}_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "{{project}}-resource-server"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+jsonwebtoken = "9"
+reqwest = { version = "0.13", features = ["json"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+tower-http = { version = "0.6", features = ["cors"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+rand = "0.8"
+rsa = "0.9"
+tower = { version = "0.5", features = ["util"] }

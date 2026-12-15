@@ -1,0 +1,189 @@
+##### get-simple
+library(httr2)
+
+response <- request("https://api.example.com/ping") |>
+  req_method("GET") |>
+  req_headers("X-Trace" = "abc") |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### get-query-path
+library(httr2)
+
+response <- request("https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx") |>
+  req_method("GET") |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### post-json-bearer
+library(httr2)
+
+response <- request("https://api.example.com/orders") |>
+  req_method("POST") |>
+  req_headers("X-Custom" = "v1") |>
+  req_headers("Authorization" = "Bearer tok-123") |>
+  req_body_raw("{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}", type = "application/json") |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### post-form
+library(httr2)
+
+response <- request("https://api.example.com/login") |>
+  req_method("POST") |>
+  req_body_form(!!!list(
+    "a" = "1",
+    "b" = "x y&z",
+    "c" = "é"
+  )) |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### multipart
+library(httr2)
+
+response <- request("https://api.example.com/upload") |>
+  req_method("POST") |>
+  req_body_multipart(
+    "title" = "hello",
+    "file" = curl::form_file("/tmp/lh-upload.txt", type = "text/plain")
+  ) |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### put-file
+library(httr2)
+
+response <- request("https://api.example.com/blob") |>
+  req_method("PUT") |>
+  req_body_file("/tmp/lh-upload.txt", type = "text/plain") |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### basic-auth
+library(httr2)
+
+response <- request("https://api.example.com/secure") |>
+  req_method("GET") |>
+  req_headers("Authorization" = "Basic YWRhOnB3LTQ1Ng==") |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### apikey-query
+library(httr2)
+
+response <- request("https://api.example.com/data?api_key=key-789") |>
+  req_method("GET") |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### apikey-header
+library(httr2)
+
+response <- request("https://api.example.com/data") |>
+  req_method("GET") |>
+  req_headers("X-Api-Key" = "key-789") |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### delete-no-body
+library(httr2)
+
+response <- request("https://api.example.com/orders/7") |>
+  req_method("DELETE") |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### patch-text
+library(httr2)
+
+response <- request("https://api.example.com/orders/7") |>
+  req_method("PATCH") |>
+  req_body_raw("line1\nline2 'quoted' $HOME `tick`", type = "text/plain") |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### flags
+library(httr2)
+
+response <- request("https://api.example.com/slow") |>
+  req_method("GET") |>
+  req_options(followlocation = FALSE) |>
+  req_options(ssl_verifypeer = 0, ssl_verifyhost = 0) |>
+  req_timeout(3) |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### unresolved
+library(httr2)
+
+response <- request("https://api.example.com/x/{{id}}") |>
+  req_method("GET") |>
+  req_headers("X-Env" = "{{env}}") |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### secrets-hidden
+library(httr2)
+
+response <- request("https://api.example.com/s") |>
+  req_method("GET") |>
+  req_headers("X-Secret" = "<redacted>") |>
+  req_headers("X-Ref" = "{{token}}") |>
+  req_headers("Authorization" = "Bearer <token>") |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### oauth2
+library(httr2)
+
+response <- request("https://api.example.com/me") |>
+  req_method("GET") |>
+  req_headers("Authorization" = "Bearer <access_token>") |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")

@@ -1,0 +1,94 @@
+{{#hasAuthNote}}
+/* {{{authNote}}} */
+{{/hasAuthNote}}
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+{{#headers}}
+    headers = curl_slist_append(headers, "{{#dq}}{{name}}{{/dq}}: {{#dq}}{{value}}{{/dq}}");
+{{/headers}}
+{{#contentType}}
+    headers = curl_slist_append(headers, "Content-Type: {{#dq}}{{contentType}}{{/dq}}");
+{{/contentType}}
+    curl_easy_setopt(curl, CURLOPT_URL, "{{#dq}}{{url}}{{/dq}}");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "{{method}}");
+{{#natDigest}}
+    curl_easy_setopt(curl, CURLOPT_HTTPAUTH, CURLAUTH_DIGEST);
+    curl_easy_setopt(curl, CURLOPT_USERPWD, "{{#dq}}{{authUser}}{{/dq}}:{{#dq}}{{authPass}}{{/dq}}");
+{{/natDigest}}
+{{#natNtlm}}
+    curl_easy_setopt(curl, CURLOPT_HTTPAUTH, CURLAUTH_NTLM);
+    curl_easy_setopt(curl, CURLOPT_USERPWD, "{{#dq}}{{authUser}}{{/dq}}:{{#dq}}{{authPass}}{{/dq}}");
+{{/natNtlm}}
+{{#natAws}}
+    curl_easy_setopt(curl, CURLOPT_AWS_SIGV4, "aws:amz:{{#dq}}{{awsRegion}}{{/dq}}:{{#dq}}{{awsService}}{{/dq}}"); /* libcurl 7.75 or newer */
+    curl_easy_setopt(curl, CURLOPT_USERPWD, "{{#dq}}{{awsKey}}{{/dq}}:{{#dq}}{{awsSecret}}{{/dq}}");
+{{/natAws}}
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+{{^noRedirects}}
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+{{/noRedirects}}
+{{#hasTimeout}}
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, {{timeoutMs}}L);
+{{/hasTimeout}}
+{{#insecure}}
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+{{/insecure}}
+{{#isText}}
+    curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, "{{#dq}}{{body}}{{/dq}}");
+{{/isText}}
+{{#isForm}}
+    curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, "{{#dq}}{{body}}{{/dq}}");
+{{/isForm}}
+{{#isMultipart}}
+    curl_mime *mime = curl_mime_init(curl);
+{{#parts}}
+    {
+        curl_mimepart *part = curl_mime_addpart(mime);
+        curl_mime_name(part, "{{#dq}}{{name}}{{/dq}}");
+{{#isFile}}
+        curl_mime_filedata(part, "{{#dq}}{{filePath}}{{/dq}}");
+        curl_mime_filename(part, "{{#dq}}{{fileName}}{{/dq}}");
+{{#hasContentType}}
+        curl_mime_type(part, "{{#dq}}{{contentType}}{{/dq}}");
+{{/hasContentType}}
+{{/isFile}}
+{{^isFile}}
+        curl_mime_data(part, "{{#dq}}{{value}}{{/dq}}", CURL_ZERO_TERMINATED);
+{{/isFile}}
+    }
+{{/parts}}
+    curl_easy_setopt(curl, CURLOPT_MIMEPOST, mime);
+{{/isMultipart}}
+{{#isFile}}
+    FILE *upload = fopen("{{#dq}}{{filePath}}{{/dq}}", "rb");
+    if (!upload) return 1;
+    fseek(upload, 0, SEEK_END);
+    long upload_size = ftell(upload);
+    rewind(upload);
+    curl_easy_setopt(curl, CURLOPT_UPLOAD, 1L);
+    curl_easy_setopt(curl, CURLOPT_READDATA, upload);
+    curl_easy_setopt(curl, CURLOPT_INFILESIZE_LARGE, (curl_off_t)upload_size);
+{{/isFile}}
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+{{#isFile}}
+    fclose(upload);
+{{/isFile}}
+{{#isMultipart}}
+    curl_mime_free(mime);
+{{/isMultipart}}
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}

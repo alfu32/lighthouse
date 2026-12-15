@@ -1,0 +1,8 @@
+name: php-guzzle
+kind: snippet
+language: php
+title: "PHP (Guzzle)"
+description: "PHP (Guzzle) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.php

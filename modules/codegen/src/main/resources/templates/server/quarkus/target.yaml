@@ -1,0 +1,26 @@
+name: quarkus
+kind: server
+language: java
+title: Quarkus (Java)
+description: Resource server on smallrye-jwt (issuer, audience, expiry, JWKS) with per-operation scope/role annotations, problem+json errors, CORS and /health.
+options:
+  package: com.example.api
+files:
+  - template: pom.xml.mustache
+    output: pom.xml
+  - template: ApiResource.java.mustache
+    output: "src/main/java/{{pkgPath}}/ApiResource.java"
+  - template: Access.java.mustache
+    output: "src/main/java/{{pkgPath}}/Access.java"
+  - template: AccessFilter.java.mustache
+    output: "src/main/java/{{pkgPath}}/AccessFilter.java"
+  - template: Problems.java.mustache
+    output: "src/main/java/{{pkgPath}}/Problems.java"
+  - template: application.properties.mustache
+    output: src/main/resources/application.properties
+  - template: ApiTest.java.mustache
+    output: "src/test/java/{{pkgPath}}/ApiTest.java"
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example

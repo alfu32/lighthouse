@@ -121,6 +121,11 @@ data class IdpConfig(
     /** Always loopback in practice; the IdP issues tokens for anyone who can reach it. */
     val host: String = "127.0.0.1",
     val port: Int = 0,
+    /**
+     * Serve HTTPS (like the mock server's `tls:` block): `tls: {}` generates a self-signed certificate for this run, `cert` + `key`
+     * (PEM, PKCS#8; relative to [MockIdp.start]'s `baseDir`) serve your own. The issuer and all endpoints then start with `https://`.
+     */
+    val tls: lh.mock.MockTlsDef? = null,
     val clients: List<IdpClient> = emptyList(),
     val users: List<IdpUser> = emptyList(),
     /** YAML file (`users:` list) read on every lookup when it changes; used in addition to [users]. */

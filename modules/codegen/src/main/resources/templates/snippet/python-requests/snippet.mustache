@@ -2,6 +2,21 @@
 # {{{authNote}}}
 {{/hasAuthNote}}
 import requests
+{{#natDigest}}
+from requests.auth import HTTPDigestAuth
+{{/natDigest}}
+{{#natNtlm}}
+from requests_ntlm import HttpNtlmAuth  # pip install requests-ntlm
+{{/natNtlm}}
+{{#natAws}}
+from requests_aws4auth import AWS4Auth  # pip install requests-aws4auth
+{{/natAws}}
+{{#natOAuth1}}
+from requests_oauthlib import OAuth1  # pip install requests-oauthlib
+{{/natOAuth1}}
+{{#natHawk}}
+from requests_hawk import HawkAuth  # pip install requests-hawk
+{{/natHawk}}
 
 response = requests.request(
     "{{method}}",
@@ -46,6 +61,21 @@ response = requests.request(
 {{#isFile}}
     data=open("{{#dq}}{{filePath}}{{/dq}}", "rb"),
 {{/isFile}}
+{{#natDigest}}
+    auth=HTTPDigestAuth("{{#dq}}{{authUser}}{{/dq}}", "{{#dq}}{{authPass}}{{/dq}}"),
+{{/natDigest}}
+{{#natNtlm}}
+    auth=HttpNtlmAuth("{{#dq}}{{authUser}}{{/dq}}", "{{#dq}}{{authPass}}{{/dq}}"),
+{{/natNtlm}}
+{{#natAws}}
+    auth=AWS4Auth("{{#dq}}{{awsKey}}{{/dq}}", "{{#dq}}{{awsSecret}}{{/dq}}", "{{#dq}}{{awsRegion}}{{/dq}}", "{{#dq}}{{awsService}}{{/dq}}"{{#hasAwsToken}}, session_token="{{#dq}}{{awsToken}}{{/dq}}"{{/hasAwsToken}}),
+{{/natAws}}
+{{#natOAuth1}}
+    auth=OAuth1("{{#dq}}{{o1ConsumerKey}}{{/dq}}", "{{#dq}}{{o1ConsumerSecret}}{{/dq}}", "{{#dq}}{{o1Token}}{{/dq}}", "{{#dq}}{{o1TokenSecret}}{{/dq}}"),
+{{/natOAuth1}}
+{{#natHawk}}
+    auth=HawkAuth(id="{{#dq}}{{hawkId}}{{/dq}}", key="{{#dq}}{{hawkKey}}{{/dq}}", algorithm="{{#dq}}{{hawkAlg}}{{/dq}}"),
+{{/natHawk}}
 {{#hasTimeout}}
     timeout={{timeoutSec}},
 {{/hasTimeout}}

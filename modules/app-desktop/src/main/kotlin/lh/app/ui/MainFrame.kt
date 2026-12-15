@@ -7,6 +7,7 @@ import lh.app.vm.Command
 import lh.app.vm.CommandPaletteModel
 import lh.app.vm.RequestTabModel
 import lh.app.vm.ResponseState
+import lh.app.vm.StatusLine
 import lh.app.vm.ScopeSettingsModel
 import lh.app.vm.SampleCollection
 import lh.app.vm.ThemeMode
@@ -79,6 +80,8 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
     private var pendingReveal: ScopeSettingsModel? = null
     private var syncing = false
     private var statusTimer: Timer? = null
+    /** Last run of the active tab, shown when no transient message is up. */
+    private var runStatus = " "
     private var activeResponseJob: Job? = null
     private val collectionsPanel = CollectionsPanel(controller, this)
     private val mainSplit: JSplitPane
@@ -96,7 +99,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         val s = controller.settings.value
         size = Dimension(s.windowWidth, s.windowHeight)
         setLocationRelativeTo(null)
-        iconImages = listOf(AppIcon.image(32), AppIcon.image(64))
+        AppIcon.applyTo(this); AppIcon.applyToTaskbar()
 
         sidebarTabs.addTab("Collections", collectionsPanel)
         sidebarTabs.addTab("Environments", EnvironmentsPanel(controller, this))
@@ -185,7 +188,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
     private fun topBar() = JPanel(BorderLayout()).apply {
         border = BorderFactory.createEmptyBorder(4, 8, 4, 8)
         add(JPanel(FlowLayout(FlowLayout.LEFT, 10, 0)).apply {
-            add(JLabel("Lighthouse").apply { font = font.deriveFont(Font.BOLD, 15f) })
+            add(JLabel("Lighthouse", AppIcon.icon(20), JLabel.LEADING).apply { font = font.deriveFont(Font.BOLD, 15f); iconTextGap = 6 })
             val group = ButtonGroup()
             listOf("requests" to "Requests", "runner" to "Runner", "mocks" to "Mocks", "git" to "Git", "keepass" to "KeePass").forEach { (id, label) ->
                 val b = javax.swing.JToggleButton(label, id == "requests").apply {
@@ -209,7 +212,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         val box = JPanel().apply {
             layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
             border = BorderFactory.createEmptyBorder(40, 60, 40, 60)
-            add(JLabel("Lighthouse").apply { font = font.deriveFont(Font.BOLD, 28f); alignmentX = 0f })
+            add(JLabel("Lighthouse", AppIcon.icon(48), JLabel.LEADING).apply { font = font.deriveFont(Font.BOLD, 28f); alignmentX = 0f; iconTextGap = 12 })
             add(JLabel("API client for files and Git. Open a folder of requests, import from Postman, Insomnia or Bruno, or start with a sample.").apply { alignmentX = 0f; foreground = Themes.muted(); border = BorderFactory.createEmptyBorder(6, 0, 18, 0) })
             fun btn(text: String, f: () -> Unit) = JButton(text).apply { alignmentX = 0f; addActionListener { f() } }
             add(JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply {
@@ -296,7 +299,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         })
         add(JMenu("Help").apply {
             add(item("About Lighthouse") {
-                JOptionPane.showMessageDialog(this@MainFrame, "Lighthouse ${lh.app.AppVersion.current()}\nAPI client IDE: files, Git, scripts, mocks.\nDesktop shell (preview).", "About", JOptionPane.INFORMATION_MESSAGE)
+                JOptionPane.showMessageDialog(this@MainFrame, "Lighthouse ${lh.app.AppVersion.current()}\nAPI client IDE: files, Git, scripts, mocks.\nDesktop shell (preview).", "About", JOptionPane.INFORMATION_MESSAGE, AppIcon.icon(64))
             })
         })
     }
@@ -361,13 +364,13 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         syncing = true
         try { tab?.let { workbenches[it] }?.let { tabPane.selectedComponent = it } } finally { syncing = false }
         activeResponseJob?.cancel()
+        // the status bar shows the ACTIVE tab's last run: switching tabs shows that tab's result (or nothing if it never ran),
+        // and a run finishing in another tab does not touch it
+        runStatus = StatusLine.of(tab?.response?.value)
+        statusTimer?.stop(); statusLeft.text = runStatus
         activeResponseJob = tab?.response?.collectOnEdt(controller.scope) { r ->
-            when (r) {
-                is ResponseState.Done -> status("${r.view.status} ${r.view.statusText} · ${r.view.durationLabel} · ${r.view.sizeLabel}")
-                is ResponseState.Failed -> status("Request failed: ${r.message}")
-                is ResponseState.Sending -> status("Sending…")
-                ResponseState.Idle -> Unit
-            }
+            runStatus = StatusLine.of(r)
+            statusTimer?.stop(); statusLeft.text = runStatus
         }
         refreshStatusRight()
     }
@@ -493,7 +496,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
     override fun status(message: String) {
         statusLeft.text = message
         statusTimer?.stop()
-        statusTimer = Timer(8000) { statusLeft.text = " " }.apply { isRepeats = false; start() }
+        statusTimer = Timer(8000) { statusLeft.text = runStatus }.apply { isRepeats = false; start() }
     }
 
     override fun showError(title: String, message: String) { JOptionPane.showMessageDialog(this, message, title, JOptionPane.ERROR_MESSAGE) }

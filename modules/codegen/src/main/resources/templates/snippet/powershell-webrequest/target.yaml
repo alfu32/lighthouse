@@ -1,0 +1,8 @@
+name: powershell-webrequest
+kind: snippet
+language: powershell
+title: "PowerShell (Invoke-WebRequest)"
+description: "PowerShell (Invoke-WebRequest) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.ps1

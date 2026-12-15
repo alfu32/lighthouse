@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="{{#xml}}{{name}}{{/xml}}" enabled="true">
+      <boolProp name="TestPlan.functional_mode">false</boolProp>
+      <boolProp name="TestPlan.serialize_threadgroups">false</boolProp>
+      <elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
+        <collectionProp name="Arguments.arguments"/>
+      </elementProp>
+    </TestPlan>
+    <hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Users" enabled="true">
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+          <stringProp name="LoopController.loops">${__P(loops,1)}</stringProp>
+        </elementProp>
+        <stringProp name="ThreadGroup.num_threads">${__P(threads,1)}</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">${__P(ramp,1)}</stringProp>
+      </ThreadGroup>
+      <hashTree>
+{{#apiRequests}}
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="{{#xml}}{{group}}: {{name}}{{/xml}}" enabled="true">
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
+            <collectionProp name="Arguments.arguments">
+{{#hasBody}}
+              <elementProp name="" elementType="HTTPArgument">
+                <boolProp name="HTTPArgument.always_encode">false</boolProp>
+                <stringProp name="Argument.value">{{#xml}}{{bodyExample}}{{/xml}}</stringProp>
+                <stringProp name="Argument.metadata">=</stringProp>
+              </elementProp>
+{{/hasBody}}
+{{^hasBody}}
+{{#queryParams}}
+{{#hasDefault}}
+              <elementProp name="{{#xml}}{{wire}}{{/xml}}" elementType="HTTPArgument">
+                <boolProp name="HTTPArgument.always_encode">true</boolProp>
+                <stringProp name="Argument.value">{{#xml}}{{default}}{{/xml}}</stringProp>
+                <stringProp name="Argument.metadata">=</stringProp>
+                <boolProp name="HTTPArgument.use_equals">true</boolProp>
+                <stringProp name="Argument.name">{{#xml}}{{wire}}{{/xml}}</stringProp>
+              </elementProp>
+{{/hasDefault}}
+{{/queryParams}}
+{{/hasBody}}
+            </collectionProp>
+          </elementProp>
+          <stringProp name="HTTPSampler.domain"></stringProp>
+          <stringProp name="HTTPSampler.port"></stringProp>
+          <stringProp name="HTTPSampler.protocol"></stringProp>
+          <stringProp name="HTTPSampler.path">${__P(API_BASE_URL,{{#xml}}{{baseUrl}}{{/xml}})}{{#pathSegments}}{{#isParam}}1{{/isParam}}{{^isParam}}{{#xml}}{{literal}}{{/xml}}{{/isParam}}{{/pathSegments}}</stringProp>
+          <stringProp name="HTTPSampler.method">{{method}}</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <boolProp name="HTTPSampler.auto_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.DO_MULTIPART_POST">false</boolProp>
+{{#hasBody}}
+          <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+{{/hasBody}}
+        </HTTPSamplerProxy>
+        <hashTree>
+{{#useToken}}
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Authorization" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Authorization</stringProp>
+                <stringProp name="Header.value">Bearer ${__P(ACCESS_TOKEN,)}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
+          <hashTree/>
+{{/useToken}}
+{{#hasContentType}}
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Content-Type" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Content-Type</stringProp>
+                <stringProp name="Header.value">{{#xml}}{{contentType}}{{/xml}}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
+          <hashTree/>
+{{/hasContentType}}
+{{#headerParams}}
+{{#hasDefault}}
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="{{#xml}}{{wire}}{{/xml}}" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">{{#xml}}{{wire}}{{/xml}}</stringProp>
+                <stringProp name="Header.value">{{#xml}}{{default}}{{/xml}}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
+          <hashTree/>
+{{/hasDefault}}
+{{/headerParams}}
+{{#assertions.jmeter}}
+          {{line}}
+{{/assertions.jmeter}}
+        </hashTree>
+{{/apiRequests}}
+      </hashTree>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>

@@ -1,0 +1,171 @@
+package {{package}};
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import java.util.Base64;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+@SpringBootTest(properties = {"app.oauth.issuer=" + ApiTest.ISS, "app.oauth.audience=" + ApiTest.AUD, "app.cors.allowed-origins=http://localhost:3000"})
+@AutoConfigureMockMvc
+@Import(ApiTest.Keys.class)
+class ApiTest {
+    static final String ISS = "https://idp.test/realms/test";
+    static final String AUD = "test-audience";
+    static final RSAKey KEY = key();
+    static final RSAKey OTHER = key();
+
+    private static RSAKey key() {
+        try {
+            return new RSAKeyGenerator(2048).keyID("k1").generate();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @TestConfiguration
+    static class Keys {
+        @Bean
+        @Primary
+        JwtDecoder testDecoder() throws Exception {
+            NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(KEY.toRSAPublicKey()).build();
+            decoder.setJwtValidator(SecurityConfig.jwtValidator(ISS, AUD));
+            return decoder;
+        }
+    }
+
+    record Op(String method, String path, List<String> scopes, List<String> roles, boolean isPublic) {}
+
+    static final List<Op> OPERATIONS = List.of(
+{{#routes}}
+        new Op("{{method}}", "{{path}}"{{#pathParams}}.replace("{{placeholder}}", "1"){{/pathParams}}, List.of({{scopesJson}}), List.of({{rolesJson}}), {{public}}){{^-last}},{{/-last}}
+{{/routes}}
+    );
+
+    @Autowired
+    MockMvc mvc;
+
+    static String token(String scope, List<String> roles, String iss, String aud, Long exp, Long nbf, RSAKey key) throws Exception {
+        JWTClaimsSet.Builder c = new JWTClaimsSet.Builder().issuer(iss).subject("u1").claim("scope", scope);
+        if (aud != null) c.audience(aud);
+        if (exp != null) c.expirationTime(new Date(exp));
+        if (nbf != null) c.notBeforeTime(new Date(nbf));
+        if (!roles.isEmpty()) c.claim("realm_access", Map.of("roles", roles));
+        SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("k1").build(), c.build());
+        jwt.sign(new RSASSASigner(key));
+        return jwt.serialize();
+    }
+
+    static String token(String scope, List<String> roles) throws Exception {
+        return token(scope, roles, ISS, AUD, System.currentTimeMillis() + 300_000, null, KEY);
+    }
+
+    private ResultActions call(Op op, String token) throws Exception {
+        MockHttpServletRequestBuilder req = request(HttpMethod.valueOf(op.method()), op.path());
+        if (token != null) req.header("Authorization", "Bearer " + token);
+        return mvc.perform(req);
+    }
+
+    private Op firstProtected() {
+        return OPERATIONS.stream().filter(o -> !o.isPublic()).findFirst().orElse(null);
+    }
+
+    @Test
+    void healthIsPublic() throws Exception {
+        mvc.perform(request(HttpMethod.GET, "/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    @Test
+    void missingTokenIs401ProblemJson() throws Exception {
+        for (Op op : OPERATIONS) {
+            if (op.isPublic()) continue;
+            call(op, null).andExpect(status().isUnauthorized())
+                .andExpect(header().string("Content-Type", "application/problem+json"))
+                .andExpect(header().string("WWW-Authenticate", org.hamcrest.Matchers.startsWith("Bearer")))
+                .andExpect(jsonPath("$.status").value(401));
+        }
+    }
+
+    @Test
+    void validTokenWithRequiredScopeAndRolePasses() throws Exception {
+        for (Op op : OPERATIONS) call(op, token(String.join(" ", op.scopes()), op.roles())).andExpect(status().isOk());
+    }
+
+    @Test
+    void missingScopeOrRoleIs403ProblemJson() throws Exception {
+        for (Op op : OPERATIONS) {
+            if (op.isPublic()) continue;
+            if (!op.scopes().isEmpty()) {
+                call(op, token("unrelated", op.roles())).andExpect(status().isForbidden())
+                    .andExpect(header().string("Content-Type", "application/problem+json"))
+                    .andExpect(header().string("WWW-Authenticate", org.hamcrest.Matchers.containsString("insufficient_scope")));
+            }
+            if (!op.roles().isEmpty()) call(op, token(String.join(" ", op.scopes()), List.of())).andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
+    void badTokensAreRejected() throws Exception {
+        Op op = firstProtected();
+        if (op == null) return;
+        String scope = String.join(" ", op.scopes());
+        long now = System.currentTimeMillis();
+        long ok = now + 300_000;
+        Map<String, String> bad = new LinkedHashMap<>();
+        bad.put("expired", token(scope, op.roles(), ISS, AUD, now - 3_600_000, null, KEY));
+        bad.put("not yet valid", token(scope, op.roles(), ISS, AUD, ok, now + 3_600_000, KEY));
+        bad.put("wrong issuer", token(scope, op.roles(), "https://evil.test", AUD, ok, null, KEY));
+        bad.put("wrong audience", token(scope, op.roles(), ISS, "someone-else", ok, null, KEY));
+        bad.put("no audience", token(scope, op.roles(), ISS, null, ok, null, KEY));
+        bad.put("wrong key", token(scope, op.roles(), ISS, AUD, ok, null, OTHER));
+        bad.put("no exp", token(scope, op.roles(), ISS, AUD, null, null, KEY));
+        bad.put("garbage", "not.a.jwt");
+        for (Map.Entry<String, String> e : bad.entrySet()) assertEquals(401, call(op, e.getValue()).andReturn().getResponse().getStatus(), e.getKey());
+    }
+
+    @Test
+    void unsignedTokenIsRejected() throws Exception {
+        Op op = firstProtected();
+        if (op == null) return;
+        Base64.Encoder enc = Base64.getUrlEncoder().withoutPadding();
+        String none = enc.encodeToString("{\"alg\":\"none\"}".getBytes()) + "."
+            + enc.encodeToString(("{\"iss\":\"" + ISS + "\",\"aud\":\"" + AUD + "\",\"exp\":" + (System.currentTimeMillis() / 1000 + 300) + ",\"scope\":\"" + String.join(" ", op.scopes()) + "\"}").getBytes()) + ".";
+        assertEquals(401, call(op, none).andReturn().getResponse().getStatus());
+    }
+
+    @Test
+    void corsPreflightAnswersAllowedOriginsOnly() throws Exception {
+        mvc.perform(options("/health").header("Origin", "http://localhost:3000").header("Access-Control-Request-Method", "GET"))
+            .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:3000"));
+        mvc.perform(options("/health").header("Origin", "http://evil.test").header("Access-Control-Request-Method", "GET"))
+            .andExpect(status().isForbidden());
+    }
+}

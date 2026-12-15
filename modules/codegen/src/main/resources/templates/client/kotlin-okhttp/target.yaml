@@ -10,6 +10,10 @@ files:
     output: "src/main/kotlin/{{pkgPath}}/OAuthClient.kt"
   - template: OAuthClientTest.kt.mustache
     output: "src/test/kotlin/{{pkgPath}}/OAuthClientTest.kt"
+  - template: Api.kt.mustache
+    output: "src/main/kotlin/{{pkgPath}}/Api.kt"
+  - template: ApiTest.kt.mustache
+    output: "src/test/kotlin/{{pkgPath}}/ApiTest.kt"
   - template: build.gradle.kts.mustache
     output: build.gradle.kts
   - template: settings.gradle.kts.mustache

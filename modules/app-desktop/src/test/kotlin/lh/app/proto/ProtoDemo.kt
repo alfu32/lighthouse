@@ -88,7 +88,7 @@ class ProtoDemo(dark: Boolean = false) : AutoCloseable {
             },
             "sse" to make("sse", "Tick events") { r -> r.copy(sse = r.sse!!.copy(url = "{{sseUrl}}", autoReconnect = false), assertions = listOf(Assertion("message-count", op = "gte", value = "1"))) },
             "net" to make("net", "Tcp ping") { r ->
-                r.copy(net = r.net!!.copy(host = "{{host}}", port = tcp.port, payload = "PING {{stage}}\n", framing = "line", readUntil = "delimiter:\n",
+                r.copy(net = r.net!!.copy(host = "{{host}}", port = tcp.port.toString(), payload = "PING {{stage}}\n", framing = "line", readUntil = "delimiter:\n",
                     assertions = listOf(NetAssertion("contains", "PONG", name = "answers PONG"), NetAssertion("frame-count", "1", name = "one line"))))
             },
         )

@@ -42,6 +42,11 @@ class FakeMcpServer(private val requireToken: String? = null, private val server
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "fake-mcp").apply { isDaemon = true } }
     private val http: HttpServer = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
     val seen = CopyOnWriteArrayList<Seen>()
+    /** OAuth setups driven by another server (a mock IdP): its issuer URL for the metadata documents, and a bearer-token check replacing [requireToken]. */
+    @Volatile var authorizationServer: String? = null
+    @Volatile var tokenValidator: ((String) -> Boolean)? = null
+    /** Number of dynamic client registrations served. */
+    val registrations = AtomicInteger()
     /** Client answers to server-initiated requests, by request id. */
     private val answers = ConcurrentHashMap<String, CompletableFuture<JsonObject>>()
     val clientAnswers = CopyOnWriteArrayList<JsonObject>()
@@ -62,7 +67,7 @@ class FakeMcpServer(private val requireToken: String? = null, private val server
         http.createContext("/legacy-only") { x -> guard(x) { if (x.requestMethod == "GET") legacyStream(x) else { record(x); plain(x, 405, "") } } }
         http.createContext("/messages") { x -> guard(x) { legacyPost(x) } }
         http.createContext("/.well-known/oauth-protected-resource") { x -> guard(x) {
-            record(x); jsonBody(x, 200, buildJsonObject { put("resource", url); putJsonArray("authorization_servers") { add(JsonPrimitive(base)) }; putJsonArray("scopes_supported") { add(JsonPrimitive("mcp:tools")) } }.toString())
+            record(x); jsonBody(x, 200, buildJsonObject { put("resource", url); putJsonArray("authorization_servers") { add(JsonPrimitive(authorizationServer ?: base)) }; putJsonArray("scopes_supported") { add(JsonPrimitive("mcp:tools")) } }.toString())
         } }
         http.createContext("/.well-known/oauth-authorization-server") { x -> guard(x) {
             record(x); jsonBody(x, 200, buildJsonObject {
@@ -70,7 +75,7 @@ class FakeMcpServer(private val requireToken: String? = null, private val server
                 putJsonArray("code_challenge_methods_supported") { add(JsonPrimitive("S256")) }
             }.toString())
         } }
-        http.createContext("/register") { x -> guard(x) { record(x); jsonBody(x, 201, """{"client_id":"dyn-client-1"}""") } }
+        http.createContext("/register") { x -> guard(x) { record(x); registrations.incrementAndGet(); jsonBody(x, 201, """{"client_id":"dyn-client-1"}""") } }
         http.start()
     }
 
@@ -214,7 +219,10 @@ class FakeMcpServer(private val requireToken: String? = null, private val server
 
     private fun streamable(x: HttpExchange) {
         val s = record(x)
-        if (requireToken != null && s.headers["authorization"] != "Bearer $requireToken") {
+        val validator = tokenValidator
+        val authorized = if (validator != null) s.headers["authorization"]?.removePrefix("Bearer ")?.takeIf { s.headers["authorization"]!!.startsWith("Bearer ") }?.let(validator) == true
+            else requireToken == null || s.headers["authorization"] == "Bearer $requireToken"
+        if (!authorized) {
             plain(x, 401, "", mapOf("WWW-Authenticate" to """Bearer resource_metadata="$base/.well-known/oauth-protected-resource/mcp", scope="mcp:tools"""")); return
         }
         when (s.method) {

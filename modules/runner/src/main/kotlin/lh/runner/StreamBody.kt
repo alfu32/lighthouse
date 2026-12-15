@@ -19,8 +19,21 @@ internal object StreamBody {
      */
     class Frames(private val maxFrames: Int = MAX_FRAMES, private val maxBytes: Long = MAX_BYTES) {
         val list = mutableListOf<ByteArray>()
+        /** Every frame, both directions, with metadata (what `response.frames` shows); bounded like [list]. */
+        val all = mutableListOf<lh.script.api.FrameView>()
+        private var allBytes = 0L
         var dropped = 0; private set
         private var bytes = 0L
+        fun record(direction: lh.exec.Direction, payload: ByteArray, atMs: Long, meta: Map<String, String>) {
+            if (all.size >= maxFrames || allBytes + payload.size > maxBytes) return
+            allBytes += payload.size
+            val text = strictText(payload)
+            val type = meta["type"] ?: if (text != null) "text" else "binary"
+            all += lh.script.api.FrameView(
+                all.size, if (direction == lh.exec.Direction.IN) "in" else "out", atMs, type, payload.size, meta["event"], meta["id"], meta,
+                text, if (text == null) Base64.getEncoder().encodeToString(payload) else null,
+            )
+        }
         fun add(frame: ByteArray) {
             if (list.size >= maxFrames || bytes + frame.size > maxBytes) { dropped++; return }
             list += frame; bytes += frame.size

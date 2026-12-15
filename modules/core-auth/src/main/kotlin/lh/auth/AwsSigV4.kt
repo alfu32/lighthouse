@@ -25,8 +25,9 @@ object AwsSigV4 {
     fun sign(
         req: AuthRequest, creds: AwsCredentials, region: String, service: String,
         now: Instant = Instant.now(), includeContentSha256: Boolean = false, s3: Boolean = service == "s3",
-        unsignedPayload: Boolean = false,
+        unsignedPayload: Boolean = false, regionSet: String? = null, signAllHeaders: Boolean = false,
     ) {
+        val v4a = regionSet != null
         val amzDate = amzFmt.format(now)
         val dateStamp = amzDate.substring(0, 8)
         val uri = req.uri()
@@ -37,6 +38,7 @@ object AwsSigV4 {
         }
         req.setHeader("X-Amz-Date", amzDate)
         creds.sessionToken?.let { req.setHeader("X-Amz-Security-Token", it) }
+        if (v4a) req.setHeader("X-Amz-Region-Set", regionSet!!)
         val payloadHash = if (unsignedPayload) UNSIGNED else Codec.hex(Codec.digest("SHA-256", req.body ?: ByteArray(0)))
         if (includeContentSha256 || unsignedPayload || s3) req.setHeader("X-Amz-Content-Sha256", payloadHash)
 
@@ -44,7 +46,7 @@ object AwsSigV4 {
         signable.getOrPut("host") { mutableListOf() } += hostValue
         for ((k, v) in req.headers) {
             val n = k.lowercase()
-            if (n == "host" || !(n == "content-type" || n == "content-md5" || n.startsWith("x-amz-"))) continue
+            if (n == "host" || n == "authorization" || (signAllHeaders && n in UNSIGNABLE) || (!signAllHeaders && !(n == "content-type" || n == "content-md5" || n.startsWith("x-amz-")))) continue
             signable.getOrPut(n) { mutableListOf() } += v.trim().replace(Regex("\\s+"), " ")
         }
         val names = signable.keys.sorted()
@@ -55,19 +57,29 @@ object AwsSigV4 {
             req.method.uppercase(), canonicalPath(uri.rawPath, s3), canonicalQuery(uri.rawQuery),
             canonicalHeaders, signedHeaders, payloadHash,
         ).joinToString("\n")
-        val scope = "$dateStamp/$region/$service/aws4_request"
-        val stringToSign = "AWS4-HMAC-SHA256\n$amzDate\n$scope\n" +
+        val scope = if (v4a) "$dateStamp/$service/aws4_request" else "$dateStamp/$region/$service/aws4_request"
+        val alg = if (v4a) ALG_V4A else "AWS4-HMAC-SHA256"
+        val stringToSign = "$alg\n$amzDate\n$scope\n" +
             Codec.hex(Codec.digest("SHA-256", canonicalRequest.toByteArray(StandardCharsets.UTF_8)))
-        var k = Codec.hmac("HmacSHA256", "AWS4${creds.secretAccessKey}".toByteArray(StandardCharsets.UTF_8), dateStamp.toByteArray())
-        for (part in listOf(region, service, "aws4_request")) k = Codec.hmac("HmacSHA256", k, part.toByteArray())
-        val signature = Codec.hex(Codec.hmac("HmacSHA256", k, stringToSign.toByteArray(StandardCharsets.UTF_8)))
+        val signature = signString(creds, dateStamp, region, service, stringToSign, v4a)
         req.setHeader(
             "Authorization",
-            "AWS4-HMAC-SHA256 Credential=${creds.accessKeyId}/$scope, SignedHeaders=$signedHeaders, Signature=$signature",
+            "$alg Credential=${creds.accessKeyId}/$scope, SignedHeaders=$signedHeaders, Signature=$signature",
         )
     }
 
     const val UNSIGNED = "UNSIGNED-PAYLOAD"
+    const val ALG_V4A = "AWS4-ECDSA-P256-SHA256"
+
+    /** Headers that proxies or the HTTP stack rewrite; never signed, even with "sign all headers". */
+    private val UNSIGNABLE = setOf("user-agent", "x-amzn-trace-id", "expect", "connection", "transfer-encoding", "keep-alive", "upgrade", "proxy-authorization", "x-forwarded-for", "x-forwarded-port", "x-forwarded-proto")
+
+    private fun signString(creds: AwsCredentials, dateStamp: String, region: String, service: String, stringToSign: String, v4a: Boolean): String {
+        if (v4a) return Codec.hex(SigV4a.sign(SigV4a.deriveKey(creds.accessKeyId, creds.secretAccessKey), stringToSign.toByteArray(StandardCharsets.UTF_8)))
+        var k = Codec.hmac("HmacSHA256", "AWS4${creds.secretAccessKey}".toByteArray(StandardCharsets.UTF_8), dateStamp.toByteArray())
+        for (part in listOf(region, service, "aws4_request")) k = Codec.hmac("HmacSHA256", k, part.toByteArray())
+        return Codec.hex(Codec.hmac("HmacSHA256", k, stringToSign.toByteArray(StandardCharsets.UTF_8)))
+    }
 
     /**
      * Query-string signing ("presigned URL"): adds `X-Amz-*` query parameters to [req]'s URL, signs only `host`, and uses
@@ -75,11 +87,13 @@ object AwsSigV4 {
      */
     fun presign(
         req: AuthRequest, creds: AwsCredentials, region: String, service: String,
-        now: Instant = Instant.now(), expiresSeconds: Int = 900, s3: Boolean = service == "s3", signPayload: Boolean = false,
+        now: Instant = Instant.now(), expiresSeconds: Int = 900, s3: Boolean = service == "s3", signPayload: Boolean = false, regionSet: String? = null,
     ) {
+        val v4a = regionSet != null
         val amzDate = amzFmt.format(now)
         val dateStamp = amzDate.substring(0, 8)
-        val scope = "$dateStamp/$region/$service/aws4_request"
+        val scope = if (v4a) "$dateStamp/$service/aws4_request" else "$dateStamp/$region/$service/aws4_request"
+        val alg = if (v4a) ALG_V4A else "AWS4-HMAC-SHA256"
         val uri0 = req.uri()
         val hostValue = req.header("Host") ?: buildString {
             append(uri0.host)
@@ -87,9 +101,10 @@ object AwsSigV4 {
             if (uri0.port != -1 && uri0.port != defaultPort) append(':').append(uri0.port)
         }
         val extra = mutableListOf(
-            "X-Amz-Algorithm" to "AWS4-HMAC-SHA256", "X-Amz-Credential" to "${creds.accessKeyId}/$scope",
+            "X-Amz-Algorithm" to alg, "X-Amz-Credential" to "${creds.accessKeyId}/$scope",
             "X-Amz-Date" to amzDate, "X-Amz-Expires" to expiresSeconds.toString(), "X-Amz-SignedHeaders" to "host",
         )
+        if (v4a) extra += "X-Amz-Region-Set" to regionSet!!
         // S3 signs the session token as a query parameter; other services add it after signing.
         if (creds.sessionToken != null && s3) extra += "X-Amz-Security-Token" to creds.sessionToken
         fun append(k: String, v: String) {
@@ -104,11 +119,9 @@ object AwsSigV4 {
         val canonicalRequest = listOf(
             req.method.uppercase(), canonicalPath(uri.rawPath, s3), canonicalQuery(uri.rawQuery), "host:$hostValue\n", "host", payloadHash,
         ).joinToString("\n")
-        val stringToSign = "AWS4-HMAC-SHA256\n$amzDate\n$scope\n" +
+        val stringToSign = "$alg\n$amzDate\n$scope\n" +
             Codec.hex(Codec.digest("SHA-256", canonicalRequest.toByteArray(StandardCharsets.UTF_8)))
-        var k = Codec.hmac("HmacSHA256", "AWS4${creds.secretAccessKey}".toByteArray(StandardCharsets.UTF_8), dateStamp.toByteArray())
-        for (part in listOf(region, service, "aws4_request")) k = Codec.hmac("HmacSHA256", k, part.toByteArray())
-        append("X-Amz-Signature", Codec.hex(Codec.hmac("HmacSHA256", k, stringToSign.toByteArray(StandardCharsets.UTF_8))))
+        append("X-Amz-Signature", signString(creds, dateStamp, region, service, stringToSign, v4a))
         if (creds.sessionToken != null && !s3) append("X-Amz-Security-Token", creds.sessionToken)
     }
 

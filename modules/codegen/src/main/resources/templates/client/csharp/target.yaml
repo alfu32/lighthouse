@@ -1,0 +1,22 @@
+name: csharp
+kind: client
+language: csharp
+title: C# (HttpClient)
+description: OAuth client with token cache, refresh, PKCE, OIDC discovery and a typed function per request of the collection (HttpClient + System.Text.Json).
+files:
+  - template: Client.csproj.mustache
+    output: Client.csproj
+  - template: OAuthClient.cs.mustache
+    output: OAuthClient.cs
+  - template: Api.cs.mustache
+    output: Api.cs
+  - template: Client.Tests.csproj.mustache
+    output: tests/Client.Tests.csproj
+  - template: OAuthClientTests.cs.mustache
+    output: tests/OAuthClientTests.cs
+  - template: ApiTests.cs.mustache
+    output: tests/ApiTests.cs
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example

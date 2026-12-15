@@ -90,6 +90,12 @@ interface TlsBackend {
 
     /** Removes the entry [ref] from the list of [target]; the PEM file is deleted when it lives in the target's own certificate folder. */
     fun removeCertificate(ref: String, target: TlsTarget)
+
+    /**
+     * After a layer was saved without [refs]: deletes the certificate files among them that live in [target]'s own certificate
+     * folder and that no other list of the collection (collection, folders) still refers to. Other files are never touched.
+     */
+    fun deleteUnreferenced(refs: List<String>, target: TlsTarget) {}
 }
 
 /** The outcome of layering: what actually applies, and which layer decided it. */

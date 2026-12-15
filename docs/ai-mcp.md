@@ -45,8 +45,15 @@ scripts:
 | `sse` | The 2024-11-05 HTTP+SSE transport: a GET event stream on `url`, whose `endpoint` event names where messages are POSTed. Set `protocolVersion: "2024-11-05"` for old servers. An endpoint on another origin is refused. |
 | `auto` | Streamable HTTP first; on HTTP 400, 404 or 405 falls back to `sse`. |
 
-**stdio is not supported.** Lighthouse never starts programs, so a server that only speaks stdio has to be exposed over
-HTTP (most SDKs and several bridges can do that) before it can be tested here.
+**stdio is not supported, by design.** Lighthouse never starts programs, so it cannot launch `npx some-server` or any
+other command. A request with `transport: stdio`, a `command:` / `args:` block, or a `url` that is really a command line fails
+with this explanation:
+
+> the stdio transport is not supported: Lighthouse never starts programs. Run the server with an HTTP transport (Streamable
+> HTTP, or a bridge you start yourself) and set mcp.url to its endpoint, for example http://127.0.0.1:3000/mcp
+
+To test a server that only speaks stdio, start it yourself in HTTP mode (most MCP SDKs have a Streamable HTTP option, and
+stdio-to-HTTP bridges exist) and point `mcp.url` at it.
 
 ### Operations
 
@@ -132,9 +139,33 @@ assertions:
 `headers`, the collection `baseUrl` (for a relative `url` such as `/mcp`) and `auth` are inherited from the folder and
 the collection like for HTTP requests. Every HTTP request of the session carries them.
 
-MCP servers that require OAuth answer 401. Lighthouse then runs the discovery the MCP authorization spec describes
-(protected resource metadata, RFC 9728; authorization server metadata, RFC 8414 or OpenID Connect discovery) and puts
-what it found into the error message, ready to copy into an `auth` block:
+MCP servers that require OAuth answer 401 with a `WWW-Authenticate` header. By default Lighthouse handles that itself
+(`mcp.oauth.auto`, on unless you switch it off), in `lh run` and in the desktop editor:
+
+1. discovery: protected resource metadata (RFC 9728), then authorization server metadata (RFC 8414 or OpenID Connect);
+2. a client: `oauth.clientId` if you set one, else a client remembered for that server, else dynamic registration
+   (RFC 7591, public client) when the server offers it (`oauth.register: false` turns that off);
+3. a token through the regular OAuth 2 machinery: authorization code with PKCE S256 and the RFC 8707 `resource`
+   parameter, or client credentials when `oauth.clientSecret` is set; it is cached for the run (and across runs when a
+   token store is configured), so later requests send it immediately;
+4. the request is sent again, once.
+
+```yaml
+mcp:
+  url: "{{mcpBase}}/mcp"
+  operation: tools/list
+  oauth:
+    clientId: my-ci-client          # optional with dynamic registration
+    clientSecret: "{{mcpSecret}}"   # a secret variable; with it the grant is client_credentials
+    scope: mcp:tools                # default: what the server announces
+```
+
+**Headless runs never start an interactive grant.** Without a browser (`lh run` without `--open-browser` or
+`--oauth-callback-url`) only client credentials, or a cached/refreshable token, can succeed; otherwise the run fails with
+`automatic OAuth failed: ...` and says what to configure. The desktop app opens the system browser for the authorization
+code grant. Nothing is attempted when the request already sends an `Authorization` header (your own header, or an `auth`
+block): a 401 is then reported as is. With `oauth.auto: false` the 401 error lists what discovery found, ready to copy into
+an explicit `auth` block:
 
 ```yaml
 auth:
@@ -149,8 +180,7 @@ auth:
     resource: https://mcp.example.com/mcp   # RFC 8707 resource indicator, required by MCP
 ```
 
-The flow itself (browser, token storage, refresh) is the existing OAuth 2 support. In headless runs use a grant that
-needs no browser, or a stored token.
+The flow itself (browser, token storage, refresh) is the existing OAuth 2 support.
 
 ## LLM requests (`protocol: ai`)
 
@@ -196,6 +226,7 @@ scripts:
 | `anthropic` | `https://api.anthropic.com` + `/v1/messages` | `x-api-key`, plus `anthropic-version` (default `2026-10-21`, change with `apiVersion`) |
 | `openai` | `https://api.openai.com/v1` + `/chat/completions` | `Authorization: Bearer` |
 | `openai-responses` | `https://api.openai.com/v1` + `/responses` | `Authorization: Bearer` |
+| `gemini` | `https://generativelanguage.googleapis.com` + `/v1beta/models/<model>:generateContent` (`:streamGenerateContent?alt=sse` when streaming) | `x-goog-api-key` |
 | `raw` | `baseUrl` + `path`, both yours | `Authorization: Bearer` when `apiKey` is set |
 
 `openai` is the format most local and self-hosted servers speak. Point `baseUrl` at them:
@@ -222,6 +253,20 @@ empty to authenticate with headers or an `auth` block instead (for example an OA
   let the API retry a refusal on another model, add header `anthropic-beta: server-side-fallback-2026-07-01` and
   `extraBody: '{"fallbacks": [{"model": "claude-opus-4-8"}]}'`.
 * Beta features: add the `anthropic-beta` header under `headers`.
+
+### Notes for the Gemini API
+
+The native adapter speaks the public `generateContent` REST shapes (checked against the current API reference).
+`system` becomes `systemInstruction`; `params` map to `generationConfig` (`maxOutputTokens`, `temperature`, `topP`, `topK`,
+`stopSequences`, `seed`; `effort` becomes `thinkingConfig.thinkingLevel`); tools become `functionDeclarations` with the schema in
+`parametersJsonSchema`; `toolChoice` becomes `toolConfig.functionCallingConfig` (`auto`, `none`, `any`/`required`, or a tool name
+as `ANY` with `allowedFunctionNames`). Images are `inlineData` (or `fileData` for a `url`, which Gemini only accepts for
+its own file URIs). Gemini does not always give function calls an id; Lighthouse then names them `call_<n>`.
+The model's content goes back unchanged in conversations (thought signatures included). Mapping to the normalized view:
+`STOP` is `end_turn` (`tool_use` when the content has a function call), `MAX_TOKENS` is `max_tokens`, safety-style finish
+reasons and a blocked prompt are `content_filter` (`rawStopReason` has the original); usage is `promptTokenCount`,
+`candidatesTokenCount` + `thoughtsTokenCount`, `totalTokenCount`, `cachedContentTokenCount`; thought parts are `thinking`.
+Its OpenAI-compatible endpoint also works through the `openai` provider.
 
 ### Messages, images and tools
 
@@ -279,7 +324,29 @@ assertions:
 ```
 
 The model's turn is sent back unchanged (thinking blocks and their signatures included), as the providers require.
-Without `toolResults` the request ends at the first answer and you assert on `ai.toolCalls`.
+Without `toolResults` (and without a script hook) the request ends at the first answer and you assert on `ai.toolCalls`.
+
+### Conversation mode: results computed by a script
+
+For results that depend on the arguments, register a handler in the **pre-request script**. It is used for every tool call
+that has no canned result (canned results win; `maxTurns` still applies). It may be synchronous or `async`, and may return
+a string or any JSON value (sent as JSON text); returning nothing ends the conversation there; throwing sends the message back
+as a failed tool call.
+
+```yaml
+scripts:
+  pre: |
+    lh.ai.onToolCall(async (call) => {
+      // call: { id, name, arguments (parsed, null if the model sent invalid JSON), argumentsRaw }
+      if (call.name === "get_weather") return { tempC: call.arguments.location === "Paris" ? 18 : 25 };
+      throw new Error("unexpected tool " + call.name);
+    });
+```
+
+How it runs: each tool call evaluates the pre-request scripts again in a fresh context (scripts are isolated and cannot be
+kept alive across the model call), then calls the handler. Keep top-level code cheap and free of side effects: in these runs
+variable writes, request changes and `lh.test` results are discarded, only `console.log` output reaches the log. Only
+scripts whose text contains `onToolCall` are re-run. The hook needs a trusted collection like every script.
 
 ### The normalized view
 
@@ -299,7 +366,8 @@ The response body is always the provider's own JSON. Next to it, every provider'
 * **Assertions**: `type: ai.<field>` (`ai.text`, `ai.toolCalls[0].name`, `ai.usage.outputTokens`...), or `type: ai` with
   `path`. Operators: those of `jsonpath` assertions, plus `regex` and `json-schema` (text is parsed as JSON first, then
   validated against the schema in `value`).
-* **Scripts**: `lh.ai` is the object above; `lh.response.json()` / `pm.response.json()` is the raw provider JSON.
+* **Scripts**: `lh.ai` is the object above; `lh.response.json()` / `pm.response.json()` is the raw provider JSON. In pre-request scripts
+  `lh.ai.onToolCall(fn)` is available (see above).
 * It also travels as the response header `lh-ai`, which is where reports show it.
 
 A provider error (wrong key, bad parameter, rate limit) is an ordinary response: assert on `status` or `ai.error.type`.
@@ -313,13 +381,14 @@ request body, and secret values are masked in console output and reports.
 
 ## Limits
 
-* No stdio transport for MCP (by design).
+* No stdio transport for MCP (by design; run the server over HTTP).
 * MCP: one operation per request. Subscriptions (`resources/subscribe`) can be sent, and updates collected with
   `listenMs`, but there is no long-lived interactive session in `lh run`; the desktop MCP panel keeps a session open.
-* MCP OAuth: discovery and dynamic client registration are implemented; in `lh run` the discovered endpoints are
-  reported for you to configure, they are not applied automatically.
-* AI: no Gemini-native adapter (use its OpenAI-compatible endpoint or `raw`). Audio and file parts are not modelled;
-  send them with `raw` or `extraBody`.
-* AI: the tool side of a conversation is canned results only. A script cannot yet compute a tool result mid-conversation.
+* MCP OAuth: needs the server's metadata documents and, for a headless run, client credentials or a cached token (see
+  above). A token the server rejects after it was cached is dropped and obtained again once per request; a revoked refresh
+  token ends in the explanatory error. The desktop's MCP server browser authorizes on connect the same way.
+* AI: audio and file parts are not modelled; send them with `raw` or `extraBody`. The Gemini adapter is tested against the
+  built-in fake, not the live service.
+* AI: the script hook re-runs the pre-request scripts per tool call (see above); it is not a long-lived session.
 * The Responses-style adapter and `max_completion_tokens` (sent instead of `max_tokens` only for `api.openai.com`)
   follow the published API shapes and are tested against the built-in fake, not against the live service.

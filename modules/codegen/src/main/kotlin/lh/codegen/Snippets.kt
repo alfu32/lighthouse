@@ -24,7 +24,10 @@ data class SnippetOptions(
     val inheritedAuth: AuthSpec? = null,
 )
 
-data class SnippetTarget(val id: String, val title: String, val language: String, val fileName: String)
+data class SnippetTarget(val id: String, val title: String, val language: String, val fileName: String) {
+    /** `http` for request targets (GraphQL requests render with them too), or `grpc`, `websocket`, `mqtt` for protocol specific ones. */
+    val protocol: String get() = ProtocolSnippets.protocolOf(id)
+}
 
 /**
  * Request code snippets (FR-GEN-S1): cURL, wget, PowerShell, Kotlin, Java, JavaScript, Python, Go, C#, PHP, Ruby, Rust, Swift.
@@ -39,9 +42,23 @@ class Snippets(userGeneratorsDir: Path? = null) {
         SnippetTarget(name, spec.title.ifEmpty { name }, spec.language, spec.files.firstOrNull()?.output ?: "snippet.txt")
     }
 
+    /** The targets that can render [request]: HTTP and GraphQL requests get every HTTP target, other protocols their own. */
+    fun targetsFor(request: Request): List<SnippetTarget> = targets().filter { ProtocolSnippets.appliesTo(it.id, request) }
+
     fun render(request: Request, target: String, options: SnippetOptions = SnippetOptions()): String {
+        ProtocolSnippets.graphqlAsHttp(request)?.let { return render(it, target, options) }
+        if (request.http == null || ProtocolSnippets.protocolOf(target) != "http") {
+            if (!ProtocolSnippets.appliesTo(target, request)) {
+                val fits = targetsFor(request).joinToString { it.id }.ifEmpty { "none" }
+                throw GenerationException(
+                    if (ProtocolSnippets.protocolOf(target) == "http") "Snippets for '$target' are only available for HTTP requests (this one is ${request.protocol}); targets for it: $fits"
+                    else "the '$target' snippet does not apply to ${request.protocol} requests; targets for it: $fits",
+                )
+            }
+            return generator.generate("snippet", target, ProtocolSnippets.context(request, options)).files.single().content
+        }
         val http = request.http ?: throw GenerationException("snippets are only available for HTTP requests")
-        val tree = generator.generate("snippet", target, context(request, http, options))
+        val tree = generator.generate("snippet", target, context(request, http, options, target))
         return tree.files.single().content
     }
 
@@ -77,7 +94,7 @@ class Snippets(userGeneratorsDir: Path? = null) {
         return if (hasPlaceholder(raw) || o.includeSecrets) r else "<$hint>"
     }
 
-    private fun context(request: Request, http: HttpSpec, o: SnippetOptions): Map<String, Any?> {
+    private fun context(request: Request, http: HttpSpec, o: SnippetOptions, target: String = ""): Map<String, Any?> {
         val ctx = LinkedHashMap<String, Any?>()
         val method = http.method.uppercase()
         // URL: path parameters, then query
@@ -143,6 +160,38 @@ class Snippets(userGeneratorsDir: Path? = null) {
             }
             else -> {}
         }
+        // Schemes the target's own library implements: the template then emits working code instead of the leading comment.
+        val native = NATIVE_AUTH[target.substringAfter('/')].orEmpty()
+        fun cred(raw: String, hint: String) = credential(raw, o, hint)
+        val nativeDigest = auth is AuthSpec.Digest && "digest" in native
+        val nativeNtlm = auth is AuthSpec.Ntlm && "ntlm" in native
+        val nativeAws = auth is AuthSpec.AwsV4 && "aws" in native && auth.algorithm.equals("AWS4-HMAC-SHA256", true) && !auth.placement.equals("query", true) && !auth.unsignedPayload
+        val nativeOAuth1 = auth is AuthSpec.OAuth1 && "oauth1" in native && auth.signatureMethod.equals("HMAC-SHA1", true) && auth.placement.equals("header", true) && auth.token.isNotEmpty()
+        val nativeHawk = auth is AuthSpec.Hawk && "hawk" in native
+        if (nativeAws && target.contains("python")) {
+            // the library adds X-Amz-Security-Token itself
+            headers.removeAll { it.first.equals("X-Amz-Security-Token", true) || it.first.equals("X-Amz-Content-Sha256", true) }
+        }
+        val handledNatively = nativeDigest || nativeNtlm || nativeAws || nativeOAuth1 || nativeHawk
+        ctx["natDigest"] = nativeDigest; ctx["natNtlm"] = nativeNtlm; ctx["natAws"] = nativeAws; ctx["natOAuth1"] = nativeOAuth1; ctx["natHawk"] = nativeHawk
+        when (auth) {
+            is AuthSpec.Digest -> { ctx["authUser"] = cred(auth.username, "username"); ctx["authPass"] = cred(auth.password, "password") }
+            is AuthSpec.Ntlm -> {
+                ctx["authUser"] = (if (auth.domain.isEmpty()) "" else resolve(auth.domain, o) + "\\") + cred(auth.username, "username"); ctx["authPass"] = cred(auth.password, "password")
+                ctx["ntlmUser"] = cred(auth.username, "username"); ctx["ntlmDomain"] = resolve(auth.domain, o); ctx["hasNtlmDomain"] = auth.domain.isNotEmpty()
+            }
+            is AuthSpec.AwsV4 -> {
+                ctx["awsKey"] = cred(auth.accessKey, "access-key"); ctx["awsSecret"] = cred(auth.secretKey, "secret-key")
+                ctx["awsRegion"] = resolve(auth.region, o).ifEmpty { "us-east-1" }; ctx["awsService"] = resolve(auth.service, o).ifEmpty { "<service>" }
+                ctx["hasAwsToken"] = auth.sessionToken.isNotEmpty(); ctx["awsToken"] = if (auth.sessionToken.isNotEmpty()) cred(auth.sessionToken, "session-token") else ""
+            }
+            is AuthSpec.OAuth1 -> {
+                ctx["o1ConsumerKey"] = cred(auth.consumerKey, "consumer-key"); ctx["o1ConsumerSecret"] = cred(auth.consumerSecret, "consumer-secret")
+                ctx["o1Token"] = cred(auth.token, "token"); ctx["o1TokenSecret"] = cred(auth.tokenSecret, "token-secret")
+            }
+            is AuthSpec.Hawk -> { ctx["hawkId"] = resolve(auth.id, o); ctx["hawkKey"] = cred(auth.key, "key"); ctx["hawkAlg"] = resolve(auth.algorithm, o).ifEmpty { "sha256" } }
+            else -> {}
+        }
         if (query.isNotEmpty()) url += (if ('?' in url) "&" else "?") + query.joinToString("&") { (k, v) -> "$k=$v" }
 
         // body
@@ -170,7 +219,7 @@ class Snippets(userGeneratorsDir: Path? = null) {
         if (bodyType != null && !hasHeader("Content-Type")) headers += "Content-Type" to bodyType
 
         ctx["curlAuth"] = curlAuth.map { mapOf("arg" to it) }
-        ctx["hasAuthNote"] = authNote != null
+        ctx["hasAuthNote"] = authNote != null && !handledNatively
         ctx["authNote"] = authNote
         ctx["hasCurlNote"] = curlNote != null
         ctx["curlNote"] = curlNote
@@ -179,6 +228,9 @@ class Snippets(userGeneratorsDir: Path? = null) {
         ctx["methodPascal"] = method.lowercase().replaceFirstChar(Char::uppercase)
         ctx["hasBodyMethod"] = method in setOf("POST", "PUT", "PATCH", "DELETE")
         ctx["url"] = url
+        Regex("""^[A-Za-z][A-Za-z0-9+.-]*://([^/?#]*)([^?#]*)(\?[^#]*)?""").find(url)?.let { m ->
+            ctx["host"] = m.groupValues[1]; ctx["pathAndQuery"] = (m.groupValues[2].ifEmpty { "/" }) + m.groupValues[3]
+        } ?: run { ctx["host"] = ""; ctx["pathAndQuery"] = url }
         // Content-Type is exposed on its own (libraries set it with the body); for multipart the boundary makes a fixed value wrong.
         val contentType = headers.firstOrNull { it.first.equals("Content-Type", true) }?.second?.takeIf { http.body !is Body.Multipart }
         val otherHeaders = headers.filterNot { it.first.equals("Content-Type", true) }
@@ -205,16 +257,20 @@ class Snippets(userGeneratorsDir: Path? = null) {
         ctx["timeoutSec"] = http.options.timeoutMs?.let { (it + 999) / 1000 }
         ctx["name"] = request.name
 
-        // string escapers: {{#dq}}text{{/dq}}
-        ctx["dq"] = lambda(::dq)                 // "..." for Java, Go, C#, Rust, Swift, JS, Python
-        ctx["kt"] = lambda { dq(it).replace("$", "\\$") }
-        ctx["sq"] = lambda { it.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") }   // JS/Python/Ruby '...'
-        ctx["php"] = lambda { it.replace("\\", "\\\\").replace("'", "\\'") }   // PHP '...' keeps real newlines
-        ctx["sh"] = lambda { it.replace("'", "'\\''") }                         // POSIX '...'
-        ctx["ps"] = lambda { it.replace("'", "''") }                            // PowerShell '...'
-        ctx["raw"] = lambda { it.replace("`", "` + \"`\" + `") }                // JS/Go `...`
+        Escapers.install(ctx)
         return ctx
     }
 
-    private fun dq(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    internal companion object {
+        /** Targets whose HTTP library (or a well-known companion package) signs/authenticates these schemes; the others keep the comment. */
+        val NATIVE_AUTH: Map<String, Set<String>> = mapOf(
+            "python-requests" to setOf("digest", "ntlm", "aws", "oauth1", "hawk"),
+            "python-httpx" to setOf("digest"),
+            "go-resty" to setOf("digest"),
+            "php-guzzle" to setOf("digest", "ntlm"),
+            "c-libcurl" to setOf("digest", "ntlm", "aws"),
+            "java-apache-httpclient5" to setOf("digest"),
+        )
+    }
+
 }

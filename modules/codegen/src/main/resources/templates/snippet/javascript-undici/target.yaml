@@ -1,0 +1,8 @@
+name: javascript-undici
+kind: snippet
+language: javascript
+title: "JavaScript (undici)"
+description: "JavaScript (undici) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.mjs

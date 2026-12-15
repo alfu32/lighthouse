@@ -1,0 +1,297 @@
+##### get-simple
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/ping"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local headers = {
+  ["X-Trace"] = "abc",
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "GET",
+  headers = headers,
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))
+
+##### get-query-path
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local headers = {
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "GET",
+  headers = headers,
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))
+
+##### post-json-bearer
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/orders"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local body = "{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}"
+local headers = {
+  ["X-Custom"] = "v1",
+  ["Authorization"] = "Bearer tok-123",
+  ["Content-Type"] = "application/json",
+  ["Content-Length"] = tostring(#body),
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "POST",
+  headers = headers,
+  source = ltn12.source.string(body),
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))
+
+##### post-form
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/login"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local body = "a=1&b=x%20y%26z&c=%C3%A9"
+local headers = {
+  ["Content-Type"] = "application/x-www-form-urlencoded",
+  ["Content-Length"] = tostring(#body),
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "POST",
+  headers = headers,
+  source = ltn12.source.string(body),
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))
+
+##### multipart
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/upload"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local boundary = "----LighthouseBoundary"
+local body = ""
+body = body .. "--" .. boundary .. "\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nhello\r\n"
+do
+  local f = assert(io.open("/tmp/lh-upload.txt", "rb"))
+  body = body .. "--" .. boundary .. "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"lh-upload.txt\"\r\nContent-Type: text/plain\r\n\r\n" .. f:read("*a") .. "\r\n"
+  f:close()
+end
+body = body .. "--" .. boundary .. "--\r\n"
+local headers = {
+  ["Content-Type"] = "multipart/form-data; boundary=" .. boundary,
+  ["Content-Length"] = tostring(#body),
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "POST",
+  headers = headers,
+  source = ltn12.source.string(body),
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))
+
+##### put-file
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/blob"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local f = assert(io.open("/tmp/lh-upload.txt", "rb"))
+local body = f:read("*a")
+f:close()
+local headers = {
+  ["Content-Type"] = "text/plain",
+  ["Content-Length"] = tostring(#body),
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "PUT",
+  headers = headers,
+  source = ltn12.source.string(body),
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))
+
+##### basic-auth
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/secure"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local headers = {
+  ["Authorization"] = "Basic YWRhOnB3LTQ1Ng==",
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "GET",
+  headers = headers,
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))
+
+##### apikey-query
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/data?api_key=key-789"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local headers = {
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "GET",
+  headers = headers,
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))
+
+##### apikey-header
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/data"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local headers = {
+  ["X-Api-Key"] = "key-789",
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "GET",
+  headers = headers,
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))
+
+##### delete-no-body
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/orders/7"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local headers = {
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "DELETE",
+  headers = headers,
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))
+
+##### patch-text
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/orders/7"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local body = "line1\nline2 'quoted' $HOME `tick`"
+local headers = {
+  ["Content-Type"] = "text/plain",
+  ["Content-Length"] = tostring(#body),
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "PATCH",
+  headers = headers,
+  source = ltn12.source.string(body),
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))
+
+##### flags
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/slow"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+http.TIMEOUT = 3
+local headers = {
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "GET",
+  headers = headers,
+  sink = ltn12.sink.table(response),
+  redirect = false,
+  verify = "none",
+})
+print(status)
+print(table.concat(response))
+
+##### unresolved
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/x/{{id}}"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local headers = {
+  ["X-Env"] = "{{env}}",
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "GET",
+  headers = headers,
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))
+
+##### secrets-hidden
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/s"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local headers = {
+  ["X-Secret"] = "<redacted>",
+  ["X-Ref"] = "{{token}}",
+  ["Authorization"] = "Bearer <token>",
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "GET",
+  headers = headers,
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))
+
+##### oauth2
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/me"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local headers = {
+  ["Authorization"] = "Bearer <access_token>",
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "GET",
+  headers = headers,
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))

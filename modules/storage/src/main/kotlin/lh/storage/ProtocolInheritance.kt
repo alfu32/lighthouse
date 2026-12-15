@@ -39,7 +39,7 @@ object ProtocolInheritance {
         "mqtt" -> r.mqtt?.url
         "mcp" -> r.mcp?.url
         // AI: the API root. An empty one means the provider's public endpoint, spelled out so auth helpers see a real URL.
-        "ai" -> r.ai?.let { a -> a.baseUrl.ifBlank { when (a.provider.lowercase()) { "anthropic", "claude", "" -> "https://api.anthropic.com"; "raw" -> ""; else -> "https://api.openai.com/v1" } } }
+        "ai" -> r.ai?.let { a -> a.baseUrl.ifBlank { when (a.provider.lowercase()) { "anthropic", "claude", "" -> "https://api.anthropic.com"; "gemini", "google", "gemini-native" -> "https://generativelanguage.googleapis.com"; "raw" -> ""; else -> "https://api.openai.com/v1" } } }
         else -> null
     }
 

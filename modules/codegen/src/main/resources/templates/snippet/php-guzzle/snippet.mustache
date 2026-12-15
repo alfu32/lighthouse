@@ -1,0 +1,62 @@
+<?php
+{{#hasAuthNote}}
+// {{{authNote}}}
+{{/hasAuthNote}}
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('{{method}}', '{{#php}}{{url}}{{/php}}', [
+    'http_errors' => false,
+{{#noRedirects}}
+    'allow_redirects' => false,
+{{/noRedirects}}
+{{#hasTimeout}}
+    'timeout' => {{timeoutSec}},
+{{/hasTimeout}}
+{{#insecure}}
+    'verify' => false,
+{{/insecure}}
+{{#natDigest}}
+    'auth' => ['{{#php}}{{authUser}}{{/php}}', '{{#php}}{{authPass}}{{/php}}', 'digest'],
+{{/natDigest}}
+{{#natNtlm}}
+    'auth' => ['{{#php}}{{authUser}}{{/php}}', '{{#php}}{{authPass}}{{/php}}', 'ntlm'],
+{{/natNtlm}}
+    'headers' => [
+{{#headers}}
+        '{{#php}}{{name}}{{/php}}' => '{{#php}}{{value}}{{/php}}',
+{{/headers}}
+{{#contentType}}
+        'Content-Type' => '{{#php}}{{contentType}}{{/php}}',
+{{/contentType}}
+    ],
+{{#isText}}
+    'body' => '{{#php}}{{body}}{{/php}}',
+{{/isText}}
+{{#isForm}}
+    'form_params' => [
+{{#form}}
+        '{{#php}}{{name}}{{/php}}' => '{{#php}}{{value}}{{/php}}',
+{{/form}}
+    ],
+{{/isForm}}
+{{#isMultipart}}
+    'multipart' => [
+{{#parts}}
+{{#isFile}}
+        ['name' => '{{#php}}{{name}}{{/php}}', 'contents' => fopen('{{#php}}{{filePath}}{{/php}}', 'r'), 'filename' => '{{#php}}{{fileName}}{{/php}}'{{#hasContentType}}, 'headers' => ['Content-Type' => '{{#php}}{{contentType}}{{/php}}']{{/hasContentType}}],
+{{/isFile}}
+{{^isFile}}
+        ['name' => '{{#php}}{{name}}{{/php}}', 'contents' => '{{#php}}{{value}}{{/php}}'],
+{{/isFile}}
+{{/parts}}
+    ],
+{{/isMultipart}}
+{{#isFile}}
+    'body' => fopen('{{#php}}{{filePath}}{{/php}}', 'r'),
+{{/isFile}}
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";

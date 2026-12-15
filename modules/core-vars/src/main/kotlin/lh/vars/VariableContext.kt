@@ -43,6 +43,9 @@ class VariableContext(
         return null
     }
 
+    /** Every definition of [name], highest precedence first: the first is the winner, the rest are what it shadows. */
+    fun definitions(name: String): List<Variable> = Scope.entries.asReversed().mapNotNull { scopes.getValue(it)[name] }
+
     /** Resolves [name] including dynamic (`$guid`) and external (`process.env.X`) sources. */
     fun lookup(name: String): Variable? {
         resolve(name)?.let { return it }

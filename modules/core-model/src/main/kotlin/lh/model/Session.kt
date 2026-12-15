@@ -46,6 +46,11 @@ data class SessionSpec(
     val maxSteps: Int = 10_000,
     val localHost: String? = null,
     val proxy: String? = null,
+    /**
+     * `client` (default): connect to [host]:[port] and run the states. `server`: listen on [host] (bind address, default 127.0.0.1)
+     * and [port] (0 = a free one) and run the states, mirrored, against every client that connects (a mock; `lh mock run|start`).
+     */
+    val role: String = "client",
 ) : ProtocolSpec
 
 /** [type]: string | int | bool | secret | enum (documentation and validation; values are always text). */
@@ -87,6 +92,9 @@ data class SessionState(
  * - `upgrade-tls`: TLS handshake on the open connection (STARTTLS), [value] = server name override.
  * - `tls-info`: copies tls.version, tls.cipher, tls.alpn, tls.peer.subject, tls.peer.issuer, tls.peer.sha256, tls.peer.notAfter, tls.chain.length into variables.
  * - `open`: opens a secondary connection [channel] to [host]:[port] over [transport] (e.g. an FTP data connection).
+ * - Fault injection (any role, meant for the server role): `delay`: [ms] (same as `wait`). `drop`: reset the connection (TCP RST) and end the session.
+ *   `garbage`: send [payload] or, without one, [value] (default 16) pseudo-random bytes. `truncate`: send the first [value] bytes of [payload]
+ *   (default half), close and end the session. `slow-write`: send [payload] at [value] bytes per second.
  * - `wait`: [ms]. `log`: [message]. `shutdown-output`: half close. `close`: closes [channel] (default: main). `fail`: [message]. `end`: stop successfully.
  */
 @Serializable

@@ -2,7 +2,7 @@ name: typescript
 kind: client
 language: typescript
 title: TypeScript (browser PKCE + Node)
-description: Isomorphic fetch/WebCrypto core, a browser redirect/PKCE adapter and a Node environment adapter.
+description: Isomorphic fetch/WebCrypto core, a browser redirect/PKCE adapter, a Node environment adapter and a typed function per request of the collection.
 files:
   - template: oauth-client.ts.mustache
     output: src/oauth-client.ts
@@ -12,6 +12,10 @@ files:
     output: src/node.ts
   - template: oauth-client.test.ts.mustache
     output: test/oauth-client.test.ts
+  - template: api.ts.mustache
+    output: src/api.ts
+  - template: api.test.ts.mustache
+    output: test/api.test.ts
   - template: package.json.mustache
     output: package.json
   - template: tsconfig.json.mustache

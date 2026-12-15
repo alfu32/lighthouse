@@ -1,0 +1,8 @@
+name: dart-dio
+kind: snippet
+language: dart
+title: "Dart (dio)"
+description: "Dart (dio) request snippet"
+files:
+  - template: snippet.mustache
+    output: main.dart

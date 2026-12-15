@@ -13,6 +13,12 @@ data class McpSpec(
     val url: String = "",
     /** `streamable-http` (default), `sse` (legacy HTTP+SSE, protocol 2024-11-05) or `auto` (Streamable HTTP, falling back to HTTP+SSE on 400/404/405). */
     val transport: String = "streamable-http",
+    /**
+     * A stdio-style server command (`command` + `args`, as in MCP client configs). Never executed: Lighthouse does not start programs.
+     * It is only kept so that the run fails with an explanation (use the server's HTTP transport and set [url]) instead of silently ignoring it.
+     */
+    val command: String? = null,
+    val args: List<String> = emptyList(),
     /** Protocol revision offered in `initialize`; the server may answer with another one it supports. */
     val protocolVersion: String = "2025-06-18",
     /**
@@ -53,6 +59,8 @@ data class McpSpec(
     val listenMs: Long = 0,
     /** A JSON-RPC error fails the request. Set false to assert on the error (`$.error.code`) instead. */
     val failOnError: Boolean = true,
+    /** Automatic OAuth when the server answers 401 (docs/ai-mcp.md): discovery, optional client registration, token, one retry. */
+    val oauth: McpOAuthSpec = McpOAuthSpec(),
     /** Send HTTP DELETE for the session when done (Streamable HTTP with a session id). */
     val terminateSession: Boolean = true,
 ) : ProtocolSpec
@@ -67,3 +75,24 @@ data class McpRoot(val uri: String, val name: String? = null)
  */
 @Serializable
 data class McpReplyPolicy(val mode: String = "reject", val response: String? = null)
+
+/**
+ * Automatic OAuth for MCP servers that answer 401 with `WWW-Authenticate` (MCP authorization spec). Skipped when the request already
+ * sends an `Authorization` header (own header, or an `auth` block): then a 401 is reported as is.
+ *
+ * [grant]: empty = `client_credentials` when [clientSecret] is set, else `authorization_code` with PKCE (S256) and the RFC 8707
+ * `resource` parameter. Authorization code needs a browser (desktop app, or `lh run --open-browser` / `--oauth-callback-url`);
+ * without one only a cached or refreshable token is used. [clientId] empty: a client remembered for this authorization server,
+ * else dynamic registration (RFC 7591, public client) when [register] is set and the server offers it.
+ */
+@Serializable
+data class McpOAuthSpec(
+    val auto: Boolean = true,
+    val grant: String = "",
+    val clientId: String = "",
+    /** Use a variable or a secret reference; never a literal secret. */
+    val clientSecret: String = "",
+    /** Empty = the scopes the server announces. */
+    val scope: String = "",
+    val register: Boolean = true,
+)

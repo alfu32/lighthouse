@@ -1,0 +1,314 @@
+##### get-simple
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/ping',
+    options: Options(
+      method: 'GET',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+        'X-Trace': 'abc',
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### get-query-path
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx',
+    options: Options(
+      method: 'GET',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### post-json-bearer
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/orders',
+    data: '{\n  "name": "Ada \\"Lovelace\\"",\n  "price": "\$5",\n  "note": "café ✓",\n  "path": "C:\\\\tmp"\n}',
+    options: Options(
+      method: 'POST',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+        'X-Custom': 'v1',
+        'Authorization': 'Bearer tok-123',
+        'Content-Type': 'application/json',
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### post-form
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/login',
+    data: {
+      'a': '1',
+      'b': 'x y&z',
+      'c': 'é',
+    },
+    options: Options(
+      method: 'POST',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### multipart
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final data = FormData.fromMap({
+    'title': 'hello',
+    'file': await MultipartFile.fromFile('/tmp/lh-upload.txt', filename: 'lh-upload.txt'),
+  });
+  final response = await dio.request<String>(
+    'https://api.example.com/upload',
+    data: data,
+    options: Options(
+      method: 'POST',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### put-file
+import 'package:dio/dio.dart';
+import 'dart:io';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/blob',
+    data: File('/tmp/lh-upload.txt').openRead(),
+    options: Options(
+      method: 'PUT',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+        'Content-Type': 'text/plain',
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### basic-auth
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/secure',
+    options: Options(
+      method: 'GET',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+        'Authorization': 'Basic YWRhOnB3LTQ1Ng==',
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### apikey-query
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/data?api_key=key-789',
+    options: Options(
+      method: 'GET',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### apikey-header
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/data',
+    options: Options(
+      method: 'GET',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+        'X-Api-Key': 'key-789',
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### delete-no-body
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/orders/7',
+    options: Options(
+      method: 'DELETE',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### patch-text
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/orders/7',
+    data: 'line1\nline2 \'quoted\' \$HOME `tick`',
+    options: Options(
+      method: 'PATCH',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+        'Content-Type': 'text/plain',
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### flags
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/slow',
+    options: Options(
+      method: 'GET',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      followRedirects: false,
+      receiveTimeout: const Duration(milliseconds: 2500),
+      headers: {
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### unresolved
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/x/{{id}}',
+    options: Options(
+      method: 'GET',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+        'X-Env': '{{env}}',
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### secrets-hidden
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/s',
+    options: Options(
+      method: 'GET',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+        'X-Secret': '<redacted>',
+        'X-Ref': '{{token}}',
+        'Authorization': 'Bearer <token>',
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### oauth2
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/me',
+    options: Options(
+      method: 'GET',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+        'Authorization': 'Bearer <access_token>',
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}

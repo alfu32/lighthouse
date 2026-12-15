@@ -1,0 +1,99 @@
+##### get-simple
+GET /ping HTTP/1.1
+Host: api.example.com
+X-Trace: abc
+
+##### get-query-path
+GET /users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx HTTP/1.1
+Host: api.example.com
+
+##### post-json-bearer
+POST /orders HTTP/1.1
+Host: api.example.com
+X-Custom: v1
+Authorization: Bearer tok-123
+Content-Type: application/json
+
+{
+  "name": "Ada \"Lovelace\"",
+  "price": "$5",
+  "note": "café ✓",
+  "path": "C:\\tmp"
+}
+
+##### post-form
+POST /login HTTP/1.1
+Host: api.example.com
+Content-Type: application/x-www-form-urlencoded
+
+a=1&b=x%20y%26z&c=%C3%A9
+
+##### multipart
+POST /upload HTTP/1.1
+Host: api.example.com
+Content-Type: multipart/form-data; boundary=----LighthouseBoundary
+
+------LighthouseBoundary
+Content-Disposition: form-data; name="title"
+
+hello
+------LighthouseBoundary
+Content-Disposition: form-data; name="file"; filename="lh-upload.txt"
+Content-Type: text/plain
+
+< /tmp/lh-upload.txt
+------LighthouseBoundary--
+
+##### put-file
+PUT /blob HTTP/1.1
+Host: api.example.com
+Content-Type: text/plain
+
+< /tmp/lh-upload.txt
+
+##### basic-auth
+GET /secure HTTP/1.1
+Host: api.example.com
+Authorization: Basic YWRhOnB3LTQ1Ng==
+
+##### apikey-query
+GET /data?api_key=key-789 HTTP/1.1
+Host: api.example.com
+
+##### apikey-header
+GET /data HTTP/1.1
+Host: api.example.com
+X-Api-Key: key-789
+
+##### delete-no-body
+DELETE /orders/7 HTTP/1.1
+Host: api.example.com
+
+##### patch-text
+PATCH /orders/7 HTTP/1.1
+Host: api.example.com
+Content-Type: text/plain
+
+line1
+line2 'quoted' $HOME `tick`
+
+##### flags
+GET /slow HTTP/1.1
+Host: api.example.com
+
+##### unresolved
+GET /x/{{id}} HTTP/1.1
+Host: api.example.com
+X-Env: {{env}}
+
+##### secrets-hidden
+GET /s HTTP/1.1
+Host: api.example.com
+X-Secret: <redacted>
+X-Ref: {{token}}
+Authorization: Bearer <token>
+
+##### oauth2
+GET /me HTTP/1.1
+Host: api.example.com
+Authorization: Bearer <access_token>

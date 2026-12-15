@@ -1,0 +1,47 @@
+using System.Net;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Xunit;
+
+namespace {{projectPascal}}.Tests;
+
+public class ApiTests : IClassFixture<WebApplicationFactory<Program>>
+{
+    private readonly HttpClient client;
+
+    public ApiTests(WebApplicationFactory<Program> factory) => client = factory.CreateClient();
+
+    // (method, path with sample parameters, public)
+    public static IEnumerable<object[]> Operations() => new[]
+    {
+{{#routes}}
+        new object[] { "{{method}}", "{{path}}"{{#pathParams}}.Replace("{{placeholder}}", "1"){{/pathParams}}, {{#public}}true{{/public}}{{^public}}false{{/public}} },
+{{/routes}}
+    };
+
+    [Fact]
+    public async Task HealthIsPublic()
+    {
+        var r = await client.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(Operations))]
+    public async Task ProtectedOperationsRejectMissingTokens(string method, string path, bool isPublic)
+    {
+        if (isPublic) return;
+        var r = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path));
+        Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(Operations))]
+    public async Task ProtectedOperationsRejectGarbageTokens(string method, string path, bool isPublic)
+    {
+        if (isPublic) return;
+        var request = new HttpRequestMessage(new HttpMethod(method), path);
+        request.Headers.Add("Authorization", "Bearer not.a.jwt");
+        var r = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
+    }
+}

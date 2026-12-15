@@ -1,0 +1,24 @@
+name: aspnet-minimal
+kind: server
+language: csharp
+title: ASP.NET Core minimal API
+description: Resource server with JwtBearer (OIDC discovery, JWKS cached by the framework), per-operation scope/role policies, problem details and /health.
+options:
+  package: Api
+files:
+  - template: Program.cs.mustache
+    output: Program.cs
+  - template: Access.cs.mustache
+    output: Access.cs
+  - template: Api.csproj.mustache
+    output: Api.csproj
+  - template: appsettings.json.mustache
+    output: appsettings.json
+  - template: Api.Tests.csproj.mustache
+    output: tests/Api.Tests.csproj
+  - template: ApiTests.cs.mustache
+    output: tests/ApiTests.cs
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example

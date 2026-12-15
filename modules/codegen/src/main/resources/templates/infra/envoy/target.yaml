@@ -1,0 +1,10 @@
+name: envoy
+kind: infra
+language: yaml
+title: Envoy jwt_authn + RBAC
+description: Envoy HTTP filters that validate the JWT (issuer, audience, JWKS) and enforce the scopes of each operation.
+options:
+  cluster: backend
+files:
+  - template: envoy-jwt.yaml.mustache
+    output: envoy/envoy-jwt.yaml

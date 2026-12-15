@@ -18,20 +18,62 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** `lh mock idp` and `lh run --with-idp`: the mock OAuth 2.0 / OIDC provider (modules/mock-idp) behind the CLI. */
+/** TLS options of `lh mock idp` (same meaning as the mock server's): [tls] generates a self-signed certificate, [cert] + [key] serve your own, [exportCert] writes the served certificate. */
+data class IdpTlsOptions(val tls: Boolean = false, val cert: Path? = null, val key: Path? = null, val exportCert: Path? = null) {
+    val any: Boolean get() = tls || cert != null || key != null
+
+    /** Command line words that reproduce these options (for the detached process). */
+    fun toArgs(): List<String> = buildList {
+        if (tls) add("--tls")
+        cert?.let { add("--tls-cert"); add(it.toAbsolutePath().normalize().toString()) }
+        key?.let { add("--tls-key"); add(it.toAbsolutePath().normalize().toString()) }
+        exportCert?.let { add("--export-cert"); add(it.toAbsolutePath().normalize().toString()) }
+    }
+}
+
 object IdpService {
     private val clock = DateTimeFormatter.ofPattern("HH:mm:ss.SSS").withZone(ZoneId.systemDefault())
 
-    fun load(file: Path?, port: Int?): IdpConfig {
-        val base = if (file == null) IdpConfig() else {
-            if (!Files.isRegularFile(file)) throw ConfigError("IdP config not found: $file")
-            try { IdpConfig.load(file) } catch (e: Exception) { throw ConfigError("cannot read IdP config $file: ${e.message?.lineSequence()?.firstOrNull()}") }
+    fun load(file: Path?, port: Int?, tls: IdpTlsOptions? = null): IdpConfig {
+        if (tls != null && (tls.cert == null) != (tls.key == null)) throw ConfigError("--tls-cert and --tls-key go together")
+        if (tls?.exportCert != null && tls.any.not() && !loadRaw(file).let { it.tls?.enabled == true }) throw ConfigError("--export-cert needs an HTTPS IdP (add --tls or a tls: block)")
+        val base = loadRaw(file).let { c ->
+            when {
+                tls?.cert != null && tls.key != null ->
+                    c.copy(tls = lh.mock.MockTlsDef(cert = tls.cert.toAbsolutePath().normalize().toString(), key = tls.key.toAbsolutePath().normalize().toString()))
+                tls?.tls == true && c.tls?.enabled != true -> c.copy(tls = lh.mock.MockTlsDef())
+                else -> c
+            }
         }
         return if (port != null) base.copy(port = port) else base
     }
 
-    fun startIdp(config: IdpConfig): MockIdp = try { MockIdp.start(config) } catch (e: java.io.IOException) {
+    private fun loadRaw(file: Path?): IdpConfig = run {
+        if (file == null) IdpConfig() else {
+            if (!Files.isRegularFile(file)) throw ConfigError("IdP config not found: $file")
+            try { IdpConfig.load(file) } catch (e: Exception) { throw ConfigError("cannot read IdP config $file: ${e.message?.lineSequence()?.firstOrNull()}") }
+        }
+    }
+
+    /** [baseDir]: where a relative `tls.cert` / `tls.key` of the config starts (the config file's folder). */
+    fun startIdp(config: IdpConfig, baseDir: Path = Path.of("").toAbsolutePath()): MockIdp = try { MockIdp.start(config, baseDir = baseDir) } catch (e: java.io.IOException) {
         throw ConfigError("cannot start the mock IdP on ${config.host}:${config.port}: ${e.message}")
     } catch (e: IllegalArgumentException) { throw ConfigError("invalid IdP config: ${e.message}") }
+
+    /** Prints what a client needs to talk to an HTTPS IdP and writes the certificate when [IdpTlsOptions.exportCert] is set. */
+    fun announceTls(idp: MockIdp, o: IdpTlsOptions?, err: PrintStream) {
+        val m = idp.tlsMaterial ?: run {
+            if (o?.exportCert != null) throw ConfigError("--export-cert needs an HTTPS IdP (add --tls or a tls: block)")
+            return
+        }
+        err.println("TLS: HTTPS, certificate SHA-256 ${m.sha256}")
+        if (m.generated) err.println("TLS: self-signed certificate generated for this run; clients must trust it (lh run --cacert FILE with --export-cert FILE, or --insecure)")
+        o?.exportCert?.let { f ->
+            f.toAbsolutePath().parent?.let(Files::createDirectories)
+            Files.writeString(f, m.certificatePem)
+            err.println("TLS: certificate written to $f")
+        }
+    }
 
     /** Variables a collection can use: `{{idp.issuer}}`, `{{idp.token_url}}`, ... */
     fun variables(idp: MockIdp): Map<String, String> {
@@ -63,12 +105,13 @@ object IdpService {
      * Foreground `lh mock idp`: serves until [stop] is released; every request is printed to [out].
      * With [daemon] it registers in the mock registry so `lh mock status|stop|logs` manage it like any other mock.
      */
-    fun serve(file: Path?, port: Int?, name: String, out: PrintStream, err: PrintStream, stop: CountDownLatch, daemon: Boolean = false, registry: MockRegistry? = null, done: CountDownLatch? = null, started: ((MockIdp) -> Unit)? = null): Int {
+    fun serve(file: Path?, port: Int?, name: String, out: PrintStream, err: PrintStream, stop: CountDownLatch, daemon: Boolean = false, registry: MockRegistry? = null, done: CountDownLatch? = null, started: ((MockIdp) -> Unit)? = null, tlsOptions: IdpTlsOptions? = null): Int {
         try {
             val reg = if (daemon) registry ?: MockRegistry() else null
             reg?.live()?.firstOrNull { it.name == name }?.let { throw ConfigError("'$name' is already running (pid ${it.pid}); run `lh mock stop $name` first") }
-            startIdp(load(file, port)).use { idp ->
+            startIdp(load(file, port, tlsOptions), file?.toAbsolutePath()?.parent ?: Path.of("").toAbsolutePath()).use { idp ->
                 describe(idp, err)
+                announceTls(idp, tlsOptions, err)
                 err.println("(Ctrl+C to stop)")
                 var registered: MockEntry? = null
                 if (reg != null) {
@@ -99,8 +142,8 @@ object IdpService {
     }
 
     /** `lh mock idp --detach`: a detached JVM of this application running `mock idp --daemon`. */
-    fun start(file: Path?, port: Int?, name: String, out: PrintStream, registry: MockRegistry = MockRegistry(), timeoutMs: Long = 20_000): Int {
-        load(file, port) // fail early on a bad config
+    fun start(file: Path?, port: Int?, name: String, out: PrintStream, registry: MockRegistry = MockRegistry(), timeoutMs: Long = 20_000, tlsOptions: IdpTlsOptions? = null): Int {
+        load(file, port, tlsOptions) // fail early on a bad config
         registry.live().firstOrNull { it.name == name }?.let { throw ConfigError("'$name' is already running (pid ${it.pid}) at ${it.baseUrl}") }
         val java = Path.of(System.getProperty("java.home"), "bin", if (System.getProperty("os.name").startsWith("Windows")) "java.exe" else "java").toString()
         val logFile = registry.logFile(name)
@@ -110,6 +153,7 @@ object IdpService {
             add("mock"); add("idp"); add("--daemon"); add("--name"); add(name)
             if (file != null) { add("--config"); add(file.toAbsolutePath().normalize().toString()) }
             if (port != null) { add("--port"); add(port.toString()) }
+            tlsOptions?.let { addAll(it.toArgs()) }
         }
         val pb = ProcessBuilder(command).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.to(logFile.toFile()))
         pb.environment()["LH_HOME"] = registry.home.toString()
@@ -143,7 +187,10 @@ class MockIdpBrowser(private val idp: MockIdp, private val fallback: BrowserLaun
         if (!(url.startsWith("$base/") || url.startsWith(issuer)) || !idp.config.autoApprove) return fallback.open(url)
         Thread.ofVirtual().name("lh-idp-browser").start {
             runCatching {
-                HttpClient.newBuilder().followRedirects(HttpClient.Redirect.ALWAYS).connectTimeout(Duration.ofSeconds(5)).build().use { c ->
+                // this "browser" only talks to its own in-process IdP: its own certificate is accepted, nothing else is
+                val b = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.ALWAYS).connectTimeout(Duration.ofSeconds(5))
+                if (idp.tlsMaterial != null) b.sslContext(lh.tls.TlsTrust.cached(lh.model.TlsPolicy(verify = false)).sslContext)
+                b.build().use { c ->
                     c.send(HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(15)).GET().build(), HttpResponse.BodyHandlers.discarding())
                 }
             }

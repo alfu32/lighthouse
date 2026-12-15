@@ -1,0 +1,19 @@
+# Include from your .gitlab-ci.yml:  include: { local: .gitlab-ci.lighthouse.yml }
+# Set {{client.envId}}{{#client.secretNeeded}} and {{client.envSecret}}{{/client.secretNeeded}} as masked CI/CD variables.
+# The job image must provide Java 21 and the Lighthouse CLI (`{{lh}}`).
+api-tests-{{project}}:
+  stage: test
+  image: eclipse-temurin:21-jre
+  variables:
+    LH_SECRET_{{client.envId}}: ${{client.envId}}
+{{#client.secretNeeded}}
+    LH_SECRET_{{client.envSecret}}: ${{client.envSecret}}
+{{/client.secretNeeded}}
+  script:
+    - {{lh}} run {{collection}}{{#environment}} --env {{environment}}{{/environment}} --reporter junit,html --out reports
+  artifacts:
+    when: always
+    paths:
+      - reports/
+    reports:
+      junit: reports/*.xml

@@ -1,0 +1,10 @@
+{
+  printf '%s\n' 'hello '\''world'\'' $HOME'
+  printf '%s' 'aGk=' | base64 -d
+  printf '%s' '6869' | xxd -r -p
+  sleep 2
+} | wscat --no-color \
+  -H 'Origin: https://a.example' \
+  --subprotocol 'chat' \
+  --connect 'wss://api.example.com/stream?x=1'
+

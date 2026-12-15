@@ -12,15 +12,17 @@ collection ──DefinitionExtractor──▶ OAuthDefinition ──CodeGen─�
 
 ```kotlin
 val snippets = Snippets(userGeneratorsDir)            // dir is optional
-snippets.targets()                                    // 17 targets: id, title, language, file name
+snippets.targets()                                    // 49 targets: id, title, language, file name, protocol
+snippets.targetsFor(request)                          // the ones that apply (HTTP/GraphQL: all HTTP targets; gRPC, WebSocket, MQTT: their own)
 snippets.render(request, "python-requests", SnippetOptions(variables = env, secretNames = setOf("token")))
 ```
 
 * `{{var}}` placeholders are resolved from `variables`; unknown ones stay visible.
 * Secrets are hidden by default (`<token>`, `<redacted>`): variables named in `secretNames`, `secret: true` key/values and
   every credential typed in literally. `includeSecrets = true` is an explicit opt in.
-* Targets: `curl wget powershell kotlin-okhttp kotlin-ktor java-httpclient javascript-fetch javascript-axios javascript-node
-  python-requests python-httpx go csharp php ruby rust-reqwest swift`.
+* Targets: see the table in [docs/codegen.md](../../docs/codegen.md#all-targets). Escapers available to templates: `dq`, `kt`, `sq`,
+  `php` (also Perl and Ruby), `sh`, `ps`, `dart`, `ex` (Elixir), `raw`, plus `xml` and `hcl` in the project generators (`Escapers`). Protocol targets (`grpcurl`, `websocat`, `wscat`, `mosquitto`) are
+  built from `ProtocolSnippets`; a GraphQL request is converted to its HTTP POST.
 
 ## OAuth definition (T2.19.1)
 
@@ -44,15 +46,24 @@ gen.idp(def, "keycloak").writeTo(outDir)
 
 | kind | targets |
 |------|---------|
-| `client` | `kotlin-okhttp` `kotlin-ktor` `typescript` (browser PKCE + Node) `python` |
-| `server` | `spring-boot-kotlin` `ktor` `express` `fastapi` |
-| `idp` | `keycloak` (realm import, `${ENV}` secret placeholders) `registration` (RFC 7591 requests) |
+| `client` | `kotlin-okhttp` `kotlin-ktor` `typescript` (browser PKCE + Node) `python` `java` `go` `csharp` `rust` (each also gets a typed function per collection request) |
+| `server` | `spring-boot-kotlin` `spring-boot-java` `quarkus` `micronaut` `ktor` `express` `fastify` `nestjs` `fastapi` `flask` `aspnet-minimal` `go-chi` `axum` |
+| `infra` | `openapi` `k6` `jmeter` `gatling` `playwright` `pytest` `junit-restassured` `github-actions` `gitlab-ci` `docker-compose` `envoy` `nginx` (context adds `pathItems`, `yq`, `nginxRegex`, `scopeRegexes`) |
+| `idp` | `keycloak` (realm import, `${ENV}` secret placeholders) `registration` (RFC 7591 requests) `auth0-terraform` (Auth0 provider resources) |
 
 * Client targets: token per configured grant (client credentials, authorization code + PKCE, device code, password),
   cache, refresh near expiry, OIDC discovery bootstrap, an interceptor/plugin/middleware that attaches the token, tests, README.
   Option `client=<id>` selects which client of the definition to generate for.
 * Server targets: JWT validation against the issuer JWKS (cached), `iss`/`aud`/`exp`/`nbf`, asymmetric algorithms only,
   scope/role guards per operation, 401/403 `application/problem+json`, CORS, `GET /health`, tests with token fixtures.
+* **Collection requests.** `CodeGen.run(kind, def, target, options, api)` takes an `ApiModel` (built from the collection by
+  `ApiModel.fromRequests`, or by the CLI's `GenService.apiModel`); without it the model is derived from the definition's operations
+  (`fromOperations`). `ApiContext` adds to the template context: `baseUrl`, `folders[]` (`ident`, `snake`, `pascal`, `className`,
+  `requests[]`, `isRoot`), the flat `apiRequests[]` and `sample`. A request has `fn`/`fnSnake`/`fnPascal`, `method`, `path`,
+  `pathSegments[]` (`literal` | `isParam`, `ident`), `pathParams`/`queryParams`/`headerParams` (`wire`, `ident`, `snake`, `pascal`,
+  `hasDefault`, `default`), `args` (signature order), `hasBody`/`bodyJson`/`bodyText`/`bodyExample`/`bodyExampleJson`/`contentType`,
+  `useToken` and `assertions.<pytest|junit|playwright|gatling|jmeter>[]` (`line`, `isComment`) produced by `AssertionCodegen`.
+  `hasCollection` tells whether a real collection was given; `pathItems[].ops[]` then carry `req` for the OpenAPI target.
 * **Deterministic**: same input gives the same bytes (sorted trees, LF, no timestamps).
 * **No secrets**: client secrets are only referenced as environment variable names.
 * **Protected regions**: `// <lh:keep id=handler-getOrders> ... // </lh:keep>` blocks survive regeneration; a region whose

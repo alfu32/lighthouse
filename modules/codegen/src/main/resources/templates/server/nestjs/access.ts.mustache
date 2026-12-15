@@ -1,0 +1,40 @@
+import { CanActivate, Catch, ExceptionFilter, Inject, Injectable, SetMetadata, type ArgumentsHost, type ExecutionContext } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { checkAccess, ProblemError, verifyBearer, type AuthOptions } from './security';
+
+export const AUTH_OPTIONS = 'AUTH_OPTIONS';
+const ACCESS = 'lh:access';
+
+/** The route needs a valid token holding any one of `scopes` (when given) and any one of `roles` (when given). */
+export const Access = (scopes: string[] = [], roles: string[] = []) => SetMetadata(ACCESS, { scopes, roles });
+
+/** The route needs no token. */
+export const Public = () => SetMetadata(ACCESS, null);
+
+/** Verifies the bearer token of every route that has an [Access] decorator and checks scopes and roles. */
+@Injectable()
+export class AccessGuard implements CanActivate {
+  constructor(@Inject(Reflector) private readonly reflector: Reflector, @Inject(AUTH_OPTIONS) private readonly options: AuthOptions) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const rule = this.reflector.getAllAndOverride<{ scopes: string[]; roles: string[] } | null | undefined>(ACCESS, [context.getHandler(), context.getClass()]);
+    if (rule === null) return true;
+    const req = context.switchToHttp().getRequest();
+    const claims = await verifyBearer(req.headers.authorization, this.options);
+    checkAccess(claims, rule?.scopes ?? [], rule?.roles ?? []);
+    req.auth = claims;
+    return true;
+  }
+}
+
+/** Answers every error as RFC 9457 problem+json. */
+@Catch()
+export class ProblemFilter implements ExceptionFilter {
+  catch(error: unknown, host: ArgumentsHost): void {
+    const res = host.switchToHttp().getResponse();
+    const status = error instanceof ProblemError ? error.status : typeof (error as any)?.getStatus === 'function' ? (error as any).getStatus() : 500;
+    const title = error instanceof ProblemError ? error.title : status === 404 ? 'Not Found' : status >= 500 ? 'Internal Server Error' : 'Bad Request';
+    const detail = error instanceof ProblemError ? error.detail : '';
+    res.status(status).set(error instanceof ProblemError ? error.headers : {}).type('application/problem+json').send(JSON.stringify({ type: 'about:blank', title, status, ...(detail ? { detail } : {}) }));
+  }
+}

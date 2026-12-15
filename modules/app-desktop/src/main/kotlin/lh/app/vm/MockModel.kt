@@ -100,6 +100,31 @@ class MockModel(private val controller: AppController, private val managerFactor
         return try { manager.stop(name); _message.value = "Stopped '$name'"; refresh(); true } catch (e: Exception) { _message.value = e.message; false }
     }
 
+    /**
+     * "Mock from examples": builds a mock from the saved examples of [source] (a collection folder, or an OpenAPI / Postman /
+     * Insomnia file; null = the open collection), the same code as `lh mock generate`, and writes it into the open collection as
+     * `<name>.mock.yaml` (a free name: an existing file is never overwritten). The new mock is listed and selected.
+     * Returns the file, or null with [message] explaining why nothing was written.
+     */
+    fun mockFromExamples(source: Path? = null): Path? {
+        val r = root ?: run { _message.value = "Open a collection first: the mock file is written into it."; return null }
+        val src = source ?: r
+        return try {
+            val base = (if (Files.isDirectory(src)) src.fileName?.toString() else src.fileName?.toString()?.substringBeforeLast('.'))
+                ?.takeIf { it.isNotBlank() } ?: "examples"
+            var out = r.resolve("mocks").resolve("$base-examples.mock.yaml")
+            var n = 2
+            while (Files.exists(out)) out = r.resolve("mocks").resolve("$base-examples-$n.mock.yaml").also { n++ }
+            val g = lh.mock.ExampleCollections.generate(src, out)
+            _message.value = "Wrote ${r.relativize(g.file).toString().replace('\\', '/')} (${g.routes} route(s))" + (if (g.skipped.isEmpty()) "" else ". Left out: ${g.skipped.size} (${g.skipped.first()})")
+            scan(r)
+            select(r.relativize(g.file).toString().replace('\\', '/'))
+            g.file
+        } catch (e: lh.mock.ExampleSourceException) { _message.value = e.message; null
+        } catch (e: java.io.IOException) { _message.value = "Cannot write the mock: ${e.message}"; null
+        } catch (e: Exception) { _message.value = "Cannot read $src: ${e.message ?: e.javaClass.simpleName}"; null }
+    }
+
     fun clearLog() { _selected.value?.let { rel -> _rows.value.firstOrNull { it.relative == rel }?.status?.name }?.let { runCatching { manager.log(it).clear() } }; _log.value = emptyList() }
 
     fun stopAll() { runCatching { manager.stopAll() }; refresh() }

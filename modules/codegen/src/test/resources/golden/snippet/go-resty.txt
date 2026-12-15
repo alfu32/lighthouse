@@ -1,0 +1,334 @@
+##### get-simple
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	req.SetHeader("X-Trace", "abc")
+	res, err := req.Execute("GET", "https://api.example.com/ping")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### get-query-path
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	res, err := req.Execute("GET", "https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### post-json-bearer
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	req.SetHeader("X-Custom", "v1")
+	req.SetHeader("Authorization", "Bearer tok-123")
+	req.SetHeader("Content-Type", "application/json")
+	req.SetBody("{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}")
+	res, err := req.Execute("POST", "https://api.example.com/orders")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### post-form
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	req.SetHeader("Content-Type", "application/x-www-form-urlencoded")
+	req.SetFormData(map[string]string{
+		"a": "1",
+		"b": "x y&z",
+		"c": "é",
+	})
+	res, err := req.Execute("POST", "https://api.example.com/login")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### multipart
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	req.SetMultipartFormData(map[string]string{"title": "hello"})
+	req.SetFile("file", "/tmp/lh-upload.txt")
+	res, err := req.Execute("POST", "https://api.example.com/upload")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### put-file
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	req.SetHeader("Content-Type", "text/plain")
+	data, err := os.ReadFile("/tmp/lh-upload.txt")
+	if err != nil {
+		panic(err)
+	}
+	req.SetBody(data)
+	res, err := req.Execute("PUT", "https://api.example.com/blob")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### basic-auth
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	req.SetHeader("Authorization", "Basic YWRhOnB3LTQ1Ng==")
+	res, err := req.Execute("GET", "https://api.example.com/secure")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### apikey-query
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	res, err := req.Execute("GET", "https://api.example.com/data?api_key=key-789")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### apikey-header
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	req.SetHeader("X-Api-Key", "key-789")
+	res, err := req.Execute("GET", "https://api.example.com/data")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### delete-no-body
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	res, err := req.Execute("DELETE", "https://api.example.com/orders/7")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### patch-text
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	req.SetHeader("Content-Type", "text/plain")
+	req.SetBody("line1\nline2 'quoted' $HOME `tick`")
+	res, err := req.Execute("PATCH", "https://api.example.com/orders/7")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### flags
+package main
+
+import (
+	"fmt"
+	"crypto/tls"
+	"time"
+	"net/http"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	client.SetTimeout(2500 * time.Millisecond)
+	client.SetTLSClientConfig(&tls.Config{InsecureSkipVerify: true})
+	client.SetRedirectPolicy(resty.RedirectPolicyFunc(func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }))
+	req := client.R()
+	res, err := req.Execute("GET", "https://api.example.com/slow")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### unresolved
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	req.SetHeader("X-Env", "{{env}}")
+	res, err := req.Execute("GET", "https://api.example.com/x/{{id}}")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### secrets-hidden
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	req.SetHeader("X-Secret", "<redacted>")
+	req.SetHeader("X-Ref", "{{token}}")
+	req.SetHeader("Authorization", "Bearer <token>")
+	res, err := req.Execute("GET", "https://api.example.com/s")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### oauth2
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	req.SetHeader("Authorization", "Bearer <access_token>")
+	res, err := req.Execute("GET", "https://api.example.com/me")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}

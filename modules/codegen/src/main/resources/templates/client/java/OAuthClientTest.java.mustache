@@ -1,0 +1,131 @@
+package {{package}};
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** Offline tests: a local fake identity provider on 127.0.0.1, a controllable clock. */
+class OAuthClientTest {
+    record Call(String authorization, String body) {}
+
+    private final List<Call> calls = new CopyOnWriteArrayList<>();
+    private final AtomicLong now = new AtomicLong(1_000_000L);
+    private volatile String errorReply;
+    private HttpServer server;
+
+    @BeforeEach
+    void start() throws IOException {
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
+        server.createContext("/token", ex -> {
+            String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            calls.add(new Call(ex.getRequestHeaders().getFirst("Authorization"), body));
+            int n = calls.size();
+            String reply = errorReply != null ? errorReply : "{\"access_token\":\"at-" + n + "\",\"refresh_token\":\"rt-" + n + "\",\"expires_in\":60,\"token_type\":\"Bearer\"}";
+            byte[] out = reply.getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(errorReply != null ? 400 : 200, out.length);
+            ex.getResponseBody().write(out);
+            ex.close();
+        });
+        server.start();
+    }
+
+    @AfterEach
+    void stop() {
+        server.stop(0);
+    }
+
+    private OAuthClient client() {
+        String base = "http://127.0.0.1:" + server.getAddress().getPort();
+        OAuthClient.Config cfg = new OAuthClient.Config("test-client", "not-a-real-secret", "{{defaultScope}}", null, base + "/token", base + "/authorize", null, null, "http://127.0.0.1:8765/callback");
+        return new OAuthClient(cfg, HttpClient.newHttpClient(), now::get);
+    }
+
+    @Test
+    void pkceChallengeMatchesTheVerifier() throws Exception {
+        String[] pair = OAuthClient.pkcePair();
+        byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(pair[0].getBytes(StandardCharsets.US_ASCII));
+        assertEquals(java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest), pair[1]);
+        assertTrue(pair[0].length() >= 43);
+    }
+
+    @Test
+    void theTokenIsCachedThenRefreshedNearExpiry() {
+        OAuthClient c = client();
+        c.setTokens(new OAuthClient.TokenSet("old", "Bearer", "rt-old", now.get() + 10_000, null, null));
+        assertEquals("at-1", c.token());
+        assertTrue(calls.get(0).body().contains("grant_type=refresh_token") && calls.get(0).body().contains("refresh_token=rt-old"));
+        assertEquals("at-1", c.token());
+        assertEquals(1, calls.size());
+        now.addAndGet(3_600_000);
+        assertEquals("at-2", c.token());
+        assertTrue(calls.get(1).body().contains("refresh_token=rt-1"));
+    }
+
+    @Test
+    void clientAuthenticationNeverLeaksTheSecretIntoTheWrongPlace() {
+        OAuthClient c = client();
+        c.setTokens(new OAuthClient.TokenSet("old", "Bearer", "rt-old", now.get() - 1, null, null));
+        c.token();
+        Call call = calls.get(0);
+        switch (OAuthClient.AUTH_METHOD) {
+            case "client_secret_basic" -> {
+                assertTrue(call.authorization().startsWith("Basic "));
+                assertFalse(call.body().contains("client_secret"));
+            }
+            case "client_secret_post" -> assertTrue(call.body().contains("client_secret=not-a-real-secret"));
+            default -> {
+                assertFalse(call.body().contains("client_secret"));
+                assertEquals(null, call.authorization());
+            }
+        }
+    }
+
+    @Test
+    void errorResponsesRaise() {
+        errorReply = "{\"error\":\"invalid_client\",\"error_description\":\"nope\"}";
+        OAuthClient c = client();
+        c.setTokens(new OAuthClient.TokenSet("old", "Bearer", "r", now.get() - 1, null, null));
+        OAuthException e = assertThrows(OAuthException.class, c::refresh);
+        assertEquals("invalid_client", e.error());
+    }
+{{#hasClientCredentials}}
+
+    @Test
+    void clientCredentialsIsTheDefaultAcquisition() {
+        OAuthClient c = client();
+        assertEquals("at-1", c.token());
+        assertTrue(calls.get(0).body().contains("grant_type=client_credentials"));
+    }
+{{/hasClientCredentials}}
+{{#hasAuthorizationCode}}
+
+    @Test
+    void theAuthorizationUrlCarriesPkce() {
+        OAuthClient.AuthorizationRequest r = client().authorizationRequest();
+        assertTrue(r.url().contains("code_challenge_method=S256") && r.url().contains("response_type=code") && r.url().contains("state=" + r.state()));
+        assertFalse(r.url().contains(r.verifier()));
+    }
+
+    @Test
+    void exchangeCodeSendsTheVerifier() {
+        OAuthClient c = client();
+        c.exchangeCode("abc", "ver", "http://127.0.0.1:8765/callback");
+        assertTrue(calls.get(0).body().contains("grant_type=authorization_code") && calls.get(0).body().contains("code_verifier=ver"));
+    }
+{{/hasAuthorizationCode}}
+}

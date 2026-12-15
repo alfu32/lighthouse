@@ -57,7 +57,8 @@ sealed interface SseState {
     data class Open(val attempt: Int, val status: Int) : SseState
     data class Reconnecting(val attempt: Int, val delayMs: Long) : SseState
     data class Closed(val reason: CloseReason, val detail: String) : SseState
-    data class Failed(val error: String) : SseState
+    /** [tls] is set when the server's certificate was not trusted (FR-TLS-04). */
+    data class Failed(val error: String, val tls: lh.exec.TlsFailure? = null) : SseState
 }
 
 class SseProtocolException(message: String) : RuntimeException(message)

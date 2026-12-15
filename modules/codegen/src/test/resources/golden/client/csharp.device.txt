@@ -1,0 +1,542 @@
+=== .env.example ===
+# Export these before running (secrets only from the environment, never committed).
+OAUTH_TOKEN_URL=https://login.example.com/oauth/token
+OAUTH_CLIENT_ID=cli
+# public client: no secret
+OAUTH_SCOPE=admin
+API_BASE_URL=http://localhost:8080
+=== Api.cs ===
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace ExportApi.Client;
+
+/// <summary>The server answered with a status of 400 or more. <see cref="Body"/> is the parsed JSON or the text.</summary>
+public sealed class ApiException : Exception
+{
+    public int Status { get; }
+    public JsonNode? Body { get; }
+
+    public ApiException(int status, JsonNode? body) : base($"HTTP {status}") { Status = status; Body = body; }
+}
+
+/// <summary>Sends the requests. Query and header values that are null are left out.</summary>
+public sealed class Transport
+{
+    private readonly string baseUrl;
+    private readonly Func<CancellationToken, Task<string>>? token;
+    private readonly HttpClient http;
+
+    public Transport(string baseUrl, Func<CancellationToken, Task<string>>? token, HttpClient? http = null)
+    {
+        this.baseUrl = baseUrl.TrimEnd('/');
+        this.token = token;
+        this.http = http ?? new HttpClient();
+    }
+
+    public async Task<JsonNode?> CallAsync(string method, string path, Dictionary<string, string?> query, Dictionary<string, string?> headers, string? body, string? contentType, bool useToken, CancellationToken ct)
+    {
+        var q = query.Where(kv => kv.Value is not null).ToList();
+        string? bearer = null;
+        if (useToken && token is not null)
+        {
+            bearer = await token(ct);
+            q.Add(new("access_token", bearer));
+        }
+        var url = baseUrl + path + (q.Count == 0 ? "" : "?" + string.Join("&", q.Select(kv => Uri.EscapeDataString(kv.Key) + "=" + Uri.EscapeDataString(kv.Value!))));
+        using var req = new HttpRequestMessage(new HttpMethod(method), url);
+        foreach (var (k, v) in headers) if (v is not null) req.Headers.TryAddWithoutValidation(k, v);
+        if (body is not null) req.Content = new StringContent(body, Encoding.UTF8, MediaTypeHeaderValue.Parse(contentType ?? "text/plain"));
+        using var res = await http.SendAsync(req, ct);
+        var text = await res.Content.ReadAsStringAsync(ct);
+        JsonNode? parsed = JsonValue.Create(text);
+        if (text.Length > 0 && (res.Content.Headers.ContentType?.MediaType ?? "").Contains("json"))
+        {
+            try { parsed = JsonNode.Parse(text); } catch (JsonException) { }
+        }
+        if ((int)res.StatusCode >= 400) throw new ApiException((int)res.StatusCode, parsed);
+        return parsed;
+    }
+}
+
+/// <summary>Requests that are not in a folder.</summary>
+public sealed class RootApi
+{
+    private readonly Transport transport;
+
+    internal RootApi(Transport transport) => this.transport = transport;
+
+    /// <summary>DELETE /admin/cache (Admin)</summary>
+    public Task<JsonNode?> AdminAsync(CancellationToken ct = default)
+    {
+        var query = new Dictionary<string, string?>();
+        var headers = new Dictionary<string, string?>();
+        // <lh:keep id=request-root-admin>
+        // </lh:keep>
+        return transport.CallAsync("DELETE", "" + "/admin/cache", query, headers, null, null, true, ct);
+    }
+
+    /// <summary>GET /export/{kind} (Export)</summary>
+    public Task<JsonNode?> Export_Async(string kind, CancellationToken ct = default)
+    {
+        var query = new Dictionary<string, string?>();
+        var headers = new Dictionary<string, string?>();
+        // <lh:keep id=request-root-export_>
+        // </lh:keep>
+        return transport.CallAsync("GET", "" + "/export/" + Uri.EscapeDataString(kind), query, headers, null, null, true, ct);
+    }
+}
+
+/// <summary>All request groups of export-api: <c>api.Root.&lt;Function&gt;Async(...)</c>.</summary>
+public sealed class Api
+{
+    public const string DefaultBaseUrl = "http://localhost:8080";
+
+    public Transport Transport { get; }
+    public RootApi Root { get; }
+
+    public Api(string? baseUrl = null, Func<CancellationToken, Task<string>>? token = null, HttpClient? http = null)
+    {
+        var configured = baseUrl ?? Environment.GetEnvironmentVariable("API_BASE_URL");
+        Transport = new Transport(string.IsNullOrEmpty(configured) ? DefaultBaseUrl : configured, token, http);
+        Root = new RootApi(Transport);
+    }
+
+    /// <summary>The API with tokens from the OAuth client.</summary>
+    public static Api FromOAuth(OAuthClient oauth, string? baseUrl = null, HttpClient? http = null) => new(baseUrl, oauth.TokenAsync, http);
+}
+=== Client.csproj ===
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ExportApi.Client</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tests/**" />
+  </ItemGroup>
+</Project>
+=== OAuthClient.cs ===
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace ExportApi.Client;
+
+/// <summary>An OAuth error response or a configuration problem (generated by Lighthouse).</summary>
+public sealed class OAuthException : Exception
+{
+    public string Error { get; }
+
+    public OAuthException(string error, string description = "") : base(string.IsNullOrEmpty(description) ? error : $"{error}: {description}") => Error = error;
+}
+
+/// <summary>A token response. <see cref="ExpiresAt"/> is null when the server gave no lifetime.</summary>
+public sealed record TokenSet(string AccessToken, string TokenType = "Bearer", string? RefreshToken = null, DateTimeOffset? ExpiresAt = null, string? Scope = null, string? IdToken = null);
+
+/// <summary>The settings of one client; <see cref="FromEnvironment"/> reads them from environment variables.</summary>
+public sealed record OAuthConfig(
+    string ClientId, string? ClientSecret = null, string Scope = "admin", string? Issuer = null, string? TokenUrl = null,
+    string? AuthorizationUrl = null, string? DeviceAuthorizationUrl = null, string? Audience = null, string RedirectUri = "http://127.0.0.1:8765/callback")
+{
+    private static string? Env(string name, string? fallback)
+    {
+        var v = Environment.GetEnvironmentVariable(name);
+        return string.IsNullOrEmpty(v) ? (string.IsNullOrEmpty(fallback) ? null : fallback) : v;
+    }
+
+    public static OAuthConfig FromEnvironment() => new(
+        Env("OAUTH_CLIENT_ID", "cli") ?? "", Environment.GetEnvironmentVariable("OAUTH_CLIENT_SECRET"), Env("OAUTH_SCOPE", "admin") ?? "",
+        Env("OAUTH_ISSUER", ""), Env("OAUTH_TOKEN_URL", "https://login.example.com/oauth/token"), Env("OAUTH_AUTHORIZATION_URL", ""),
+        Env("OAUTH_DEVICE_AUTHORIZATION_URL", "https://login.example.com/oauth/device"), Env("OAUTH_AUDIENCE", ""));
+}
+
+/// <summary>
+/// OAuth 2.0 / OIDC client for export-api (generated by Lighthouse). Grants: device_code.
+/// Secrets are read from the environment (OAUTH_CLIENT_SECRET); nothing sensitive is embedded here.
+/// </summary>
+public sealed class OAuthClient
+{
+    /// <summary>client_secret_basic, client_secret_post or none.</summary>
+    public const string AuthMethod = "none";
+    private static readonly TimeSpan ExpirySkew = TimeSpan.FromSeconds(30);
+
+    private readonly OAuthConfig config;
+    private readonly HttpClient http;
+    private readonly Func<DateTimeOffset> clock;
+    private readonly SemaphoreSlim gate = new(1, 1);
+    private TokenSet? tokens;
+    private string? tokenUrl;
+    private string? authorizationUrl;
+    private string? deviceUrl;
+
+    public OAuthClient(OAuthConfig config, HttpClient? http = null, Func<DateTimeOffset>? clock = null)
+    {
+        this.config = config;
+        this.http = http ?? new HttpClient();
+        this.clock = clock ?? (() => DateTimeOffset.UtcNow);
+        tokenUrl = config.TokenUrl;
+        authorizationUrl = config.AuthorizationUrl;
+        deviceUrl = config.DeviceAuthorizationUrl;
+    }
+
+    /// <summary>Returns the code verifier and its S256 challenge.</summary>
+    public static (string Verifier, string Challenge) PkcePair()
+    {
+        var verifier = Base64Url(RandomNumberGenerator.GetBytes(48));
+        return (verifier, Challenge(verifier));
+    }
+
+    public static string Challenge(string verifier) => Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+
+    private static string Base64Url(byte[] data) => Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static string Enc(string s) => Uri.EscapeDataString(s);
+
+    /// <summary>Fills missing endpoints from {issuer}/.well-known/openid-configuration.</summary>
+    public async Task DiscoverAsync(CancellationToken ct = default)
+    {
+        if (!string.IsNullOrEmpty(tokenUrl) && (!string.IsNullOrEmpty(authorizationUrl) || string.IsNullOrEmpty(config.Issuer))) return;
+        if (string.IsNullOrEmpty(config.Issuer)) throw new OAuthException("invalid_config", "set OAUTH_TOKEN_URL or OAUTH_ISSUER");
+        using var req = new HttpRequestMessage(HttpMethod.Get, config.Issuer.TrimEnd('/') + "/.well-known/openid-configuration");
+        req.Headers.TryAddWithoutValidation("Accept", "application/json");
+        var meta = await SendAsync(req, ct);
+        if (string.IsNullOrEmpty(tokenUrl)) tokenUrl = Str(meta, "token_endpoint");
+        if (string.IsNullOrEmpty(authorizationUrl)) authorizationUrl = Str(meta, "authorization_endpoint");
+        if (string.IsNullOrEmpty(deviceUrl)) deviceUrl = Str(meta, "device_authorization_endpoint");
+        if (string.IsNullOrEmpty(tokenUrl)) throw new OAuthException("invalid_config", "discovery document has no token_endpoint");
+    }
+
+    private static string? Str(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+
+    private async Task<JsonObject> SendAsync(HttpRequestMessage req, CancellationToken ct)
+    {
+        using var res = await http.SendAsync(req, ct);
+        var text = await res.Content.ReadAsStringAsync(ct);
+        JsonObject body;
+        try { body = JsonNode.Parse(text) as JsonObject ?? new JsonObject(); } catch (JsonException) { body = new JsonObject(); }
+        if ((int)res.StatusCode >= 400 && body["error"] is null)
+            body = new JsonObject { ["error"] = $"http_{(int)res.StatusCode}", ["error_description"] = text.Length > 200 ? text[..200] : text };
+        return body;
+    }
+
+    private async Task<JsonObject> PostAsync(string url, Dictionary<string, string?> form, bool clientAuth, CancellationToken ct)
+    {
+        var p = form.Where(kv => !string.IsNullOrEmpty(kv.Value)).ToDictionary(kv => kv.Key, kv => kv.Value!);
+        using var req = new HttpRequestMessage(HttpMethod.Post, url);
+        req.Headers.TryAddWithoutValidation("Accept", "application/json");
+        if (clientAuth)
+        {
+            if (AuthMethod == "client_secret_basic" && !string.IsNullOrEmpty(config.ClientSecret))
+                req.Headers.TryAddWithoutValidation("Authorization", "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(Enc(config.ClientId) + ":" + Enc(config.ClientSecret))));
+            else
+            {
+                p["client_id"] = config.ClientId;
+                if (AuthMethod == "client_secret_post" && !string.IsNullOrEmpty(config.ClientSecret)) p["client_secret"] = config.ClientSecret;
+            }
+            if (!string.IsNullOrEmpty(config.Audience) && !p.ContainsKey("audience")) p["audience"] = config.Audience;
+        }
+        else p["client_id"] = config.ClientId;
+        req.Content = new FormUrlEncodedContent(p);
+        return await SendAsync(req, ct);
+    }
+
+    private async Task<TokenSet> TokenRequestAsync(Dictionary<string, string?> form, CancellationToken ct)
+    {
+        await DiscoverAsync(ct);
+        var body = await PostAsync(tokenUrl!, form, true, ct);
+        if (Str(body, "error") is { } error) throw new OAuthException(error, Str(body, "error_description") ?? "");
+        var access = Str(body, "access_token") ?? throw new OAuthException("invalid_response", "token response has no access_token");
+        DateTimeOffset? expires = null;
+        if (body["expires_in"] is JsonValue ev && ev.TryGetValue<double>(out var secs) && secs > 0) expires = clock().AddSeconds(secs);
+        return new TokenSet(access, Str(body, "token_type") ?? "Bearer", Str(body, "refresh_token") ?? tokens?.RefreshToken, expires, Str(body, "scope"), Str(body, "id_token"));
+    }
+
+    private TokenSet Store(TokenSet t) { tokens = t; return t; }
+
+    private bool Fresh(TokenSet? t) => t is not null && (t.ExpiresAt is null || clock() < t.ExpiresAt - ExpirySkew);
+
+    /// <summary>Seeds the cache, for example with a stored refresh token.</summary>
+    public void SetTokens(TokenSet t) { tokens = t; }
+
+    /// <summary>A valid access token: cached, refreshed when it is about to expire, acquired again when it cannot be refreshed.</summary>
+    public async Task<string> TokenAsync(CancellationToken ct = default)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (Fresh(tokens)) return tokens!.AccessToken;
+            if (tokens?.RefreshToken is not null)
+            {
+                try { return (await RefreshLockedAsync(ct)).AccessToken; } catch (OAuthException) { /* fall through to a new login */ }
+            }
+            return (await AcquireAsync(ct)).AccessToken;
+        }
+        finally { gate.Release(); }
+    }
+
+    public async Task<TokenSet> RefreshAsync(CancellationToken ct = default)
+    {
+        await gate.WaitAsync(ct);
+        try { return await RefreshLockedAsync(ct); } finally { gate.Release(); }
+    }
+
+    private async Task<TokenSet> RefreshLockedAsync(CancellationToken ct)
+    {
+        if (tokens?.RefreshToken is null) throw new OAuthException("no_refresh_token");
+        return Store(await TokenRequestAsync(new() { ["grant_type"] = "refresh_token", ["refresh_token"] = tokens.RefreshToken, ["scope"] = config.Scope }, ct));
+    }
+
+    private async Task<TokenSet> AcquireAsync(CancellationToken ct)
+    {
+        await Task.CompletedTask;
+        throw new OAuthException("login_required", "no cached token; sign in with the device_code flow first");
+    }
+
+    /// <summary>Device authorization grant: <paramref name="prompt"/> gets the verification URI and the user code, then this polls until the user approves.</summary>
+    public async Task<TokenSet> DeviceLoginAsync(Action<string, string> prompt, Func<TimeSpan, CancellationToken, Task>? delay = null, CancellationToken ct = default)
+    {
+        delay ??= (d, c) => Task.Delay(d, c);
+        await DiscoverAsync(ct);
+        if (string.IsNullOrEmpty(deviceUrl)) throw new OAuthException("invalid_config", "no device authorization endpoint");
+        var started = await PostAsync(deviceUrl, new() { ["scope"] = config.Scope }, false, ct);
+        var deviceCode = Str(started, "device_code") ?? throw new OAuthException(Str(started, "error") ?? "invalid_response", Str(started, "error_description") ?? "");
+        prompt(Str(started, "verification_uri_complete") ?? Str(started, "verification_uri") ?? "", Str(started, "user_code") ?? "");
+        var interval = TimeSpan.FromSeconds(started["interval"] is JsonValue iv && iv.TryGetValue<double>(out var i) ? i : 5);
+        var deadline = clock().AddSeconds(started["expires_in"] is JsonValue ev && ev.TryGetValue<double>(out var e) ? e : 600);
+        while (clock() < deadline)
+        {
+            await delay(interval, ct);
+            await gate.WaitAsync(ct);
+            try { return Store(await TokenRequestAsync(new() { ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code", ["device_code"] = deviceCode }, ct)); }
+            catch (OAuthException ex) when (ex.Error == "authorization_pending") { }
+            catch (OAuthException ex) when (ex.Error == "slow_down") { interval += TimeSpan.FromSeconds(5); }
+            finally { gate.Release(); }
+        }
+        throw new OAuthException("expired_token", "device code expired");
+    }
+}
+=== README.md ===
+# export-api OAuth client (C#)
+
+Generated by Lighthouse from `oauth.definition.yaml`. Grants: device_code. .NET 8, `HttpClient` and `System.Text.Json`.
+
+**The client secret is read from `OAUTH_CLIENT_SECRET`; it is never embedded in source.**
+
+```csharp
+var oauth = new OAuthClient(OAuthConfig.FromEnvironment());
+var token = await oauth.TokenAsync();          // cached, refreshed near expiry
+var api = Api.FromOAuth(oauth);
+```
+
+## Typed functions
+
+`Api.cs` has one method per request of the collection, grouped by folder (`api.<Folder>.<Method>Async(...)`). Path parameters,
+`` in query strings and headers (null leaves an optional one out) and the body are arguments; the response is a
+`JsonNode` (parsed JSON, or the text as a string value). Base URL: `API_BASE_URL` (default `http://localhost:8080`).
+
+```csharp
+await api.Root.Export_Async(...);   // GET /export/{kind}
+```
+
+Code between `// <lh:keep id=request-...>` markers inside a method (it can change `query` and `headers`) survives
+`lh gen client`. Without a collection the methods come from the definition's operations; pass `--collection <dir>` for all
+parameters and bodies.
+
+## Test
+
+```
+dotnet test tests
+```
+=== oauth.definition.yaml ===
+name: export-api
+tokenUrl: https://login.example.com/oauth/token
+deviceAuthorizationUrl: https://login.example.com/oauth/device
+grants:
+  - client_credentials
+  - device_code
+clients:
+  - id: cli
+    clientId: cli
+    grants:
+      - device_code
+    scopes:
+      - admin
+  - id: svc
+    clientId: svc
+    authMethod: client_secret_post
+    grants:
+      - client_credentials
+    scopes:
+      - export:read
+      - export:write
+scopes:
+  - name: admin
+  - name: export:read
+  - name: export:write
+operations:
+  - method: DELETE
+    path: /admin/cache
+    name: Admin
+    scopes:
+      - admin
+  - method: GET
+    path: /export/{kind}
+    name: Export
+    scopes:
+      - export:read
+      - export:write
+tokenPlacement: query
+=== tests/ApiTests.cs ===
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using ExportApi.Client;
+using Xunit;
+
+namespace ExportApi.Client.Tests;
+
+/// <summary>Offline tests: a fake HttpMessageHandler plays the API, no sockets involved.</summary>
+public class ApiTests
+{
+    private sealed record Seen(string Method, string PathAndQuery, Dictionary<string, string> Headers, string Body);
+
+    private sealed class Stub : HttpMessageHandler
+    {
+        public readonly List<Seen> Requests = new();
+        public HttpStatusCode Status = HttpStatusCode.OK;
+        public string Reply = "{\"ok\":true}";
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+            Requests.Add(new Seen(request.Method.Method, request.RequestUri!.PathAndQuery, request.Headers.ToDictionary(h => h.Key.ToLowerInvariant(), h => string.Join(",", h.Value)), body));
+            return new HttpResponseMessage(Status) { Content = new StringContent(Reply, Encoding.UTF8, "application/json") };
+        }
+    }
+
+    [Fact]
+    public async Task Export_SendsTheRequest()
+    {
+        var stub = new Stub();
+        var api = new Api("http://api.test", _ => Task.FromResult("tok"), new HttpClient(stub));
+        var result = await api.Root.Export_Async("1");
+        Assert.Equal("true", result!["ok"]!.ToJsonString());
+        Assert.Equal("GET", stub.Requests[0].Method);
+        Assert.Equal("/export/1", stub.Requests[0].PathAndQuery.Split('?')[0]);
+    }
+
+    [Fact]
+    public async Task ErrorsCarryTheStatusAndTheParsedBody()
+    {
+        var stub = new Stub { Status = HttpStatusCode.NotFound, Reply = "{\"error\":\"nope\"}" };
+        var api = new Api("http://api.test", null, new HttpClient(stub));
+        var e = await Assert.ThrowsAsync<ApiException>(() => api.Transport.CallAsync("GET", "/missing", new(), new(), null, null, false, default));
+        Assert.Equal(404, e.Status);
+        Assert.Equal("nope", (string?)e.Body!["error"]);
+    }
+}
+=== tests/Client.Tests.csproj ===
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.*" />
+    <PackageReference Include="xunit" Version="2.*" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.*" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Client.csproj" />
+  </ItemGroup>
+</Project>
+=== tests/OAuthClientTests.cs ===
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using ExportApi.Client;
+using Xunit;
+
+namespace ExportApi.Client.Tests;
+
+/// <summary>Offline tests: a fake HttpMessageHandler plays the identity provider, a controllable clock plays time.</summary>
+public class OAuthClientTests
+{
+    private sealed record Call(string? Authorization, string Body);
+
+    private sealed class Idp : HttpMessageHandler
+    {
+        public readonly List<Call> Calls = new();
+        public DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(1_000_000);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls.Add(new Call(request.Headers.Authorization?.ToString(), request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct)));
+            var n = Calls.Count;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"access_token\":\"at-" + n + "\",\"refresh_token\":\"rt-" + n + "\",\"expires_in\":60,\"token_type\":\"Bearer\"}", Encoding.UTF8, "application/json"),
+            };
+        }
+    }
+
+    private static OAuthClient Make(Idp idp) => new(
+        new OAuthConfig("test-client", "not-a-real-secret", "admin", null, "https://idp.test/token", "https://idp.test/authorize"),
+        new HttpClient(idp), () => idp.Now);
+
+    [Fact]
+    public void PkceChallengeMatchesTheVerifier()
+    {
+        var (verifier, challenge) = OAuthClient.PkcePair();
+        var expected = Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        Assert.Equal(expected, challenge);
+        Assert.True(verifier.Length >= 43);
+    }
+
+    [Fact]
+    public async Task TheTokenIsCachedThenRefreshedNearExpiry()
+    {
+        var idp = new Idp();
+        var c = Make(idp);
+        c.SetTokens(new TokenSet("old", "Bearer", "rt-old", idp.Now.AddSeconds(10)));
+        Assert.Equal("at-1", await c.TokenAsync());
+        Assert.Contains("grant_type=refresh_token", idp.Calls[0].Body);
+        Assert.Contains("refresh_token=rt-old", idp.Calls[0].Body);
+        Assert.Equal("at-1", await c.TokenAsync());
+        Assert.Single(idp.Calls);
+        idp.Now = idp.Now.AddHours(1);
+        Assert.Equal("at-2", await c.TokenAsync());
+        Assert.Contains("refresh_token=rt-1", idp.Calls[1].Body);
+    }
+
+    [Fact]
+    public async Task ClientAuthenticationNeverLeaksTheSecretIntoTheWrongPlace()
+    {
+        var idp = new Idp();
+        var c = Make(idp);
+        c.SetTokens(new TokenSet("old", "Bearer", "rt-old", idp.Now.AddSeconds(-1)));
+        await c.TokenAsync();
+        var call = idp.Calls[0];
+        switch (OAuthClient.AuthMethod)
+        {
+            case "client_secret_basic":
+                Assert.StartsWith("Basic ", call.Authorization);
+                Assert.DoesNotContain("client_secret", call.Body);
+                break;
+            case "client_secret_post":
+                Assert.Contains("client_secret=not-a-real-secret", call.Body);
+                break;
+            default:
+                Assert.DoesNotContain("client_secret", call.Body);
+                Assert.Null(call.Authorization);
+                break;
+        }
+    }
+}

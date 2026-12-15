@@ -1,0 +1,364 @@
+package lh.app.ui
+
+import lh.app.vm.VarInfo
+import lh.app.vm.VarOrigin
+import lh.app.vm.VarTarget
+import lh.app.vm.VarWrite
+import lh.app.vm.VariableInspector
+import lh.editor.VariableState
+import java.awt.AWTEvent
+import java.awt.BorderLayout
+import java.awt.Color
+import java.awt.Component
+import java.awt.Dimension
+import java.awt.Font
+import java.awt.GraphicsEnvironment
+import java.awt.MouseInfo
+import java.awt.Point
+import java.awt.Rectangle
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
+import java.awt.event.AWTEventListener
+import java.awt.event.KeyEvent
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
+import javax.swing.BorderFactory
+import javax.swing.Box
+import javax.swing.BoxLayout
+import javax.swing.JButton
+import javax.swing.JCheckBox
+import javax.swing.JComboBox
+import javax.swing.JComponent
+import javax.swing.JLabel
+import javax.swing.JPanel
+import javax.swing.JPasswordField
+import javax.swing.JTextArea
+import javax.swing.JTextField
+import javax.swing.JToggleButton
+import javax.swing.JWindow
+import javax.swing.SwingUtilities
+import javax.swing.Timer
+import javax.swing.UIManager
+import javax.swing.text.JTextComponent
+
+/**
+ * The `{{variable}}` value reader/editor (as in Postman and Bruno): name, resolved value (and the expression when it differs),
+ * where it comes from and what it shadows, with a reveal toggle and Copy for secrets; edit in place and Save to the scope that
+ * defines it (or define it in another scope); for an undefined name, "Add to…". One window shared by the whole app, shown by
+ * [VariableUi] on hover, Ctrl/Cmd+click or the keyboard shortcut.
+ *
+ * The window never takes focus by itself (so typing in the editor goes on); it becomes focusable when a field in it is clicked.
+ * It stays while the pointer is inside it or a field has focus, and closes on Escape, a click elsewhere, or typing in the editor.
+ */
+class VariablePopover {
+    private var win: JWindow? = null
+    private var inspector: VariableInspector? = null
+    private var name: String = ""
+    private var anchor: Rectangle = Rectangle()
+    private var pinned = false
+    private var reveal = false
+    private var status: String? = null
+    private var statusError = false
+    private val hideTimer = Timer(300) { if (!pointerInside() && !pinned) hide() }.apply { isRepeats = false }
+
+    /** The window while it is showing (tests look components up in it). */
+    val window: JWindow? get() = win?.takeIf { it.isShowing }
+    val showingName: String? get() = window?.let { name }
+    val isShowing: Boolean get() = window != null
+
+    private val globalListener = AWTEventListener { e -> onGlobal(e) }
+
+    /**
+     * Opens the popover for [name] below [anchorOnScreen] (the reference's box in screen coordinates). [pinned] (Ctrl+click or the
+     * shortcut) keeps it open when the pointer leaves; a hover does not.
+     */
+    fun show(inspector: VariableInspector, name: String, anchorOnScreen: Rectangle, owner: Component?, pinned: Boolean) {
+        if (isShowing && this.name == name && this.anchor == anchorOnScreen) { this.pinned = this.pinned || pinned; hideTimer.stop(); return }
+        if (isShowing && this.pinned && !pinned && this.name == name) return
+        hideNow()
+        this.inspector = inspector
+        this.name = name
+        this.anchor = anchorOnScreen
+        this.pinned = pinned
+        this.reveal = false
+        this.status = null
+        val w = JWindow(owner?.let { SwingUtilities.getWindowAncestor(it) })
+        w.name = "var-popover"
+        w.focusableWindowState = false
+        win = w
+        render()
+        Toolkit.getDefaultToolkit().addAWTEventListener(globalListener, AWTEvent.MOUSE_EVENT_MASK or AWTEvent.KEY_EVENT_MASK)
+        w.isVisible = true
+    }
+
+    /** The pointer left the reference it rested on: close unless the pointer went into the popover or it is pinned. */
+    fun leaveReference() { if (isShowing && !pinned) hideTimer.restart() }
+
+    fun hide() { hideNow() }
+
+    private fun hideNow() {
+        hideTimer.stop()
+        Toolkit.getDefaultToolkit().removeAWTEventListener(globalListener)
+        win?.let { it.isVisible = false; it.dispose() }
+        win = null
+    }
+
+    private fun pointerInside(): Boolean {
+        val w = win ?: return false
+        val p = runCatching { MouseInfo.getPointerInfo()?.location }.getOrNull() ?: return false
+        val b = Rectangle(w.bounds).apply { grow(4, 4) }
+        return b.contains(p) || Rectangle(anchor).contains(p)
+    }
+
+    private fun onGlobal(e: AWTEvent) {
+        val w = win ?: return
+        val src = e.source as? Component ?: return
+        val inside = SwingUtilities.getWindowAncestor(src) === w || src === w
+        when (e.id) {
+            MouseEvent.MOUSE_PRESSED -> if (!inside) hide()
+            MouseEvent.MOUSE_EXITED -> if (inside && !pinned) hideTimer.restart()
+            MouseEvent.MOUSE_ENTERED -> if (inside) hideTimer.stop()
+            KeyEvent.KEY_PRESSED -> if ((e as KeyEvent).keyCode == KeyEvent.VK_ESCAPE) hide()
+            KeyEvent.KEY_TYPED -> if (!inside && !(e as KeyEvent).isControlDown && !e.isMetaDown && !e.isAltDown) hide()
+        }
+    }
+
+    // ---- content ----------------------------------------------------------------------------------------
+
+    private fun render() {
+        val w = win ?: return
+        val insp = inspector ?: return
+        val info = runCatching { insp.inspect(name) }.getOrElse { VarInfo(name, VariableState.Unresolved, null, note = "Could not read the variable: ${it.message}") }
+        val body = JPanel().apply {
+            name = "var-popover-body"
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            border = BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(UIManager.getColor("Component.borderColor") ?: Color.GRAY),
+                BorderFactory.createEmptyBorder(8, 10, 8, 10),
+            )
+            background = UIManager.getColor("Panel.background")
+        }
+        body.add(header(info))
+        when {
+            info.deferred -> body.add(deferredSection(info))
+            !info.defined && info.value == null -> body.add(addSection(insp, info))
+            else -> body.add(valueSection(insp, info))
+        }
+        if (info.problem != null) body.add(note("⚠ ${info.problem}", warn = true))
+        if (info.note != null) body.add(note(info.note))
+        if (info.shadows.isNotEmpty()) body.add(shadowSection(info))
+        status?.let { body.add(note(it, warn = statusError).apply { name = "var-popover-status" }) }
+        w.contentPane = body
+        w.pack()
+        val size = w.size
+        w.size = Dimension(size.width.coerceIn(300, 460), size.height)
+        w.location = placement(w.size)
+        w.revalidate()
+    }
+
+    private fun placement(size: Dimension): Point {
+        val screen = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        var x = anchor.x
+        var y = anchor.y + anchor.height + 2
+        if (y + size.height > screen.y + screen.height) y = (anchor.y - size.height - 2).coerceAtLeast(screen.y)
+        if (x + size.width > screen.x + screen.width) x = (screen.x + screen.width - size.width).coerceAtLeast(screen.x)
+        return Point(x, y)
+    }
+
+    private fun stateColor(state: VariableState): Color = Themes.palette().syntax.variableColor(state)
+
+    private fun header(info: VarInfo): JComponent = JPanel(BorderLayout(8, 0)).apply {
+        isOpaque = false
+        alignmentX = Component.LEFT_ALIGNMENT
+        add(JLabel(info.name).apply {
+            name = "var-popover-name"
+            font = Font(Font.MONOSPACED, Font.BOLD, font.size)
+            foreground = stateColor(info.state)
+        }, BorderLayout.CENTER)
+        val badge = when {
+            info.defined -> info.originDetail.ifBlank { info.origin!!.label }
+            else -> "not defined"
+        }
+        add(JLabel(badge).apply { name = "var-popover-scope"; foreground = Themes.muted(); font = font.deriveFont(font.size2D - 1f) }, BorderLayout.EAST)
+        border = BorderFactory.createEmptyBorder(0, 0, 6, 0)
+        maximumSize = Dimension(Int.MAX_VALUE, preferredSize.height)
+    }
+
+    private fun note(text: String, warn: Boolean = false): JComponent = JTextArea(text).apply {
+        isEditable = false; isFocusable = false; lineWrap = true; wrapStyleWord = true; isOpaque = false
+        font = font.deriveFont(font.size2D - 1f)
+        foreground = if (warn) Color(0xcf222e).takeIf { !Themes.dark } ?: Color(0xf48771) else Themes.muted()
+        border = BorderFactory.createEmptyBorder(4, 0, 0, 0)
+        alignmentX = Component.LEFT_ALIGNMENT
+        columns = 30
+    }
+
+    private fun row(main: JComponent, vararg trailing: JComponent): JComponent = JPanel(BorderLayout(4, 0)).apply {
+        isOpaque = false
+        alignmentX = Component.LEFT_ALIGNMENT
+        add(main, BorderLayout.CENTER)
+        if (trailing.isNotEmpty()) add(Box.createHorizontalBox().apply { trailing.forEach { add(it) } }, BorderLayout.EAST)
+        border = BorderFactory.createEmptyBorder(3, 0, 0, 0)
+    }
+
+    private fun small(text: String) = JLabel(text).apply { foreground = Themes.muted(); font = font.deriveFont(font.size2D - 1f); alignmentX = Component.LEFT_ALIGNMENT }
+
+    private fun field(secret: Boolean, text: String, editable: Boolean, fieldName: String): JTextField {
+        val f: JTextField = if (secret) JPasswordField(text).apply { echoChar = if (reveal) 0.toChar() else '•' } else JTextField(text)
+        f.name = fieldName
+        f.isEditable = editable
+        f.font = Themes.monospace(f.font.size)
+        f.columns = 28
+        f.caretPosition = 0
+        // clicking into the popover makes it focusable: it never takes focus on its own
+        f.addMouseListener(object : MouseAdapter() {
+            override fun mousePressed(e: MouseEvent) {
+                win?.let { w -> if (!w.focusableWindowState) { w.focusableWindowState = true; w.toFront() } }
+                f.requestFocusInWindow()
+                pinned = true
+            }
+        })
+        return f
+    }
+
+    private fun textOf(f: JTextComponent): String = if (f is JPasswordField) String(f.password) else f.text
+
+    private fun revealToggle(onChange: (Boolean) -> Unit): JToggleButton = JToggleButton("👁").apply {
+        name = "var-popover-reveal"
+        toolTipText = "Show / hide the value"
+        isSelected = reveal
+        isFocusable = false
+        putClientProperty("JButton.buttonType", "toolBar")
+        addActionListener { reveal = isSelected; onChange(reveal) }
+    }
+
+    private fun copyButton(text: () -> String): JButton = JButton("Copy").apply {
+        name = "var-popover-copy"
+        isFocusable = false
+        addActionListener {
+            Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text()), null)
+            status("Copied", error = false, rerender = false)
+        }
+    }
+
+    private fun status(text: String, error: Boolean, rerender: Boolean = true) {
+        status = text; statusError = error
+        if (rerender) render() else win?.let { w ->
+            (w.contentPane.components.firstOrNull { it.name == "var-popover-status" } as? JTextArea)?.text = text
+        }
+    }
+
+    private fun valueSection(insp: VariableInspector, info: VarInfo): JComponent {
+        val box = Box.createVerticalBox().apply { alignmentX = Component.LEFT_ALIGNMENT }
+        val editable = info.editTarget != null
+        val shown = info.value.orEmpty()
+        if (info.raw != null) {
+            box.add(small("Resolved value"))
+            val resolved = field(info.secret, shown, false, "var-popover-resolved")
+            val resolvedEye = revealToggle { r -> (resolved as? JPasswordField)?.echoChar = if (r) 0.toChar() else '•' }
+            box.add(row(resolved, *listOfNotNull(resolvedEye.takeIf { info.secret }, copyButton { shown }).toTypedArray()))
+            box.add(Box.createVerticalStrut(4))
+            box.add(small("Defined as"))
+        } else box.add(small(if (editable) "Value" else "Value (read-only)"))
+        val edit = field(info.secret, info.raw ?: shown, editable, "var-popover-value")
+        val eye = revealToggle { r -> (edit as? JPasswordField)?.echoChar = if (r) 0.toChar() else '•' }
+        if (info.raw != null) box.add(row(edit)) else box.add(row(edit, *listOfNotNull(eye.takeIf { info.secret }, copyButton { textOf(edit) }).toTypedArray()))
+        if (editable) {
+            val targets = insp.targets()
+            val current = info.editTarget
+            val combo = JComboBox(targets.toTypedArray()).apply {
+                name = "var-popover-scope-select"
+                renderer = javax.swing.DefaultListCellRenderer().let { base ->
+                    javax.swing.ListCellRenderer { l, v, i, s, f -> base.getListCellRendererComponent(l, (v as? VarTarget)?.label.orEmpty(), i, s, f) }
+                }
+                selectedItem = targets.firstOrNull { it == current } ?: targets.firstOrNull { it.origin == current?.origin }
+                isFocusable = false
+            }
+            val save = JButton("Save").apply {
+                name = "var-popover-save"
+                isFocusable = false
+                addActionListener {
+                    val target = combo.selectedItem as? VarTarget ?: return@addActionListener
+                    val result = insp.write(target, info.name, textOf(edit))
+                    if (result is VarWrite.Failed) status(result.message, error = true)
+                    else status("Saved to ${target.label}", error = false)
+                }
+            }
+            box.add(Box.createVerticalStrut(6))
+            val saveRow = JPanel(BorderLayout(6, 0)).apply { isOpaque = false; alignmentX = Component.LEFT_ALIGNMENT }
+            saveRow.add(JLabel("Save to").apply { foreground = Themes.muted() }, BorderLayout.WEST)
+            saveRow.add(combo, BorderLayout.CENTER)
+            saveRow.add(save, BorderLayout.EAST)
+            box.add(saveRow)
+            box.add(small("Another scope defines it there and shadows this one.").apply { border = BorderFactory.createEmptyBorder(2, 0, 0, 0) })
+            edit.addActionListener { save.doClick() }
+        }
+        return box
+    }
+
+    private fun deferredSection(info: VarInfo): JComponent {
+        val box = Box.createVerticalBox().apply { alignmentX = Component.LEFT_ALIGNMENT }
+        val resolved = field(true, "", false, "var-popover-value").apply { isVisible = false }
+        val eye = revealToggle { r -> (resolved as? JPasswordField)?.echoChar = if (r) 0.toChar() else '•' }.apply { isVisible = false }
+        val copy = copyButton { textOf(resolved) }.apply { isVisible = false }
+        val resolve = JButton("Resolve").apply {
+            name = "var-popover-resolve"
+            isFocusable = false
+            toolTipText = "Reads this KeePass entry now (hovering never does)"
+            addActionListener {
+                val v = inspector?.resolveKeePass(name)
+                if (v == null) status("Could not resolve: the database is locked or the entry was not found.", error = true)
+                else {
+                    resolved.text = v
+                    resolved.isVisible = true; eye.isVisible = true; copy.isVisible = true; isVisible = false
+                    win?.pack()
+                }
+            }
+        }
+        box.add(row(resolved, eye, copy, resolve))
+        return box
+    }
+
+    private fun addSection(insp: VariableInspector, info: VarInfo): JComponent {
+        val box = Box.createVerticalBox().apply { alignmentX = Component.LEFT_ALIGNMENT }
+        if (!info.name.startsWith("kp:", true) && !info.name.startsWith("$")) {
+            val targets = insp.targets()
+            val combo = JComboBox(targets.toTypedArray()).apply {
+                name = "var-popover-add-scope"
+                renderer = javax.swing.DefaultListCellRenderer().let { base ->
+                    javax.swing.ListCellRenderer { l, v, i, s, f -> base.getListCellRendererComponent(l, (v as? VarTarget)?.label.orEmpty(), i, s, f) }
+                }
+                selectedItem = insp.defaultAddTarget()
+                isFocusable = false
+            }
+            val value = field(false, "", true, "var-popover-add-value")
+            val secret = JCheckBox("Secret").apply { name = "var-popover-add-secret"; isOpaque = false; isFocusable = false }
+            val add = JButton("Add").apply {
+                name = "var-popover-add"
+                isFocusable = false
+                addActionListener {
+                    val target = combo.selectedItem as? VarTarget ?: return@addActionListener
+                    val result = insp.write(target, info.name, textOf(value), secret.isSelected)
+                    if (result is VarWrite.Failed) status(result.message, error = true)
+                    else status("Added to ${target.label}", error = false)
+                }
+            }
+            box.add(small("Add to"))
+            box.add(row(combo))
+            box.add(small("Value").apply { border = BorderFactory.createEmptyBorder(4, 0, 0, 0) })
+            box.add(row(value, secret, add))
+            value.addActionListener { add.doClick() }
+        }
+        return box
+    }
+
+    private fun shadowSection(info: VarInfo): JComponent {
+        val box = Box.createVerticalBox().apply { alignmentX = Component.LEFT_ALIGNMENT; name = "var-popover-shadows" }
+        box.add(small("Shadows").apply { border = BorderFactory.createEmptyBorder(6, 0, 0, 0) })
+        info.shadows.forEach { s ->
+            val v = if (s.secret) VarInfo.MASK else s.value.take(80)
+            box.add(JLabel("${s.detail} = $v").apply { font = Themes.monospace(font.size - 1); foreground = Themes.muted(); alignmentX = Component.LEFT_ALIGNMENT })
+        }
+        return box
+    }
+}

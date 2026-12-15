@@ -1,0 +1,61 @@
+{{#hasAuthNote}}
+// {{{authNote}}}
+{{/hasAuthNote}}
+import got from 'got';
+{{#isFile}}
+import { createReadStream } from 'node:fs';
+{{/isFile}}
+{{#isMultipart}}
+import { createReadStream } from 'node:fs';
+import FormData from 'form-data';
+
+const form = new FormData();
+{{#parts}}
+{{#isFile}}
+form.append('{{#sq}}{{name}}{{/sq}}', createReadStream('{{#sq}}{{filePath}}{{/sq}}'), { filename: '{{#sq}}{{fileName}}{{/sq}}'{{#hasContentType}}, contentType: '{{#sq}}{{contentType}}{{/sq}}'{{/hasContentType}} });
+{{/isFile}}
+{{^isFile}}
+form.append('{{#sq}}{{name}}{{/sq}}', '{{#sq}}{{value}}{{/sq}}');
+{{/isFile}}
+{{/parts}}
+{{/isMultipart}}
+
+const response = await got('{{#sq}}{{url}}{{/sq}}', {
+  method: '{{method}}',
+  throwHttpErrors: false,
+{{#noRedirects}}
+  followRedirect: false,
+{{/noRedirects}}
+{{#hasTimeout}}
+  timeout: { request: {{timeoutMs}} },
+{{/hasTimeout}}
+{{#insecure}}
+  https: { rejectUnauthorized: false },
+{{/insecure}}
+  headers: {
+{{#headers}}
+    '{{#sq}}{{name}}{{/sq}}': '{{#sq}}{{value}}{{/sq}}',
+{{/headers}}
+{{#contentType}}
+    'Content-Type': '{{#sq}}{{contentType}}{{/sq}}',
+{{/contentType}}
+  },
+{{#isText}}
+  body: '{{#sq}}{{body}}{{/sq}}',
+{{/isText}}
+{{#isForm}}
+  form: {
+{{#form}}
+    '{{#sq}}{{name}}{{/sq}}': '{{#sq}}{{value}}{{/sq}}',
+{{/form}}
+  },
+{{/isForm}}
+{{#isMultipart}}
+  body: form,
+{{/isMultipart}}
+{{#isFile}}
+  body: createReadStream('{{#sq}}{{filePath}}{{/sq}}'),
+{{/isFile}}
+});
+console.log(response.statusCode);
+console.log(response.body);

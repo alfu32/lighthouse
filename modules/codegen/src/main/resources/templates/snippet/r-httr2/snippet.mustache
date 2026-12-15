@@ -1,0 +1,49 @@
+{{#hasAuthNote}}
+# {{{authNote}}}
+{{/hasAuthNote}}
+library(httr2)
+
+response <- request("{{#dq}}{{url}}{{/dq}}") |>
+  req_method("{{method}}") |>
+{{#headers}}
+  req_headers("{{#dq}}{{name}}{{/dq}}" = "{{#dq}}{{value}}{{/dq}}") |>
+{{/headers}}
+{{#isText}}
+  req_body_raw("{{#dq}}{{body}}{{/dq}}"{{#contentType}}, type = "{{#dq}}{{contentType}}{{/dq}}"{{/contentType}}) |>
+{{/isText}}
+{{#isForm}}
+  req_body_form(!!!list(
+{{#form}}
+    "{{#dq}}{{name}}{{/dq}}" = "{{#dq}}{{value}}{{/dq}}"{{^-last}},{{/-last}}
+{{/form}}
+  )) |>
+{{/isForm}}
+{{#isMultipart}}
+  req_body_multipart(
+{{#parts}}
+{{#isFile}}
+    "{{#dq}}{{name}}{{/dq}}" = curl::form_file("{{#dq}}{{filePath}}{{/dq}}"{{#hasContentType}}, type = "{{#dq}}{{contentType}}{{/dq}}"{{/hasContentType}}){{^-last}},{{/-last}}
+{{/isFile}}
+{{^isFile}}
+    "{{#dq}}{{name}}{{/dq}}" = "{{#dq}}{{value}}{{/dq}}"{{^-last}},{{/-last}}
+{{/isFile}}
+{{/parts}}
+  ) |>
+{{/isMultipart}}
+{{#isFile}}
+  req_body_file("{{#dq}}{{filePath}}{{/dq}}"{{#contentType}}, type = "{{#dq}}{{contentType}}{{/dq}}"{{/contentType}}) |>
+{{/isFile}}
+{{#noRedirects}}
+  req_options(followlocation = FALSE) |>
+{{/noRedirects}}
+{{#insecure}}
+  req_options(ssl_verifypeer = 0, ssl_verifyhost = 0) |>
+{{/insecure}}
+{{#hasTimeout}}
+  req_timeout({{timeoutSec}}) |>
+{{/hasTimeout}}
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")

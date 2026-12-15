@@ -10,6 +10,8 @@ data class DigestChallenge(
     val qop: List<String> = emptyList(),
     val algorithm: String? = null,
     val stale: Boolean = false,
+    /** RFC 7616 §3.4.4: the client sends H(username:realm) instead of the user name. */
+    val userhash: Boolean = false,
 )
 
 /** HTTP Digest (RFC 2617 / RFC 7616: MD5, MD5-sess, SHA-256, SHA-256-sess; qop auth and auth-int). */
@@ -23,7 +25,7 @@ object DigestAuth {
         return DigestChallenge(
             realm, nonce, params["opaque"],
             params["qop"]?.split(',')?.map { it.trim().lowercase() }?.filter { it.isNotEmpty() } ?: emptyList(),
-            params["algorithm"], params["stale"].equals("true", ignoreCase = true),
+            params["algorithm"], params["stale"].equals("true", ignoreCase = true), params["userhash"].equals("true", ignoreCase = true),
         )
     }
 
@@ -51,10 +53,13 @@ object DigestAuth {
         return out
     }
 
-    private fun hash(alg: String, s: String): String {
-        val jdk = if (alg.uppercase().startsWith("SHA-256")) "SHA-256" else "MD5"
-        return Codec.hex(Codec.digest(jdk, s.toByteArray(StandardCharsets.UTF_8)))
+    /** JDK digest name for a Digest algorithm token (`MD5`, `SHA-256`, `SHA-512-256`, each optionally `-sess`). */
+    private fun jdkName(alg: String): String {
+        val a = alg.uppercase().removeSuffix("-SESS")
+        return when (a) { "SHA-256" -> "SHA-256"; "SHA-512-256" -> "SHA-512/256"; else -> "MD5" }
     }
+
+    private fun hash(alg: String, s: String): String = Codec.hex(Codec.digest(jdkName(alg), s.toByteArray(StandardCharsets.UTF_8)))
 
     fun authorization(
         c: DigestChallenge, method: String, uri: String, username: String, password: String,
@@ -71,18 +76,20 @@ object DigestAuth {
         var ha1 = hash(alg, "$username:${c.realm}:$password")
         if (sess) ha1 = hash(alg, "$ha1:${c.nonce}:$cnonce")
         val ha2 = if (qop == "auth-int") {
-            val bodyHash = Codec.hex(Codec.digest(if (alg.uppercase().startsWith("SHA-256")) "SHA-256" else "MD5", entityBody ?: ByteArray(0)))
+            val bodyHash = Codec.hex(Codec.digest(jdkName(alg), entityBody ?: ByteArray(0)))
             hash(alg, "$method:$uri:$bodyHash")
         } else hash(alg, "$method:$uri")
         val response = if (qop != null) hash(alg, "$ha1:${c.nonce}:$ncHex:$cnonce:$qop:$ha2") else hash(alg, "$ha1:${c.nonce}:$ha2")
         fun q(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        val sentUser = if (c.userhash) hash(alg, "$username:${c.realm}") else username
         val parts = mutableListOf(
-            "username=${q(username)}", "realm=${q(c.realm)}", "nonce=${q(c.nonce)}", "uri=${q(uri)}",
+            "username=${q(sentUser)}", "realm=${q(c.realm)}", "nonce=${q(c.nonce)}", "uri=${q(uri)}",
         )
         c.algorithm?.let { parts += "algorithm=$it" }
         parts += "response=${q(response)}"
         c.opaque?.let { parts += "opaque=${q(it)}" }
         if (qop != null) { parts += "qop=$qop"; parts += "nc=$ncHex"; parts += "cnonce=${q(cnonce)}" }
+        if (c.userhash) parts += "userhash=true"
         return "Digest " + parts.joinToString(", ")
     }
 

@@ -53,7 +53,7 @@ class GenCliTest {
     @Test fun targetsListsSnippetClientServerAndIdpTargets() {
         val r = captureCli("gen", "targets")
         assertEquals(0, r.code, r.all)
-        for (t in listOf("snippet:", "curl", "python-requests", "client:", "kotlin-okhttp", "typescript", "server:", "spring-boot-kotlin", "fastapi", "idp:", "keycloak"))
+        for (t in listOf("snippet:", "curl", "python-requests", "client:", "kotlin-okhttp", "typescript", "server:", "spring-boot-kotlin", "fastapi", "idp:", "keycloak", "infra:", "openapi", "k6", "grpcurl", "go-chi", "flask", "wscat", "nestjs", "auth0-terraform", "jmeter"))
             assertTrue(t in r.out, "missing $t in\n${r.out}")
     }
 
@@ -82,7 +82,7 @@ class GenCliTest {
 
     @Test fun snippetIsDeterministicForEveryTargetAndWritesToAFile() {
         val col = collection()
-        val targets = GenService.snippetTargets().map { it.id }
+        val targets = GenService.snippetTargets().filter { it.protocol == "http" }.map { it.id }
         assertTrue(targets.size >= 15, targets.toString())
         for (t in targets) {
             val a = captureCli("gen", "snippet", col.toString(), "--request", "Create order", "-t", t)
@@ -161,6 +161,19 @@ class GenCliTest {
     private fun tree(dir: Path): Map<String, String> =
         Files.walk(dir).use { s -> s.filter { Files.isRegularFile(it) }.toList() }.associate { dir.relativize(it).toString().replace('\\', '/') to it.readText() }.toSortedMap()
 
+    @Test fun infraOutputsAreGeneratedWithoutSecrets() {
+        val col = collection()
+        for (target in listOf("openapi", "k6", "github-actions", "gitlab-ci", "docker-compose", "envoy", "nginx")) {
+            val out = tmp.resolve("infra-$target")
+            val r = captureCli("gen", "infra", col.toString(), "--target", target, "-o", out.toString())
+            assertEquals(0, r.code, "$target: ${r.all}")
+            val files = tree(out)
+            assertTrue(files.size >= 2, "$target: ${files.keys}")
+            files.forEach { (p, text) -> assertFalse(secret in text, "secret leaked into $p") }
+        }
+        assertTrue("openapi: 3.1.0" in tree(tmp.resolve("infra-openapi")).getValue("openapi.yaml"))
+    }
+
     @Test fun serverProjectIsGeneratedDeterministicallyWithoutSecretsAndKeepsProtectedRegions() {
         val col = collection()
         val out = tmp.resolve("client")
@@ -233,5 +246,32 @@ class GenCliTest {
         val notDef = tmp.resolve("junk.yaml").also { Files.writeString(it, "- just\n- a list\n") }
         val junk = captureCli("gen", "client", notDef.toString(), "-t", "python", "-o", tmp.resolve("z").toString())
         assertEquals(ExitCodes.CONFIG, junk.code, junk.all)
+    }
+
+    @Test fun clientFromACollectionAndFromADefinitionPlusCollectionGetTypedFunctions() {
+        val col = collection()
+        val direct = tmp.resolve("client-direct")
+        val r = captureCli("gen", "client", col.toString(), "-t", "python", "-o", direct.toString())
+        assertEquals(0, r.code, r.all)
+        val api = tree(direct).entries.first { it.key.endsWith("api.py") }.value
+        // the folder becomes a class, path/query parameters become arguments, the JSON body is one argument
+        assertTrue("def create_order(" in api && "def get_order(" in api && "id" in api.substringAfter("def get_order("), api)
+        assertTrue("dry" in api.substringAfter("def create_order("), "{{dry}} becomes a parameter")
+        assertFalse(secret in api)
+
+        // a definition file plus --collection gives the same typed functions
+        val def = tmp.resolve("oauth.definition.yaml")
+        assertEquals(0, captureCli("gen", "oauth-definition", col.toString(), "-o", def.toString()).code)
+        val both = tmp.resolve("client-both")
+        val r2 = captureCli("gen", "client", def.toString(), "--collection", col.toString(), "-t", "python", "-o", both.toString())
+        assertEquals(0, r2.code, r2.all)
+        assertTrue("def create_order(" in tree(both).entries.first { it.key.endsWith("api.py") }.value)
+
+        val missing = captureCli("gen", "client", def.toString(), "--collection", tmp.resolve("nope").toString(), "-t", "python", "-o", tmp.resolve("n").toString())
+        assertTrue(missing.code != 0, missing.all)
+
+        val tests = tmp.resolve("infra-pytest")
+        assertEquals(0, captureCli("gen", "infra", col.toString(), "-t", "pytest", "-o", tests.toString()).code)
+        assertTrue("def test_orders_create_order" in tree(tests).getValue("tests/test_api.py"))
     }
 }

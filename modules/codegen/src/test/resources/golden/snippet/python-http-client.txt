@@ -1,0 +1,331 @@
+##### get-simple
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/ping")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+    "X-Trace": "abc",
+}
+conn.request("GET", path, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### get-query-path
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+}
+conn.request("GET", path, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### post-json-bearer
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/orders")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+    "X-Custom": "v1",
+    "Authorization": "Bearer tok-123",
+    "Content-Type": "application/json",
+}
+body = "{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}".encode("utf-8")
+conn.request("POST", path, body=body, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### post-form
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/login")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+    "Content-Type": "application/x-www-form-urlencoded",
+}
+body = urllib.parse.urlencode([
+    ("a", "1"),
+    ("b", "x y&z"),
+    ("c", "é"),
+]).encode("utf-8")
+conn.request("POST", path, body=body, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### multipart
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/upload")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+}
+boundary = "----LighthouseBoundary"
+body = b""
+body += ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nhello\r\n").encode("utf-8")
+with open("/tmp/lh-upload.txt", "rb") as f:
+    body += ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"lh-upload.txt\"\r\nContent-Type: text/plain\r\n\r\n").encode("utf-8") + f.read() + b"\r\n"
+body += ("--" + boundary + "--\r\n").encode("utf-8")
+headers["Content-Type"] = "multipart/form-data; boundary=" + boundary
+conn.request("POST", path, body=body, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### put-file
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/blob")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+    "Content-Type": "text/plain",
+}
+with open("/tmp/lh-upload.txt", "rb") as f:
+    body = f.read()
+conn.request("PUT", path, body=body, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### basic-auth
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/secure")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+    "Authorization": "Basic YWRhOnB3LTQ1Ng==",
+}
+conn.request("GET", path, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### apikey-query
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/data?api_key=key-789")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+}
+conn.request("GET", path, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### apikey-header
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/data")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+    "X-Api-Key": "key-789",
+}
+conn.request("GET", path, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### delete-no-body
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/orders/7")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+}
+conn.request("DELETE", path, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### patch-text
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/orders/7")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+    "Content-Type": "text/plain",
+}
+body = "line1\nline2 'quoted' $HOME `tick`".encode("utf-8")
+conn.request("PATCH", path, body=body, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### flags
+import http.client
+import urllib.parse
+import ssl
+
+url = urllib.parse.urlsplit("https://api.example.com/slow")
+context = ssl._create_unverified_context()
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc, timeout=3, context=context)
+else:
+    conn = http.client.HTTPConnection(url.netloc, timeout=3)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+}
+conn.request("GET", path, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### unresolved
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/x/{{id}}")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+    "X-Env": "{{env}}",
+}
+conn.request("GET", path, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### secrets-hidden
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/s")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+    "X-Secret": "<redacted>",
+    "X-Ref": "{{token}}",
+    "Authorization": "Bearer <token>",
+}
+conn.request("GET", path, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### oauth2
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/me")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+    "Authorization": "Bearer <access_token>",
+}
+conn.request("GET", path, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()

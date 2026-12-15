@@ -1,0 +1,8 @@
+name: c-libcurl
+kind: snippet
+language: c
+title: "C (libcurl)"
+description: "C (libcurl) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.c

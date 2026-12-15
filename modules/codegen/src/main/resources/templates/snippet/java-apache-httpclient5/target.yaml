@@ -1,0 +1,8 @@
+name: java-apache-httpclient5
+kind: snippet
+language: java
+title: "Java (Apache HttpClient 5)"
+description: "Java (Apache HttpClient 5) request snippet"
+files:
+  - template: snippet.mustache
+    output: Main.java

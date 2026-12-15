@@ -43,6 +43,11 @@ lh mock run openapi.yaml    --from-examples --port 8080
 lh mock generate ./my-collection -o my.mock.yaml     # the same mock as a file you can edit
 ```
 
+In the desktop app the Mocks view has **Mock from examples…**: *From this collection's saved examples*, or *From a file
+(OpenAPI, Postman, Insomnia)…*. It runs the same code as `lh mock generate` (`lh.mock.ExampleCollections`) and writes
+`mocks/<name>-examples.mock.yaml` into the open collection (never over an existing file; a second run adds `-2`), then lists
+and selects it. What was left out (requests without examples) is mentioned in the message line.
+
 * Every HTTP request that has at least one saved example becomes a route; requests without examples are listed as notes.
 * The path is the request URL without scheme, host and base-URL variable. `:id`, `{id}` and `{{id}}` segments match anything;
   a literal path (`/pets/mine`) wins over a parameterized one (`/pets/{id}`).
@@ -82,6 +87,14 @@ or on the command line, for any mock: `--tls`, or `--tls-cert server.pem --tls-k
   `lh run --insecure` skips verification for one run. See [tls.md](tls.md).
 * Keys in the legacy `BEGIN RSA PRIVATE KEY` format or encrypted keys are refused with a message that says how to proceed.
 
+## TCP and UDP mocks: server-role sessions
+
+A negotiation session with `role: server` is a mock of a TCP/UDP peer (SMTP greeting, a binary handshake, a misbehaving device).
+`lh mock run|start <file>` and the desktop Mocks view serve it like any other mock (`lh mock status|logs|stop`, hot reload,
+one log entry per client), with fault-injection steps (`delay`, `drop`, `garbage`, `truncate`, `slow-write`). The file is a
+session request (`protocol: session`) or a `*.mock.yaml` with a `session:` block instead of `routes:`. See
+[negotiation.md](negotiation.md#server-role-sessions-as-mocks).
+
 ## Mock identity provider
 
 ```yaml
@@ -104,6 +117,8 @@ users:
 lh mock idp --config idp.yaml             # prints every endpoint, serves until Ctrl+C, logs each request
 lh mock idp --config idp.yaml --detach    # background; shows up in `lh mock status`, stop with `lh mock stop idp`
 lh mock idp                               # defaults: any client id is accepted, no users
+lh mock idp --tls --export-cert idp.pem   # HTTPS with a generated self-signed certificate; clients trust idp.pem (lh run --cacert idp.pem)
+lh mock idp --tls-cert c.pem --tls-key k.pem   # HTTPS with your own certificate (PKCS#8 key); issuer and endpoints become https://
 ```
 
 It implements discovery, JWKS, authorization code (+PKCE), client credentials, password, refresh, device authorization, JWT
@@ -114,6 +129,7 @@ issued is void. It is a test tool; do not expose it to a network.
 
 ```sh
 lh run ./my-collection --with-idp idp.yaml
+# HTTPS IdP: put `tls: { cert: idp-cert.pem, key: idp-key.pem }` in idp.yaml (paths relative to it) and add --cacert idp-cert.pem
 ```
 
 starts the provider before the run and stops it afterwards. The collection reaches it through variables:

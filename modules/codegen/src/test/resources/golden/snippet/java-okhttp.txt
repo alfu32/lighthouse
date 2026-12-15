@@ -1,0 +1,416 @@
+##### get-simple
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        Request request = new Request.Builder()
+            .url("https://api.example.com/ping")
+            .addHeader("X-Trace", "abc")
+            .method("GET", null)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### get-query-path
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        Request request = new Request.Builder()
+            .url("https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx")
+            .method("GET", null)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### post-json-bearer
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        RequestBody body = RequestBody.create("{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}", MediaType.parse("application/json"));
+        Request request = new Request.Builder()
+            .url("https://api.example.com/orders")
+            .addHeader("X-Custom", "v1")
+            .addHeader("Authorization", "Bearer tok-123")
+            .method("POST", body)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### post-form
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        RequestBody body = new FormBody.Builder()
+            .add("a", "1")
+            .add("b", "x y&z")
+            .add("c", "é")
+            .build();
+        Request request = new Request.Builder()
+            .url("https://api.example.com/login")
+            .method("POST", body)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### multipart
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        RequestBody body = new MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("title", "hello")
+            .addFormDataPart("file", "lh-upload.txt", RequestBody.create(new File("/tmp/lh-upload.txt"), MediaType.parse("text/plain")))
+            .build();
+        Request request = new Request.Builder()
+            .url("https://api.example.com/upload")
+            .method("POST", body)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### put-file
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        RequestBody body = RequestBody.create(new File("/tmp/lh-upload.txt"), MediaType.parse("text/plain"));
+        Request request = new Request.Builder()
+            .url("https://api.example.com/blob")
+            .method("PUT", body)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### basic-auth
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        Request request = new Request.Builder()
+            .url("https://api.example.com/secure")
+            .addHeader("Authorization", "Basic YWRhOnB3LTQ1Ng==")
+            .method("GET", null)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### apikey-query
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        Request request = new Request.Builder()
+            .url("https://api.example.com/data?api_key=key-789")
+            .method("GET", null)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### apikey-header
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        Request request = new Request.Builder()
+            .url("https://api.example.com/data")
+            .addHeader("X-Api-Key", "key-789")
+            .method("GET", null)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### delete-no-body
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        RequestBody body = RequestBody.create(new byte[0], null);
+        Request request = new Request.Builder()
+            .url("https://api.example.com/orders/7")
+            .method("DELETE", body)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### patch-text
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        RequestBody body = RequestBody.create("line1\nline2 'quoted' $HOME `tick`", MediaType.parse("text/plain"));
+        Request request = new Request.Builder()
+            .url("https://api.example.com/orders/7")
+            .method("PATCH", body)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### flags
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+import java.util.concurrent.TimeUnit;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(false)
+            .callTimeout(2500, TimeUnit.MILLISECONDS)
+            .build();
+        Request request = new Request.Builder()
+            .url("https://api.example.com/slow")
+            .method("GET", null)
+            .build();
+        // TLS verification is disabled in the request: configure sslSocketFactory and hostnameVerifier with a trust-all TrustManager (not recommended).
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### unresolved
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        Request request = new Request.Builder()
+            .url("https://api.example.com/x/{{id}}")
+            .addHeader("X-Env", "{{env}}")
+            .method("GET", null)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### secrets-hidden
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        Request request = new Request.Builder()
+            .url("https://api.example.com/s")
+            .addHeader("X-Secret", "<redacted>")
+            .addHeader("X-Ref", "{{token}}")
+            .addHeader("Authorization", "Bearer <token>")
+            .method("GET", null)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### oauth2
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        Request request = new Request.Builder()
+            .url("https://api.example.com/me")
+            .addHeader("Authorization", "Bearer <access_token>")
+            .method("GET", null)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}

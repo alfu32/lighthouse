@@ -1,0 +1,211 @@
+##### get-simple
+import { request } from 'undici';
+
+const { statusCode, body } = await request('https://api.example.com/ping', {
+  method: 'GET',
+  maxRedirections: 10,
+  headers: {
+    'X-Trace': 'abc',
+  },
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### get-query-path
+import { request } from 'undici';
+
+const { statusCode, body } = await request('https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx', {
+  method: 'GET',
+  maxRedirections: 10,
+  headers: {
+  },
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### post-json-bearer
+import { request } from 'undici';
+
+const { statusCode, body } = await request('https://api.example.com/orders', {
+  method: 'POST',
+  maxRedirections: 10,
+  headers: {
+    'X-Custom': 'v1',
+    'Authorization': 'Bearer tok-123',
+    'Content-Type': 'application/json',
+  },
+  body: '{\n  "name": "Ada \\"Lovelace\\"",\n  "price": "$5",\n  "note": "café ✓",\n  "path": "C:\\\\tmp"\n}',
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### post-form
+import { request } from 'undici';
+
+const { statusCode, body } = await request('https://api.example.com/login', {
+  method: 'POST',
+  maxRedirections: 10,
+  headers: {
+    'Content-Type': 'application/x-www-form-urlencoded',
+  },
+  body: new URLSearchParams([
+    ['a', '1'],
+    ['b', 'x y&z'],
+    ['c', 'é'],
+  ]).toString(),
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### multipart
+import { request, FormData } from 'undici';
+import { readFile } from 'node:fs/promises';
+
+const form = new FormData();
+form.append('title', 'hello');
+form.append('file', new Blob([await readFile('/tmp/lh-upload.txt')], { type: 'text/plain' }), 'lh-upload.txt');
+
+const { statusCode, body } = await request('https://api.example.com/upload', {
+  method: 'POST',
+  maxRedirections: 10,
+  headers: {
+  },
+  body: form,
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### put-file
+import { request } from 'undici';
+import { readFile } from 'node:fs/promises';
+
+const { statusCode, body } = await request('https://api.example.com/blob', {
+  method: 'PUT',
+  maxRedirections: 10,
+  headers: {
+    'Content-Type': 'text/plain',
+  },
+  body: await readFile('/tmp/lh-upload.txt'),
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### basic-auth
+import { request } from 'undici';
+
+const { statusCode, body } = await request('https://api.example.com/secure', {
+  method: 'GET',
+  maxRedirections: 10,
+  headers: {
+    'Authorization': 'Basic YWRhOnB3LTQ1Ng==',
+  },
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### apikey-query
+import { request } from 'undici';
+
+const { statusCode, body } = await request('https://api.example.com/data?api_key=key-789', {
+  method: 'GET',
+  maxRedirections: 10,
+  headers: {
+  },
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### apikey-header
+import { request } from 'undici';
+
+const { statusCode, body } = await request('https://api.example.com/data', {
+  method: 'GET',
+  maxRedirections: 10,
+  headers: {
+    'X-Api-Key': 'key-789',
+  },
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### delete-no-body
+import { request } from 'undici';
+
+const { statusCode, body } = await request('https://api.example.com/orders/7', {
+  method: 'DELETE',
+  maxRedirections: 10,
+  headers: {
+  },
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### patch-text
+import { request } from 'undici';
+
+const { statusCode, body } = await request('https://api.example.com/orders/7', {
+  method: 'PATCH',
+  maxRedirections: 10,
+  headers: {
+    'Content-Type': 'text/plain',
+  },
+  body: 'line1\nline2 \'quoted\' $HOME `tick`',
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### flags
+import { request, Agent } from 'undici';
+
+const { statusCode, body } = await request('https://api.example.com/slow', {
+  method: 'GET',
+  maxRedirections: 0,
+  bodyTimeout: 2500,
+  headersTimeout: 2500,
+  dispatcher: new Agent({ connect: { rejectUnauthorized: false } }),
+  headers: {
+  },
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### unresolved
+import { request } from 'undici';
+
+const { statusCode, body } = await request('https://api.example.com/x/{{id}}', {
+  method: 'GET',
+  maxRedirections: 10,
+  headers: {
+    'X-Env': '{{env}}',
+  },
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### secrets-hidden
+import { request } from 'undici';
+
+const { statusCode, body } = await request('https://api.example.com/s', {
+  method: 'GET',
+  maxRedirections: 10,
+  headers: {
+    'X-Secret': '<redacted>',
+    'X-Ref': '{{token}}',
+    'Authorization': 'Bearer <token>',
+  },
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### oauth2
+import { request } from 'undici';
+
+const { statusCode, body } = await request('https://api.example.com/me', {
+  method: 'GET',
+  maxRedirections: 10,
+  headers: {
+    'Authorization': 'Bearer <access_token>',
+  },
+});
+console.log(statusCode);
+console.log(await body.text());

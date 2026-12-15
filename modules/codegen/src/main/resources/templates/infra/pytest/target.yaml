@@ -1,0 +1,12 @@
+name: pytest
+kind: infra
+language: python
+title: pytest + httpx API tests
+description: One pytest test per collection request, with its assertions translated (status, header, JSON path, body); needs API_BASE_URL and optionally ACCESS_TOKEN.
+files:
+  - template: test_api.py.mustache
+    output: tests/test_api.py
+  - template: requirements.txt.mustache
+    output: tests/requirements.txt
+  - template: README.md.mustache
+    output: tests/README.md

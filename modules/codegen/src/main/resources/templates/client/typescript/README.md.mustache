@@ -26,6 +26,24 @@ const res = await auth.fetch('https://api.example.com/orders');
 Browser apps are public clients: do not ship a client secret.
 {{/hasAuthorizationCode}}
 
+## Typed functions
+
+`src/api.ts` has one function per request of the collection, grouped by folder; path parameters, `{{variables}}` in query
+strings and headers and the JSON body are arguments, the response is the parsed JSON (or text). Base URL: `API_BASE_URL`
+(default `{{baseUrl}}`).
+
+```ts
+import { apiFromEnv } from './src/node';
+const api = apiFromEnv();
+{{#sample}}
+await api.{{group}}.{{fn}}({{#requiredArgs}}...{{^-last}}, {{/-last}}{{/requiredArgs}}); // {{method}} {{path}}
+{{/sample}}
+```
+
+Code between `// <lh:keep id=request-...>` markers inside a function (it can change `query` and `headers`) survives
+`lh gen client`. Without a collection the functions come from the definition's operations; pass `--collection <dir>` for
+all parameters and bodies.
+
 ## Test
 
 ```

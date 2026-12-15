@@ -1,0 +1,8 @@
+name: go-resty
+kind: snippet
+language: go
+title: "Go (resty)"
+description: "Go (resty) request snippet"
+files:
+  - template: snippet.mustache
+    output: main.go

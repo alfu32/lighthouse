@@ -1,0 +1,209 @@
+##### get-simple
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("GET"), sttp.model.Uri.unsafeParse("https://api.example.com/ping"))
+  .header("X-Trace", "abc")
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### get-query-path
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("GET"), sttp.model.Uri.unsafeParse("https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx"))
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### post-json-bearer
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("POST"), sttp.model.Uri.unsafeParse("https://api.example.com/orders"))
+  .header("X-Custom", "v1")
+  .header("Authorization", "Bearer tok-123")
+  .header("Content-Type", "application/json")
+  .body("{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}")
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### post-form
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("POST"), sttp.model.Uri.unsafeParse("https://api.example.com/login"))
+  .header("Content-Type", "application/x-www-form-urlencoded")
+  .body(Map(
+    "a" -> "1",
+    "b" -> "x y&z",
+    "c" -> "é"
+  ))
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### multipart
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("POST"), sttp.model.Uri.unsafeParse("https://api.example.com/upload"))
+  .multipartBody(
+    multipart("title", "hello"),
+    multipartFile("file", java.io.File("/tmp/lh-upload.txt")).fileName("lh-upload.txt").contentType("text/plain")
+  )
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### put-file
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("PUT"), sttp.model.Uri.unsafeParse("https://api.example.com/blob"))
+  .header("Content-Type", "text/plain")
+  .body(java.io.File("/tmp/lh-upload.txt"))
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### basic-auth
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("GET"), sttp.model.Uri.unsafeParse("https://api.example.com/secure"))
+  .header("Authorization", "Basic YWRhOnB3LTQ1Ng==")
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### apikey-query
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("GET"), sttp.model.Uri.unsafeParse("https://api.example.com/data?api_key=key-789"))
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### apikey-header
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("GET"), sttp.model.Uri.unsafeParse("https://api.example.com/data"))
+  .header("X-Api-Key", "key-789")
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### delete-no-body
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("DELETE"), sttp.model.Uri.unsafeParse("https://api.example.com/orders/7"))
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### patch-text
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("PATCH"), sttp.model.Uri.unsafeParse("https://api.example.com/orders/7"))
+  .header("Content-Type", "text/plain")
+  .body("line1\nline2 'quoted' $HOME `tick`")
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### flags
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+import scala.concurrent.duration.*
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("GET"), sttp.model.Uri.unsafeParse("https://api.example.com/slow"))
+  .followRedirects(false)
+  .readTimeout(2500.milliseconds)
+  // TLS verification is disabled in the request: build the backend with a trust-all SSLContext (not recommended).
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### unresolved
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("GET"), sttp.model.Uri.unsafeParse("https://api.example.com/x/{{id}}"))
+  .header("X-Env", "{{env}}")
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### secrets-hidden
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("GET"), sttp.model.Uri.unsafeParse("https://api.example.com/s"))
+  .header("X-Secret", "<redacted>")
+  .header("X-Ref", "{{token}}")
+  .header("Authorization", "Bearer <token>")
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### oauth2
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("GET"), sttp.model.Uri.unsafeParse("https://api.example.com/me"))
+  .header("Authorization", "Bearer <access_token>")
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))

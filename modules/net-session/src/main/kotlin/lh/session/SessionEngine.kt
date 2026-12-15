@@ -41,7 +41,7 @@ class SessionEngine : ProtocolEngine {
         send(ExecEvent.Started(req.name))
         val raw = req.session
         if (raw == null) { send(ExecEvent.Failed("request '${req.name}' has protocol 'session' but no 'session' section")); return@channelFlow }
-        val spec = try { ProtocolLibrary.resolve(raw).let { it.copy(tls = SessionInterpreter.withPolicy(it.tls, request.tls)) } } catch (e: Exception) {
+        val spec = try { ProtocolLibrary.resolve(raw) } catch (e: Exception) {
             send(ExecEvent.Failed(e.message ?: "invalid session")); return@channelFlow
         }
         val listener = object : SessionListener {
@@ -53,7 +53,7 @@ class SessionEngine : ProtocolEngine {
             override fun onTest(name: String, passed: Boolean, message: String?) { out.trySendBlocking(ExecEvent.TestResult(name, passed, message)) }
             override fun cancelled(): Boolean = !out.isActive
         }
-        val r = withContext(Dispatchers.IO) { SessionInterpreter(spec, listener).run() }
+        val r = withContext(Dispatchers.IO) { SessionInterpreter(spec, listener, policy = request.tls).run() }
         if (r.cancelled) return@channelFlow
         if (r.transcript.entries.isNotEmpty()) send(ExecEvent.Log("debug", r.transcript.render()))
         if (!r.ok) {

@@ -52,6 +52,18 @@ class ImportAndPaletteTest {
     }
 
     @Test
+    fun importsAHarCaptureWithOptions() {
+        val c = newController(tempDir())
+        val har = """{"log":{"entries":[
+            {"_resourceType":"fetch","request":{"method":"GET","url":"https://a.example.test/api/x","headers":[]},"response":{"status":200,"headers":[],"content":{"mimeType":"application/json","text":"{}"}}},
+            {"_resourceType":"image","request":{"method":"GET","url":"https://a.example.test/i.png","headers":[]},"response":{"status":200,"headers":[],"content":{"mimeType":"image/png"}}}]}}"""
+        val src = tempDir().resolve("c.har").also { Files.writeString(it, har) }
+        assertEquals("HAR (HTTP Archive)", c.detectImport(src))
+        assertEquals(1, c.importFrom(src, ImportTarget.NewCollection(tempDir("imp-"))).requests)
+        assertEquals(2, c.importFrom(src, ImportTarget.NewCollection(tempDir("imp-")), lh.importers.HarOptions(includeStatic = true)).requests)
+    }
+
+    @Test
     fun unknownFormatsAreReportedNotCrashed() {
         val c = newController(tempDir())
         val src = tempDir().resolve("junk.txt").also { Files.writeString(it, "nothing useful") }

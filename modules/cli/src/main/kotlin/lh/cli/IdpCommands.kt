@@ -19,13 +19,19 @@ class MockIdpCommand : CliktCommand(name = "idp") {
     private val detach by option("--detach", help = "run in the background; manage with `lh mock status|stop|logs`").flag()
     private val name by option("--name", help = "name in the background registry").default("idp")
     private val daemon by option("--daemon", help = "register in the background registry (used by --detach)").flag()
+    private val tls by option("--tls", help = "serve HTTPS with a generated self-signed certificate (issuer and endpoints become https://)").flag()
+    private val tlsCert by option("--tls-cert", help = "serve HTTPS with this PEM certificate (chain)").path(mustExist = true, canBeDir = false)
+    private val tlsKey by option("--tls-key", help = "unencrypted PKCS#8 private key for --tls-cert").path(mustExist = true, canBeDir = false)
+    private val exportCert by option("--export-cert", help = "write the served certificate (PEM) to this file so clients can trust it (lh run --cacert FILE)").path()
+
+    private fun tlsOptions() = IdpTlsOptions(tls, tlsCert, tlsKey, exportCert).takeIf { it.any || it.exportCert != null }
 
     override fun run() {
-        if (detach) { IdpService.start(config, port, name, System.out); return }
+        if (detach) { IdpService.start(config, port, name, System.out, tlsOptions = tlsOptions()); return }
         val stop = CountDownLatch(1); val done = CountDownLatch(1)
         val hook = Thread({ stop.countDown(); done.await(5, TimeUnit.SECONDS) }, "lh-shutdown")
         Runtime.getRuntime().addShutdownHook(hook)
-        val code = try { IdpService.serve(config, port, name, System.out, System.err, stop, daemon, done = done) } finally { runCatching { Runtime.getRuntime().removeShutdownHook(hook) } }
+        val code = try { IdpService.serve(config, port, name, System.out, System.err, stop, daemon, done = done, tlsOptions = tlsOptions()) } finally { runCatching { Runtime.getRuntime().removeShutdownHook(hook) } }
         if (code != 0) throw ProgramResult(code)
     }
 }

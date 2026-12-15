@@ -1,0 +1,123 @@
+package {{package}};
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpResponse;
+import io.micronaut.http.client.HttpClient;
+import io.micronaut.http.client.annotation.Client;
+import io.micronaut.http.client.exceptions.HttpClientResponseException;
+import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
+import io.micronaut.test.support.TestPropertyProvider;
+import jakarta.inject.Inject;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+
+@MicronautTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class ApiTest implements TestPropertyProvider {
+    static final String ISS = "https://idp.test/realms/test";
+    static final String AUD = "test-audience";
+    static RSAKey signing;
+    static RSAKey other;
+
+    /** Generates the test keys and serves their public half as a static JWKS file. */
+    @Override
+    public Map<String, String> getProperties() {
+        try {
+            signing = new RSAKeyGenerator(2048).keyID("k1").generate();
+            other = new RSAKeyGenerator(2048).keyID("k1").generate();
+            Path file = Files.createTempFile("jwks", ".json");
+            Files.writeString(file, new JWKSet(signing.toPublicJWK()).toString());
+            return Map.of(
+                "micronaut.security.token.jwt.signatures.jwks-static.test.path", "file:" + file,
+                "micronaut.security.token.jwt.signatures.jwks.idp.url", "",
+                "micronaut.security.token.jwt.claims-validators.issuer", ISS,
+                "micronaut.security.token.jwt.claims-validators.audience", AUD);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Inject
+    @Client("/")
+    HttpClient client;
+
+    record Op(String method, String path, List<String> scopes, List<String> roles, boolean isPublic) {}
+
+    static final List<Op> OPERATIONS = List.of(
+{{#routes}}
+        new Op("{{method}}", "{{path}}"{{#pathParams}}.replace("{{placeholder}}", "1"){{/pathParams}}, List.of({{scopesJson}}), List.of({{rolesJson}}), {{public}}){{^-last}},{{/-last}}
+{{/routes}}
+    );
+
+    static String token(String scope, List<String> roles, String iss, String aud, long expiresInMs, RSAKey key) throws Exception {
+        JWTClaimsSet.Builder c = new JWTClaimsSet.Builder().issuer(iss).subject("u1").claim("scope", scope).expirationTime(new Date(System.currentTimeMillis() + expiresInMs));
+        if (aud != null) c.audience(aud);
+        if (!roles.isEmpty()) c.claim("realm_access", Map.of("roles", roles));
+        SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("k1").build(), c.build());
+        jwt.sign(new RSASSASigner(key));
+        return jwt.serialize();
+    }
+
+    int status(Op op, String token) {
+        try {
+            HttpRequest<?> req = HttpRequest.create(io.micronaut.http.HttpMethod.parse(op.method()), op.path());
+            if (token != null) req = req.header("Authorization", "Bearer " + token);
+            HttpResponse<String> res = client.toBlocking().exchange(req, String.class);
+            return res.getStatus().getCode();
+        } catch (HttpClientResponseException e) {
+            return e.getStatus().getCode();
+        }
+    }
+
+    @Test
+    void healthIsPublic() {
+        assertEquals(200, client.toBlocking().exchange(HttpRequest.GET("/health"), String.class).getStatus().getCode());
+    }
+
+    @Test
+    void missingTokenIs401() {
+        for (Op op : OPERATIONS) if (!op.isPublic()) assertEquals(401, status(op, null), op.path());
+    }
+
+    @Test
+    void validTokenWithRequiredScopeAndRolePasses() throws Exception {
+        for (Op op : OPERATIONS) assertEquals(200, status(op, token(String.join(" ", op.scopes()), op.roles(), ISS, AUD, 300_000, signing)), op.path());
+    }
+
+    @Test
+    void missingScopeOrRoleIs403() throws Exception {
+        for (Op op : OPERATIONS) {
+            if (op.isPublic()) continue;
+            if (!op.scopes().isEmpty()) assertEquals(403, status(op, token("unrelated", op.roles(), ISS, AUD, 300_000, signing)), op.path());
+            if (!op.roles().isEmpty()) assertEquals(403, status(op, token(String.join(" ", op.scopes()), List.of(), ISS, AUD, 300_000, signing)), op.path());
+        }
+    }
+
+    @Test
+    void badTokensAreRejected() throws Exception {
+        Op op = OPERATIONS.stream().filter(o -> !o.isPublic()).findFirst().orElse(null);
+        if (op == null) return;
+        String scope = String.join(" ", op.scopes());
+        assertEquals(401, status(op, token(scope, op.roles(), ISS, AUD, -3_600_000, signing)));
+        assertEquals(401, status(op, token(scope, op.roles(), "https://evil.test", AUD, 300_000, signing)));
+        assertEquals(401, status(op, token(scope, op.roles(), ISS, "someone-else", 300_000, signing)));
+        assertEquals(401, status(op, token(scope, op.roles(), ISS, AUD, 300_000, other)));
+        assertTrue(status(op, "not.a.jwt") == 401);
+    }
+}

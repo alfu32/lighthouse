@@ -64,8 +64,8 @@ class AuthSchemesUiTest {
             }
             return null
         }
-        val type = find(panel, JComboBox::class.java) { it.itemCount == 11 }!!
-        assertEquals(listOf("Digest", "AWS Signature", "OAuth 1.0", "NTLM", "Hawk"), (6..10).map { type.getItemAt(it) })
+        val type = find(panel, JComboBox::class.java) { it.itemCount == 13 }!!
+        assertEquals(listOf("Digest", "AWS Signature", "OAuth 1.0", "NTLM", "Hawk", "Akamai EdgeGrid", "Atlassian ASAP"), (6..12).map { type.getItemAt(it) })
         type.selectedIndex = 7
         assertEquals(AuthSpec.AwsV4("", ""), out.last())
         find(panel, JTextField::class.java) { it.name == "auth.service" }!!.text = "s3"

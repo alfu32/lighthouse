@@ -69,6 +69,7 @@ class ScriptSession(private val engine: ScriptEngine, private val options: Sessi
         put("vars", JSON.encodeToJsonElement(VariableLayers.serializer(), c.layers ?: VariableLayers.from(c.variables)))
         c.request?.let { put("request", JSON.encodeToJsonElement(RequestView.serializer(), it)) }
         c.response?.let { put("response", JSON.encodeToJsonElement(ResponseView.serializer(), it)) }
+        c.aiToolCall?.let { put("aiToolCall", JSON.encodeToJsonElement(AiToolCallInfo.serializer(), it)) }
         put("cookies", JsonObject(c.cookies.mapValues { JsonPrimitive(it.value) }))
         put("processEnv", JsonObject(options.processEnv.mapValues { JsonPrimitive(it.value) }))
         put("entropy", JsonArray(ByteArray(1024).also(random::nextBytes).map { JsonPrimitive(it.toInt() and 0xff) }))
@@ -107,6 +108,8 @@ class ScriptSession(private val engine: ScriptEngine, private val options: Sessi
             ok = err == null, tests = tests, variables = vars, layers = layers, changes = changes, request = request ?: c.request, nextRequest = next,
             skipRequest = o["skipRequest"]?.jsonPrimitive?.booleanOrNull ?: false, cookieChanges = cookieChanges, console = console, error = err,
             unhandledErrors = (o["errors"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content },
+            aiToolResult = (o["aiToolResult"] as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull,
+            aiToolFailed = (o["aiToolResult"] as? JsonObject)?.get("failed")?.jsonPrimitive?.booleanOrNull ?: false,
         )
     }
 

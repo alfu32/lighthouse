@@ -1,0 +1,63 @@
+{{#hasAuthNote}}
+// {{{authNote}}}
+{{/hasAuthNote}}
+#include <iostream>
+{{#isFile}}
+#include <fstream>
+#include <iterator>
+#include <string>
+{{/isFile}}
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"{{#dq}}{{url}}{{/dq}}"});
+    session.SetHeader(cpr::Header{
+{{#headers}}
+        {"{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}"},
+{{/headers}}
+{{#contentType}}
+        {"Content-Type", "{{#dq}}{{contentType}}{{/dq}}"},
+{{/contentType}}
+    });
+{{#isText}}
+    session.SetBody(cpr::Body{"{{#dq}}{{body}}{{/dq}}"});
+{{/isText}}
+{{#isForm}}
+    session.SetPayload(cpr::Payload{
+{{#form}}
+        {"{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}"},
+{{/form}}
+    });
+{{/isForm}}
+{{#isMultipart}}
+    session.SetMultipart(cpr::Multipart{
+{{#parts}}
+{{#isFile}}
+        {"{{#dq}}{{name}}{{/dq}}", cpr::File{"{{#dq}}{{filePath}}{{/dq}}"{{#hasContentType}}, "{{#dq}}{{fileName}}{{/dq}}"{{/hasContentType}}}{{#hasContentType}}, "{{#dq}}{{contentType}}{{/dq}}"{{/hasContentType}}},
+{{/isFile}}
+{{^isFile}}
+        {"{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}"},
+{{/isFile}}
+{{/parts}}
+    });
+{{/isMultipart}}
+{{#isFile}}
+    std::ifstream in("{{#dq}}{{filePath}}{{/dq}}", std::ios::binary);
+    std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    session.SetBody(cpr::Body{data});
+{{/isFile}}
+{{#noRedirects}}
+    session.SetRedirect(cpr::Redirect(false));
+{{/noRedirects}}
+{{#hasTimeout}}
+    session.SetTimeout(cpr::Timeout{ {{timeoutMs}} });
+{{/hasTimeout}}
+{{#insecure}}
+    session.SetVerifySsl(cpr::VerifySsl(false));
+{{/insecure}}
+    cpr::Response response = session.{{methodPascal}}();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}

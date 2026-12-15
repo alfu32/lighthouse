@@ -86,6 +86,12 @@ object ProtoBadge {
         "websocket" -> Color(0x8250df)
         "sse" -> Color(0xbc4c00)
         "net" -> Color(0x57606a)
+        "session" -> Color(0x6639ba)
+        "mcp" -> Color(0x0969da)
+        "ai" -> Color(0xc2410c)
+        "socketio" -> Color(0x1b7c83)
+        "soap" -> Color(0x953800)
+        "mqtt" -> Color(0x116329)
         else -> Color(0x1a7f37)
     }
 
@@ -96,7 +102,7 @@ object ProtoBadge {
     fun ofBadge(badge: String): Color? = when (badge) {
         "GQL" -> color("graphql"); "gRPC" -> color("grpc"); "WS" -> color("websocket"); "SSE" -> color("sse")
         "TCP", "TLS", "UDP" -> color("net")
-        else -> null
+        else -> Protocols.all.firstOrNull { it.badge == badge && it.id != "http" }?.let { color(it.id) }
     }
 
     fun hex(c: Color): String = "#%06x".format(c.rgb and 0xffffff)
@@ -108,6 +114,9 @@ object ProtoBadge {
         toolTipText = Protocols.info(protocol).label
     }
 }
+
+/** Where an editor's trust failures come from and how to try again once the certificate is trusted (see [ProtoPanel.tlsFailureSource]). */
+class TlsFailureSource(val failures: kotlinx.coroutines.flow.Flow<lh.exec.TlsFailure?>, val retry: () -> Unit)
 
 /**
  * Shared skeleton of the protocol editors: name, address bar, Send/Save, notice line and the tabs every protocol has (headers,
@@ -130,6 +139,8 @@ abstract class ProtoPanel(
     protected val sendButton = JButton("Send").apply { name = "proto-send"; putClientProperty("JButton.buttonType", "roundRect"); toolTipText = "Ctrl+Enter" }
     private val saveButton = JButton("Save").apply { toolTipText = "Save (Ctrl+S)" }
     private val noticeLabel = JLabel(" ").apply { name = "proto-notice"; foreground = Color(0xcf222e); isVisible = false }
+    /** The "certificate not trusted" card of this editor (connect, schema load or discovery failed on trust); see [tlsFailureSource]. */
+    val tlsHost = lh.app.ui.TlsFailureHost(controller)
     protected val tabs = JTabbedPane().apply { name = "proto-tabs" }
 
     private val headersEditor = KeyValueEditor(KvKind.HEADERS, keyHeader = "Header")
@@ -156,6 +167,8 @@ abstract class ProtoPanel(
     /** Called after every draft change, with [updating] set: refresh whatever [text]/[editor] bindings do not cover. */
     protected open fun renderSpec(r: Request) {}
     protected open fun sendLabel(): String = "Send"
+    /** Failures of this editor's own connections (interactive session, schema load, discovery) that were certificate trust problems; null when it has none. */
+    protected open fun tlsFailureSource(): TlsFailureSource? = null
 
     // ---- bindings ---------------------------------------------------------------------------------------------------------
 
@@ -229,6 +242,7 @@ abstract class ProtoPanel(
         varsTable.onChange = { rows -> edit { it.copy(vars = rows) } }
         kvEditors += varsTable
         tabs.addTab("Variables", JSplitPane(JSplitPane.VERTICAL_SPLIT, varsTable, inheritedVars).apply { resizeWeight = 0.55; border = null })
+        tabs.addTab("TLS", lh.app.ui.TlsRequestPanel(controller, tab))
     }
 
     /** Call last in the subclass constructor: lays the panel out and starts following the draft. */
@@ -242,6 +256,7 @@ abstract class ProtoPanel(
         top.add(nameField, gbc(0, 0, 1.0, bar.size))
         bar.forEachIndexed { i, (c, w) -> top.add(c, gbc(i, 1, w)) }
         top.add(noticeLabel, gbc(0, 2, 1.0, bar.size))
+        top.add(tlsHost, gbc(0, 3, 1.0, bar.size))
         add(top, BorderLayout.NORTH)
         add(tabs, BorderLayout.CENTER)
 
@@ -250,13 +265,17 @@ abstract class ProtoPanel(
         sendButton.addActionListener { sendOrCancel() }
 
         val support = VariableSupport({ vars }, { controller.secrets.session(tab.collectionRoot) })
+        support.inspector = lh.app.vm.VariableInspector(controller, lh.app.vm.VarSite.OfRequest(tab))
+        lh.app.ui.VariableUi.attach(this, support)
         hooked.forEach { it.setVariableHook(support.hook); if (it.onHoverInfoRequested == null) it.onHoverInfoRequested = support.hover }
         kvEditors.forEach { it.setVariableSupport(support.hook, support.hover) }
         variableHover = support.hover
 
+        tlsFailureSource()?.let { src -> src.failures.collectOnEdt(controller.scope) { f -> tlsHost.show(f, tab) { commitEdits(); src.retry() } } }
         tab.state.collectOnEdt(controller.scope) { render(it.draft) }
         tab.response.collectOnEdt(controller.scope) { refreshSendButton() }
         controller.workspace.activeEnvironments.collectOnEdt(controller.scope) { render(tab.draft) }
+        controller.variablesVersion.collectOnEdt(controller.scope) { render(tab.draft); lh.app.ui.VariableUi.refreshAll() }
         controller.workspace.collections.collectOnEdt(controller.scope) { render(tab.draft) }
     }
 
@@ -417,7 +436,11 @@ open class ProtoResponsePanel(protected val controller: AppController, protected
     val views = JTabbedPane().apply { name = "proto-response-tabs" }
     val standard = ResponsePanel(controller, tab)
 
-    init { add(views, BorderLayout.CENTER) }
+    init {
+        add(views, BorderLayout.CENTER)
+        // a run that failed on certificate trust: the card lives in the standard viewer, so show that tab
+        tab.response.collectOnEdt(controller.scope) { r -> if (r is ResponseState.Failed && r.tls != null) select(standard) }
+    }
 
     /** Adds the standard viewer as the tab titled [title]. */
     protected fun addStandard(title: String = "Response") { views.addTab(title, standard) }

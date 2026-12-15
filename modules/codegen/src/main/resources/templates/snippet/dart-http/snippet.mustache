@@ -1,0 +1,51 @@
+{{#hasAuthNote}}
+// {{{authNote}}}
+{{/hasAuthNote}}
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+{{#isMultipart}}
+  final request = http.MultipartRequest('{{method}}', Uri.parse('{{#dart}}{{url}}{{/dart}}'));
+{{#parts}}
+{{#isFile}}
+  request.files.add(await http.MultipartFile.fromPath('{{#dart}}{{name}}{{/dart}}', '{{#dart}}{{filePath}}{{/dart}}', filename: '{{#dart}}{{fileName}}{{/dart}}'));
+{{/isFile}}
+{{^isFile}}
+  request.fields['{{#dart}}{{name}}{{/dart}}'] = '{{#dart}}{{value}}{{/dart}}';
+{{/isFile}}
+{{/parts}}
+{{/isMultipart}}
+{{^isMultipart}}
+  final request = http.Request('{{method}}', Uri.parse('{{#dart}}{{url}}{{/dart}}'));
+{{/isMultipart}}
+{{#noRedirects}}
+  request.followRedirects = false;
+{{/noRedirects}}
+{{#headers}}
+  request.headers['{{#dart}}{{name}}{{/dart}}'] = '{{#dart}}{{value}}{{/dart}}';
+{{/headers}}
+{{#contentType}}
+  request.headers['Content-Type'] = '{{#dart}}{{contentType}}{{/dart}}';
+{{/contentType}}
+{{#isText}}
+  request.body = '{{#dart}}{{body}}{{/dart}}';
+{{/isText}}
+{{#isForm}}
+  request.bodyFields = {
+{{#form}}
+    '{{#dart}}{{name}}{{/dart}}': '{{#dart}}{{value}}{{/dart}}',
+{{/form}}
+  };
+{{/isForm}}
+{{#isFile}}
+  request.bodyBytes = await File('{{#dart}}{{filePath}}{{/dart}}').readAsBytes();
+{{/isFile}}
+{{#insecure}}
+  // TLS verification is disabled in the request: create the client with HttpClient()..badCertificateCallback = (cert, host, port) => true and wrap it in IOClient (not recommended).
+{{/insecure}}
+  final streamed = await request.send(){{#hasTimeout}}.timeout(const Duration(milliseconds: {{timeoutMs}})){{/hasTimeout}};
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}

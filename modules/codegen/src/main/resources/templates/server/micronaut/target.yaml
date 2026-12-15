@@ -1,0 +1,26 @@
+name: micronaut
+kind: server
+language: java
+title: Micronaut (Java)
+description: Resource server on micronaut-security-jwt (JWKS, issuer, audience) with per-operation scope/role annotations, problem+json errors, CORS and /health.
+options:
+  package: com.example.api
+files:
+  - template: pom.xml.mustache
+    output: pom.xml
+  - template: Application.java.mustache
+    output: "src/main/java/{{pkgPath}}/Application.java"
+  - template: ApiController.java.mustache
+    output: "src/main/java/{{pkgPath}}/ApiController.java"
+  - template: Access.java.mustache
+    output: "src/main/java/{{pkgPath}}/Access.java"
+  - template: AccessFilter.java.mustache
+    output: "src/main/java/{{pkgPath}}/AccessFilter.java"
+  - template: application.yml.mustache
+    output: src/main/resources/application.yml
+  - template: ApiTest.java.mustache
+    output: "src/test/java/{{pkgPath}}/ApiTest.java"
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example

@@ -20,6 +20,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import lh.script.ScriptEngine
+import lh.session.ProtocolLibrary
 
 /** A mock could not be started; [message] is written for end users and includes remedies. */
 class MockStartException(message: String, cause: Throwable? = null, val suggestedPort: Int? = null) : RuntimeException(message, cause)
@@ -178,7 +179,7 @@ class MockManager(
     private fun hostsOverlap(a: String, b: String) = a == b || a == "0.0.0.0" || b == "0.0.0.0" || a == "::" || b == "::"
 
     private fun bind(entry: Entry, def: MockDef) {
-        val tlsDef = def.tls?.takeIf { it.enabled }
+        val tlsDef = def.tls?.takeIf { it.enabled } ?: if (def.session != null && SessionMockServer.needsTls(def.session!!)) MockTlsDef() else null
         val material = if (tlsDef == null) null else try {
             // a hot reload that keeps the same tls block keeps the generated certificate (clients already trust it)
             entry.tls?.takeIf { it.generated && tlsDef.cert == null && tlsDef == entry.tlsDef } ?: MockTls.material(tlsDef, def.host, entry.baseDir)
@@ -189,7 +190,8 @@ class MockManager(
         }
         entry.tls = material
         entry.tlsDef = tlsDef
-        val server = (if (material != null) TlsHttpServerFactory(material.context) else serverFactory).create(def.host, def.port, entry.runtime)
+        val server = if (def.session != null) SessionMockServer(def.host, def.port, def.session!!, entry.runtime.log, material?.context)
+            else (if (material != null) TlsHttpServerFactory(material.context) else serverFactory).create(def.host, def.port, entry.runtime)
         try {
             server.start()
         } catch (e: BindException) {
@@ -212,12 +214,14 @@ class MockManager(
         entry.lastError = null
     }
 
+    private fun sessionScheme(s: lh.model.SessionSpec) = s.transport.ifBlank { "tcp" }.lowercase()
+
     private fun freePort(host: String): Int? = runCatching { ServerSocket(0, 1, java.net.InetAddress.getByName(host)).use { it.localPort } }.getOrNull()
 
     private fun statusOf(name: String, e: Entry) = MockStatus(
         name = name, state = e.state, host = e.def.host, port = e.boundPort,
-        baseUrl = if (e.state == MockState.RUNNING) "${if (e.tls != null) "https" else "http"}://${if (e.def.host == "0.0.0.0" || e.def.host == "::") "localhost" else e.def.host}:${e.boundPort}" else null,
-        routes = e.runtime.routeCount, requestsServed = e.runtime.log.total, source = e.source, startedAt = e.startedAt, lastError = e.lastError,
+        baseUrl = if (e.state == MockState.RUNNING) "${e.def.session?.let { sessionScheme(it) } ?: if (e.tls != null) "https" else "http"}://${if (e.def.host == "0.0.0.0" || e.def.host == "::") "localhost" else e.def.host}:${e.boundPort}" else null,
+        routes = e.def.session?.let { ProtocolLibrary.get(it.library.orEmpty())?.session?.states?.size ?: it.states.size } ?: e.runtime.routeCount, requestsServed = e.runtime.log.total, source = e.source, startedAt = e.startedAt, lastError = e.lastError,
         tls = e.tls != null, certificatePem = e.tls?.certificatePem, certificateGenerated = e.tls?.generated == true,
     )
 
@@ -238,14 +242,14 @@ class MockManager(
                 _events.tryEmit(ManagerEvent.ReloadFailed(name, msg))
                 return
             }
-            val needsRebind = e.state != MockState.RUNNING || newDef.host != e.def.host || (newDef.port != 0 && newDef.port != e.boundPort) || newDef.tls?.takeIf { it.enabled } != e.tlsDef
+            val needsRebind = e.state != MockState.RUNNING || newDef.host != e.def.host || (newDef.port != 0 && newDef.port != e.boundPort) || newDef.tls?.takeIf { it.enabled } != e.tlsDef || newDef.session != null
             e.runtime.swap(newDef)
             e.def = newDef
             if (needsRebind) {
                 runCatching { e.server?.close() }
                 e.server = null
                 try {
-                    bind(e, newDef)
+                    bind(e, if (newDef.session != null && newDef.port == 0 && e.boundPort != 0) newDef.copy(port = e.boundPort) else newDef)
                 } catch (t: MockStartException) {
                     _events.tryEmit(ManagerEvent.ReloadFailed(name, t.message ?: "rebind failed"))
                     return

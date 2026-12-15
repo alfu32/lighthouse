@@ -1,0 +1,68 @@
+id: amqp
+name: AMQP 0-9-1 connection probe
+rfc: AMQP 0-9-1 (RabbitMQ spec)
+defaultPort: 5672
+status: handshake
+summary: Protocol header, Connection.Start (server product, version, mechanisms), Start-Ok with PLAIN, Tune, Tune-Ok, Open and a clean Close.
+coverage: Connection setup only, no channels, queues or publishing. PLAIN authentication only (no EXTERNAL, AMQPLAIN); no TLS upgrade (use transport tls for amqps). Server properties are read by pattern (product, version), not by a full field-table decode.
+session:
+  framing: 'length:3,4,be,1'
+  export: [amqp.product, amqp.serverVersion, amqp.mechanisms]
+  params:
+    - {name: username, default: guest}
+    - {name: password, type: secret, default: guest}
+    - {name: vhost, default: /}
+  states:
+    - name: header
+      steps:
+        - {op: send, name: protocol header, encoding: hex, payload: '41 4d 51 50 00 00 09 01'}
+        - op: expect
+          name: Connection.Start
+          hex: '01 00 00 ?? ?? ?? ?? 00 0a 00 0a'
+          otherwise: unexpected
+          onTimeout: silent
+          captures:
+            - {var: amqp.versionMajor, offset: "11", length: "1", as: uint}
+            - {var: amqp.versionMinor, offset: "12", length: "1", as: uint}
+            - {var: amqp.product, regex: 'product[Ss]\x00\x00\x00[\x00-\xff]([^\x00-\x1f]+)'}
+            - {var: amqp.serverVersion, regex: 'version[Ss]\x00\x00\x00[\x00-\xff]([^\x00-\x1f]+)'}
+            - {var: amqp.mechanisms, regex: '\x00\x00\x00[\x00-\xff]([A-Z][A-Z0-9 _-]*)\x00\x00\x00[\x00-\xff][a-z]{2}_[A-Z]{2}[^\x00]*\xce$'}
+        - {op: assert, name: server speaks AMQP 0-9, when: '${amqp.versionMajor} == 0 && ${amqp.versionMinor} == 9', required: true}
+        - {op: assert, name: PLAIN is offered, when: '${amqp.mechanisms} contains PLAIN', required: true, goto: start-ok}
+    - name: start-ok
+      steps:
+        - op: send
+          name: Connection.Start-Ok
+          encoding: template
+          sensitive: true
+          payload: '\x01\x00\x00@{u32(len($p))}@[p]\x00\x0a\x00\x0b\x00\x00\x00\x00\x05PLAIN@{u32(add(len("${username}"),add(len("${password}"),2)))}\x00${username}\x00${password}\x05en_US@[/p]\xce'
+        - op: expect
+          name: Connection.Tune
+          hex: '01 00 00 ?? ?? ?? ?? 00 0a 00 1e'
+          closeOk: true
+          otherwise: server-close
+          captures:
+            - {var: amqp.channelMax, offset: "11", length: "2", as: uint}
+            - {var: amqp.frameMax, offset: "13", length: "4", as: uint}
+            - {var: amqp.heartbeat, offset: "17", length: "2", as: uint}
+        - {op: branch, cases: [{when: 'not ${last.hex}', goto: refused}]}
+        - {op: send, name: Connection.Tune-Ok, encoding: template, payload: '\x01\x00\x00\x00\x00\x00\x0c\x00\x0a\x00\x1f@{u16(${amqp.channelMax|raw})}@{u32(${amqp.frameMax|raw})}\x00\x00\xce'}
+        - {op: send, name: Connection.Open, encoding: template, payload: '\x01\x00\x00@{u32(len($p))}@[p]\x00\x0a\x00\x28@{u8(len("${vhost}"))}${vhost}\x00\x00@[/p]\xce'}
+        - {op: expect, name: Connection.Open-Ok, hex: '01 00 00 ?? ?? ?? ?? 00 0a 00 29', otherwise: server-close, goto: close}
+    - name: close
+      steps:
+        - {op: send, name: Connection.Close, encoding: template, payload: '\x01\x00\x00\x00\x00\x00\x0f\x00\x0a\x00\x32\x00\xc8\x07Goodbye\x00\x00\x00\x00\xce'}
+        - {op: expect, name: Connection.Close-Ok, hex: '01 00 00 ?? ?? ?? ?? 00 0a 00 33', closeOk: true}
+    - name: server-close
+      steps:
+        - {op: match, encoding: hex, value: '${last.hex}', captures: [{var: amqp.error, regex: '\x00\x0a\x00\x32[\x00-\xff]{2}[\x00-\xff]([ -~]+)'}]}
+        - {op: fail, message: 'the broker closed the connection: ${amqp.error}'}
+    - name: refused
+      steps:
+        - {op: fail, message: 'the broker closed the connection after Start-Ok (credentials refused or mechanism PLAIN not accepted)'}
+    - name: silent
+      steps:
+        - {op: fail, message: 'no Connection.Start received: the server may not speak AMQP 0-9-1'}
+    - name: unexpected
+      steps:
+        - {op: fail, message: 'unexpected reply to the protocol header: ${last}'}

@@ -45,7 +45,8 @@ sealed interface WsState {
     data class Reconnecting(val attempt: Int, val delayMs: Long) : WsState
     data object Closing : WsState
     data class Closed(val code: Int, val reason: String, val byPeer: Boolean) : WsState
-    data class Failed(val error: String) : WsState
+    /** [tls] is set when the server's certificate was not trusted (FR-TLS-04): UIs offer to trust it. */
+    data class Failed(val error: String, val tls: lh.exec.TlsFailure? = null) : WsState
 }
 
 /** A frame with its type, for UIs that distinguish text from binary ([ExecEvent.Message] carries bytes only). */
@@ -275,7 +276,7 @@ class WebSocketSession(
         synchronized(lock) {
             if (terminal) return
             terminal = true
-            _state.value = WsState.Failed(error)
+            _state.value = WsState.Failed(error, trust)
         }
         emit(ExecEvent.Failed(error, cause, trust))
         firstOpen.completeExceptionally(WsConnectException(error, cause))
@@ -298,7 +299,7 @@ class WebSocketSession(
         val frame = WsFrame(direction, text, payload, at)
         synchronized(historyList) { historyList.addLast(frame); while (historyList.size > maxHistory) historyList.removeFirst() }
         _frames.tryEmit(frame)
-        _events.tryEmit(ExecEvent.Message(direction, payload, at))
+        _events.tryEmit(ExecEvent.Message(direction, payload, at, mapOf("type" to if (text != null) "text" else "binary")))
     }
 
     private fun emit(e: ExecEvent) { _events.tryEmit(e) }

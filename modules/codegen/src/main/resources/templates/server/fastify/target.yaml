@@ -1,0 +1,22 @@
+name: fastify
+kind: server
+language: typescript
+title: Fastify (TypeScript)
+description: Resource server with JWKS-cached JWT validation (jose), per-operation scope/role guards, problem+json errors, CORS and /health.
+files:
+  - template: security.ts.mustache
+    output: src/security.ts
+  - template: app.ts.mustache
+    output: src/app.ts
+  - template: server.ts.mustache
+    output: src/server.ts
+  - template: api.test.ts.mustache
+    output: test/api.test.ts
+  - template: package.json.mustache
+    output: package.json
+  - template: tsconfig.json.mustache
+    output: tsconfig.json
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example

@@ -1,0 +1,190 @@
+package client
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+)
+
+// DefaultBaseURL is used when API_BASE_URL is not set.
+const DefaultBaseURL = "{{baseUrl}}"
+
+// APIError is returned when the server answers with a status of 400 or more. Body is the parsed JSON or the text.
+type APIError struct {
+	Status int
+	Body   any
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("HTTP %d", e.Status) }
+
+// Transport sends the requests. Token may be nil; it is only called for requests that need one.
+type Transport struct {
+	BaseURL string
+	Token   func(ctx context.Context) (string, error)
+	HTTP    *http.Client
+}
+
+// Call sends one request. Empty query and header values are left out; the body is already encoded.
+func (t *Transport) Call(ctx context.Context, method, path string, query url.Values, headers map[string]string, body []byte, contentType string, useToken bool) (any, error) {
+	q := url.Values{}
+	for k, v := range query {
+		if len(v) > 0 && v[0] != "" {
+			q[k] = v
+		}
+	}
+	var token string
+	if useToken && t.Token != nil {
+		var err error
+		if token, err = t.Token(ctx); err != nil {
+			return nil, err
+		}
+{{#tokenInQuery}}
+		q.Set("{{tokenQueryParam}}", token)
+{{/tokenInQuery}}
+	}
+	target := strings.TrimRight(t.BaseURL, "/") + path
+	if len(q) > 0 {
+		target += "?" + q.Encode()
+	}
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, reader)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range headers {
+		if v != "" {
+			req.Header.Set(k, v)
+		}
+	}
+{{^tokenInQuery}}
+	if token != "" {
+		req.Header.Set("Authorization", "{{tokenHeaderPrefix}} "+token)
+	}
+{{/tokenInQuery}}
+	if body != nil && contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	client := t.HTTP
+	if client == nil {
+		client = &http.Client{Timeout: 30 * time.Second}
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		return nil, err
+	}
+	var parsed any = string(raw)
+	if len(raw) > 0 && strings.Contains(res.Header.Get("Content-Type"), "json") {
+		var v any
+		if json.Unmarshal(raw, &v) == nil {
+			parsed = v
+		}
+	}
+	if res.StatusCode >= 400 {
+		return nil, &APIError{Status: res.StatusCode, Body: parsed}
+	}
+	return parsed, nil
+}
+{{#folders}}
+
+{{^isRoot}}
+// {{className}} groups the requests of the folder "{{path}}".
+{{/isRoot}}
+{{#isRoot}}
+// {{className}} groups the requests that are not in a folder.
+{{/isRoot}}
+type {{className}} struct{ t *Transport }
+{{#requests}}
+
+// {{fnPascal}}: {{method}} {{path}} ({{name}}){{#hasQuery}}. An empty optional argument is left out (or replaced by its default){{/hasQuery}}.
+func (g *{{className}}) {{fnPascal}}(ctx context.Context{{#args}}, {{ident}} {{#isBody}}{{#bodyJson}}any{{/bodyJson}}{{^bodyJson}}string{{/bodyJson}}{{/isBody}}{{^isBody}}string{{/isBody}}{{/args}}) (any, error) {
+	query := url.Values{}
+{{#queryParams}}
+{{#hasDefault}}
+	query.Set("{{#dq}}{{wire}}{{/dq}}", orDefault({{ident}}, "{{#dq}}{{default}}{{/dq}}"))
+{{/hasDefault}}
+{{^hasDefault}}
+	query.Set("{{#dq}}{{wire}}{{/dq}}", {{ident}})
+{{/hasDefault}}
+{{/queryParams}}
+	headers := map[string]string{}
+{{#headerParams}}
+{{#hasDefault}}
+	headers["{{#dq}}{{wire}}{{/dq}}"] = orDefault({{ident}}, "{{#dq}}{{default}}{{/dq}}")
+{{/hasDefault}}
+{{^hasDefault}}
+	headers["{{#dq}}{{wire}}{{/dq}}"] = {{ident}}
+{{/hasDefault}}
+{{/headerParams}}
+{{#hasBody}}
+{{#bodyJson}}
+	payload, err := json.Marshal({{bodyIdent}})
+	if err != nil {
+		return nil, err
+	}
+{{/bodyJson}}
+{{^bodyJson}}
+	payload := []byte({{bodyIdent}})
+{{/bodyJson}}
+{{/hasBody}}
+	path := {{#pathSegments}}{{^-first}} + {{/-first}}{{#isParam}}url.PathEscape({{ident}}){{/isParam}}{{^isParam}}"{{#dq}}{{literal}}{{/dq}}"{{/isParam}}{{/pathSegments}}
+	// <lh:keep id=request-{{group}}-{{fn}}>
+	// </lh:keep>
+	return g.t.Call(ctx, "{{method}}", path, query, headers, {{#hasBody}}payload, "{{#dq}}{{contentType}}{{/dq}}"{{/hasBody}}{{^hasBody}}nil, ""{{/hasBody}}, {{#useToken}}true{{/useToken}}{{^useToken}}false{{/useToken}})
+}
+{{/requests}}
+{{/folders}}
+
+func orDefault(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
+}
+
+// API groups all requests of {{name}}: one field per folder, api.<Folder>.<Function>(ctx, ...).
+type API struct {
+	Transport *Transport
+{{#folders}}
+
+	// {{className}}
+	{{pascal}} *{{className}}
+{{/folders}}
+}
+
+// NewAPI creates the API. baseURL "" uses API_BASE_URL or DefaultBaseURL; token may be nil.
+func NewAPI(baseURL string, token func(ctx context.Context) (string, error), client *http.Client) *API {
+	if baseURL == "" {
+		baseURL = os.Getenv("API_BASE_URL")
+	}
+	if baseURL == "" {
+		baseURL = DefaultBaseURL
+	}
+	t := &Transport{BaseURL: baseURL, Token: token, HTTP: client}
+	return &API{
+		Transport: t,
+{{#folders}}
+
+		{{pascal}}: &{{className}}{t},
+{{/folders}}
+	}
+}
+
+// NewAPIFromOAuth creates the API with tokens from the OAuth client.
+func NewAPIFromOAuth(oauth *OAuthClient, baseURL string) *API {
+	return NewAPI(baseURL, oauth.Token, nil)
+}

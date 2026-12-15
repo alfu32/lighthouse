@@ -1,0 +1,181 @@
+##### get-simple
+require 'faraday'
+
+conn = Faraday.new do |f|
+end
+response = conn.run_request(:get, 'https://api.example.com/ping', nil, {
+  'X-Trace' => 'abc',
+})
+puts response.status
+puts response.body
+
+##### get-query-path
+require 'faraday'
+
+conn = Faraday.new do |f|
+end
+response = conn.run_request(:get, 'https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx', nil, {
+})
+puts response.status
+puts response.body
+
+##### post-json-bearer
+require 'faraday'
+
+conn = Faraday.new do |f|
+end
+response = conn.run_request(:post, 'https://api.example.com/orders', '{
+  "name": "Ada \\"Lovelace\\"",
+  "price": "$5",
+  "note": "café ✓",
+  "path": "C:\\\\tmp"
+}', {
+  'X-Custom' => 'v1',
+  'Authorization' => 'Bearer tok-123',
+  'Content-Type' => 'application/json',
+})
+puts response.status
+puts response.body
+
+##### post-form
+require 'faraday'
+
+conn = Faraday.new do |f|
+  f.request :url_encoded
+end
+response = conn.run_request(:post, 'https://api.example.com/login', [
+  ['a', '1'],
+  ['b', 'x y&z'],
+  ['c', 'é'],
+].to_h, {
+  'Content-Type' => 'application/x-www-form-urlencoded',
+})
+puts response.status
+puts response.body
+
+##### multipart
+require 'faraday'
+require 'faraday/multipart'
+
+conn = Faraday.new do |f|
+  f.request :multipart
+end
+response = conn.run_request(:post, 'https://api.example.com/upload', {
+  'title' => 'hello',
+  'file' => Faraday::Multipart::FilePart.new('/tmp/lh-upload.txt', 'text/plain', 'lh-upload.txt'),
+}, {
+})
+puts response.status
+puts response.body
+
+##### put-file
+require 'faraday'
+
+conn = Faraday.new do |f|
+end
+response = conn.run_request(:put, 'https://api.example.com/blob', File.binread('/tmp/lh-upload.txt'), {
+  'Content-Type' => 'text/plain',
+})
+puts response.status
+puts response.body
+
+##### basic-auth
+require 'faraday'
+
+conn = Faraday.new do |f|
+end
+response = conn.run_request(:get, 'https://api.example.com/secure', nil, {
+  'Authorization' => 'Basic YWRhOnB3LTQ1Ng==',
+})
+puts response.status
+puts response.body
+
+##### apikey-query
+require 'faraday'
+
+conn = Faraday.new do |f|
+end
+response = conn.run_request(:get, 'https://api.example.com/data?api_key=key-789', nil, {
+})
+puts response.status
+puts response.body
+
+##### apikey-header
+require 'faraday'
+
+conn = Faraday.new do |f|
+end
+response = conn.run_request(:get, 'https://api.example.com/data', nil, {
+  'X-Api-Key' => 'key-789',
+})
+puts response.status
+puts response.body
+
+##### delete-no-body
+require 'faraday'
+
+conn = Faraday.new do |f|
+end
+response = conn.run_request(:delete, 'https://api.example.com/orders/7', nil, {
+})
+puts response.status
+puts response.body
+
+##### patch-text
+require 'faraday'
+
+conn = Faraday.new do |f|
+end
+response = conn.run_request(:patch, 'https://api.example.com/orders/7', 'line1
+line2 \'quoted\' $HOME `tick`', {
+  'Content-Type' => 'text/plain',
+})
+puts response.status
+puts response.body
+
+##### flags
+require 'faraday'
+
+conn = Faraday.new do |f|
+  f.options.timeout = 3
+  f.ssl.verify = false
+end
+response = conn.run_request(:get, 'https://api.example.com/slow', nil, {
+})
+puts response.status
+puts response.body
+
+##### unresolved
+require 'faraday'
+
+conn = Faraday.new do |f|
+end
+response = conn.run_request(:get, 'https://api.example.com/x/{{id}}', nil, {
+  'X-Env' => '{{env}}',
+})
+puts response.status
+puts response.body
+
+##### secrets-hidden
+require 'faraday'
+
+conn = Faraday.new do |f|
+end
+response = conn.run_request(:get, 'https://api.example.com/s', nil, {
+  'X-Secret' => '<redacted>',
+  'X-Ref' => '{{token}}',
+  'Authorization' => 'Bearer <token>',
+})
+puts response.status
+puts response.body
+
+##### oauth2
+require 'faraday'
+
+conn = Faraday.new do |f|
+end
+response = conn.run_request(:get, 'https://api.example.com/me', nil, {
+  'Authorization' => 'Bearer <access_token>',
+})
+puts response.status
+puts response.body

@@ -1,0 +1,48 @@
+{{#hasAuthNote}}
+// {{{authNote}}}
+{{/hasAuthNote}}
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("{{#dq}}{{url}}{{/dq}}")
+{
+{{#noRedirects}}
+    FollowRedirects = false,
+{{/noRedirects}}
+{{#hasTimeout}}
+    Timeout = TimeSpan.FromMilliseconds({{timeoutMs}}),
+{{/hasTimeout}}
+{{#insecure}}
+    RemoteCertificateValidationCallback = (sender, certificate, chain, errors) => true,
+{{/insecure}}
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.{{methodPascal}});
+{{#headers}}
+request.AddOrUpdateHeader("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}");
+{{/headers}}
+{{#isText}}
+request.AddStringBody("{{#dq}}{{body}}{{/dq}}", {{#contentType}}"{{#dq}}{{contentType}}{{/dq}}"{{/contentType}}{{^contentType}}"text/plain"{{/contentType}});
+{{/isText}}
+{{#isForm}}
+{{#form}}
+request.AddParameter("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}");
+{{/form}}
+{{/isForm}}
+{{#isMultipart}}
+request.AlwaysMultipartFormData = true;
+{{#parts}}
+{{#isFile}}
+request.AddFile("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{filePath}}{{/dq}}"{{#hasContentType}}, "{{#dq}}{{contentType}}{{/dq}}"{{/hasContentType}});
+{{/isFile}}
+{{^isFile}}
+request.AddParameter("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}");
+{{/isFile}}
+{{/parts}}
+{{/isMultipart}}
+{{#isFile}}
+request.AddStringBody(System.IO.File.ReadAllText("{{#dq}}{{filePath}}{{/dq}}"), {{#contentType}}"{{#dq}}{{contentType}}{{/dq}}"{{/contentType}}{{^contentType}}"application/octet-stream"{{/contentType}});
+{{/isFile}}
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);

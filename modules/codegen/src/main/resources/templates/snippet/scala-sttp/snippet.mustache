@@ -1,0 +1,56 @@
+{{#hasAuthNote}}
+// {{{authNote}}}
+{{/hasAuthNote}}
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+{{#hasTimeout}}
+import scala.concurrent.duration.*
+{{/hasTimeout}}
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("{{method}}"), sttp.model.Uri.unsafeParse("{{#dq}}{{url}}{{/dq}}"))
+{{#headers}}
+  .header("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}")
+{{/headers}}
+{{#contentType}}
+  .header("Content-Type", "{{#dq}}{{contentType}}{{/dq}}")
+{{/contentType}}
+{{#isText}}
+  .body("{{#dq}}{{body}}{{/dq}}")
+{{/isText}}
+{{#isForm}}
+  .body(Map(
+{{#form}}
+    "{{#dq}}{{name}}{{/dq}}" -> "{{#dq}}{{value}}{{/dq}}"{{^-last}},{{/-last}}
+{{/form}}
+  ))
+{{/isForm}}
+{{#isMultipart}}
+  .multipartBody(
+{{#parts}}
+{{#isFile}}
+    multipartFile("{{#dq}}{{name}}{{/dq}}", java.io.File("{{#dq}}{{filePath}}{{/dq}}")).fileName("{{#dq}}{{fileName}}{{/dq}}"){{#hasContentType}}.contentType("{{#dq}}{{contentType}}{{/dq}}"){{/hasContentType}}{{^-last}},{{/-last}}
+{{/isFile}}
+{{^isFile}}
+    multipart("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}"){{^-last}},{{/-last}}
+{{/isFile}}
+{{/parts}}
+  )
+{{/isMultipart}}
+{{#isFile}}
+  .body(java.io.File("{{#dq}}{{filePath}}{{/dq}}"))
+{{/isFile}}
+{{#noRedirects}}
+  .followRedirects(false)
+{{/noRedirects}}
+{{#hasTimeout}}
+  .readTimeout({{timeoutMs}}.milliseconds)
+{{/hasTimeout}}
+{{#insecure}}
+  // TLS verification is disabled in the request: build the backend with a trust-all SSLContext (not recommended).
+{{/insecure}}
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))

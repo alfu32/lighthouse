@@ -1,0 +1,8 @@
+name: wscat
+kind: snippet
+language: shell
+title: "wscat"
+description: "wscat request snippet"
+files:
+  - template: snippet.mustache
+    output: request.sh

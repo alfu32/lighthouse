@@ -3,6 +3,10 @@ package lh.app.ui
 import lh.app.vm.AppController
 import lh.app.vm.KeePassSession
 import lh.app.vm.RefState
+import lh.app.vm.VarSite
+import lh.app.vm.VariableInspector
+import lh.app.vm.VariableStates
+import lh.editor.Completion
 import lh.editor.HoverInfo
 import lh.editor.HoverRequest
 import lh.editor.VariableHook
@@ -24,13 +28,19 @@ class VariableSupport(
     /** Drops any cached evaluation (call after saving settings or switching the environment). */
     fun invalidate() = invalidator()
 
-    val hook: VariableHook = VariableHook(resolver = { name ->
-        if (name.startsWith("kp:", ignoreCase = true)) when (session()?.refState(name)) {
-            RefState.RESOLVED -> VariableState.Resolved
-            RefState.LOCKED -> VariableState.Unknown
-            else -> VariableState.Unresolved
-        } else if (variables().lookup(name) != null) VariableState.Resolved else VariableState.Unresolved
-    })
+    /**
+     * Where the value popover reads and writes (set by the owner of the editors); null = the hover shows a read-only, painted
+     * summary. Create with [VariableInspector] for the tab or scope the editors belong to.
+     */
+    var inspector: VariableInspector? = null
+
+    /** Colour state of `{{name}}` (resolved, unresolved, secret, dynamic, external): the one rule for every editor. */
+    fun stateOf(name: String): VariableState = VariableStates.of(name, variables(), session())
+
+    /** Variables in scope for the `{{` completion (needs [inspector]). */
+    fun completions(prefix: String): List<Completion> = inspector?.completions(prefix).orEmpty()
+
+    val hook: VariableHook = VariableHook(resolver = { name -> stateOf(name) })
 
     val hover: (HoverRequest) -> HoverInfo? = { r ->
         val vars = variables()
@@ -68,6 +78,7 @@ class VariableSupport(
                 cached?.takeIf { now - at < 300_000_000L } ?: controller.frozenScopeVariables(root, folderPath).also { cached = it; at = now }
             }, { controller.secrets.session(root) })
             support.invalidator = { cached = null }
+            support.inspector = VariableInspector(controller, VarSite.OfScope(root, folderPath))
             return support
         }
     }

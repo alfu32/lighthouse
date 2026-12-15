@@ -112,14 +112,17 @@ interface TextImporter : Importer {
 
 object Importers {
     val all: List<Importer> = listOf(
-        BrunoImporter, PostmanEnvironmentImporter, PostmanCollectionImporter, InsomniaImporter, OpenApiImporter, WsdlImporter, CurlImporter,
+        BrunoImporter, HarImporter, PostmanEnvironmentImporter, PostmanCollectionImporter, InsomniaImporter, OpenApiImporter, WsdlImporter, CurlImporter,
     )
 
     fun detect(path: Path): Importer? = all.firstOrNull { runCatching { it.supports(path) }.getOrDefault(false) }
 
-    fun import(path: Path): ImportResult {
+    /** [har] applies only when the file is a HAR capture; other formats ignore it. */
+    fun import(path: Path, har: HarOptions? = null, openApi: OpenApiOptions? = null): ImportResult {
         val importer = detect(path)
             ?: return ImportResult("unknown", diagnostics = listOf(Diagnostic(Severity.ERROR, path.toString(), "unrecognized import format")))
+        if (har != null && importer === HarImporter) return HarImporter.import(path, har)
+        if (openApi != null && importer === OpenApiImporter) return OpenApiImporter.import(path, openApi)
         return importer.import(path)
     }
 }

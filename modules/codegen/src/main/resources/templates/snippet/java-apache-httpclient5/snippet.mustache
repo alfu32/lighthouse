@@ -1,0 +1,89 @@
+{{#hasAuthNote}}
+// {{{authNote}}}
+{{/hasAuthNote}}
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+{{#natDigest}}
+import org.apache.hc.client5.http.auth.AuthScope;
+import org.apache.hc.client5.http.auth.UsernamePasswordCredentials;
+import org.apache.hc.client5.http.impl.auth.BasicCredentialsProvider;
+{{/natDigest}}
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+{{#hasTimeout}}
+import org.apache.hc.core5.util.Timeout;
+{{/hasTimeout}}
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+{{#natDigest}}
+        // Digest is negotiated by the client when the server answers 401 with a Digest challenge.
+        BasicCredentialsProvider credentials = new BasicCredentialsProvider();
+        credentials.setCredentials(new AuthScope(null, -1), new UsernamePasswordCredentials("{{#dq}}{{authUser}}{{/dq}}", "{{#dq}}{{authPass}}{{/dq}}".toCharArray()));
+{{/natDigest}}
+        try (CloseableHttpClient client = {{#natDigest}}HttpClients.custom().setDefaultCredentialsProvider(credentials).build(){{/natDigest}}{{^natDigest}}HttpClients.createDefault(){{/natDigest}}) {
+            HttpUriRequestBase request = new HttpUriRequestBase("{{method}}", java.net.URI.create("{{#dq}}{{url}}{{/dq}}"));
+{{#headers}}
+            request.addHeader("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}");
+{{/headers}}
+{{#isText}}
+            request.setEntity(new StringEntity("{{#dq}}{{body}}{{/dq}}", {{#contentType}}ContentType.parse("{{#dq}}{{contentType}}{{/dq}}"){{/contentType}}{{^contentType}}ContentType.TEXT_PLAIN{{/contentType}}));
+{{/isText}}
+{{#isForm}}
+            request.setEntity(new UrlEncodedFormEntity(List.of(
+{{#form}}
+                new BasicNameValuePair("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}"){{^-last}},{{/-last}}
+{{/form}}
+            ), StandardCharsets.UTF_8));
+{{/isForm}}
+{{#isMultipart}}
+            request.setEntity(MultipartEntityBuilder.create()
+{{#parts}}
+{{#isFile}}
+                .addBinaryBody("{{#dq}}{{name}}{{/dq}}", new File("{{#dq}}{{filePath}}{{/dq}}"), {{#hasContentType}}ContentType.parse("{{#dq}}{{contentType}}{{/dq}}"){{/hasContentType}}{{^hasContentType}}ContentType.APPLICATION_OCTET_STREAM{{/hasContentType}}, "{{#dq}}{{fileName}}{{/dq}}")
+{{/isFile}}
+{{^isFile}}
+                .addTextBody("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}", ContentType.create("text/plain", StandardCharsets.UTF_8))
+{{/isFile}}
+{{/parts}}
+                .build());
+{{/isMultipart}}
+{{#isFile}}
+            request.setEntity(new FileEntity(new File("{{#dq}}{{filePath}}{{/dq}}"), {{#contentType}}ContentType.parse("{{#dq}}{{contentType}}{{/dq}}"){{/contentType}}{{^contentType}}ContentType.APPLICATION_OCTET_STREAM{{/contentType}}));
+{{/isFile}}
+{{#contentType}}
+{{^isText}}
+{{^isForm}}
+{{^isFile}}
+            request.setHeader("Content-Type", "{{#dq}}{{contentType}}{{/dq}}");
+{{/isFile}}
+{{/isForm}}
+{{/isText}}
+{{/contentType}}
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled({{#noRedirects}}false{{/noRedirects}}{{^noRedirects}}true{{/noRedirects}})
+{{#hasTimeout}}
+                .setResponseTimeout(Timeout.ofMilliseconds({{timeoutMs}}))
+{{/hasTimeout}}
+                .build());
+{{#insecure}}
+            // TLS verification is disabled in the request: build the client with a trust-all SSLContext (not recommended).
+{{/insecure}}
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}

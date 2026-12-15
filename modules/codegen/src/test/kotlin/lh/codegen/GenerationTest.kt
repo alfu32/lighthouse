@@ -10,10 +10,10 @@ import kotlin.test.assertTrue
 class GenerationTest {
     private val gen = CodeGen()
 
-    private class Variant(val id: String, val def: OAuthDefinition, val options: Map<String, String>)
+    private class Variant(val id: String, val def: OAuthDefinition, val options: Map<String, String>, val api: ApiModel? = null)
 
     private val variants = listOf(
-        Variant("orders", Fixtures.definition, mapOf("client" to "orders-web")),
+        Variant("orders", Fixtures.definition, mapOf("client" to "orders-web"), Fixtures.api),
         Variant("m2m", Fixtures.m2m, mapOf("client" to "svc")),
         Variant("device", Fixtures.m2m, mapOf("client" to "cli")),
     )
@@ -24,9 +24,10 @@ class GenerationTest {
     fun theExpectedTargetsAreRegistered(): Unit {
         assertEquals(
             listOf(
-                "client/kotlin-ktor", "client/kotlin-okhttp", "client/python", "client/typescript",
-                "idp/keycloak", "idp/registration",
-                "server/express", "server/fastapi", "server/ktor", "server/spring-boot-kotlin",
+                "client/csharp", "client/go", "client/java", "client/kotlin-ktor", "client/kotlin-okhttp", "client/python", "client/rust", "client/typescript",
+                "idp/auth0-terraform", "idp/keycloak", "idp/registration",
+                "infra/docker-compose", "infra/envoy", "infra/gatling", "infra/github-actions", "infra/gitlab-ci", "infra/jmeter", "infra/junit-restassured", "infra/k6", "infra/nginx", "infra/openapi", "infra/playwright", "infra/pytest",
+                "server/aspnet-minimal", "server/axum", "server/express", "server/fastapi", "server/fastify", "server/flask", "server/go-chi", "server/ktor", "server/micronaut", "server/nestjs", "server/quarkus", "server/spring-boot-java", "server/spring-boot-kotlin",
             ),
             kinds().sorted(),
         )
@@ -36,7 +37,7 @@ class GenerationTest {
     fun everyTargetMatchesItsGoldenFiles(): Unit {
         for (v in variants) for (t in kinds()) {
             val (kind, name) = t.split('/')
-            val tree = gen.run(kind, v.def, name, if (kind == "idp" && v.id == "device") emptyMap() else v.options)
+            val tree = gen.run(kind, v.def, name, if (kind == "idp" && v.id == "device") emptyMap() else v.options, v.api)
             Golden.check("$kind/$name.${v.id}.txt", Golden.snapshot(tree))
         }
     }
@@ -45,8 +46,8 @@ class GenerationTest {
     fun outputIsDeterministicAndNormalized(): Unit {
         for (v in variants) for (t in kinds()) {
             val (kind, name) = t.split('/')
-            val a = gen.run(kind, v.def, name, v.options)
-            val b = gen.run(kind, v.def, name, v.options)
+            val a = gen.run(kind, v.def, name, v.options, v.api)
+            val b = gen.run(kind, v.def, name, v.options, v.api)
             assertEquals(a.files, b.files, t)
             for (f in a.files) {
                 assertFalse('\r' in f.content, "${f.path} has CR")
@@ -62,7 +63,7 @@ class GenerationTest {
         val secret = Fixtures.SECRET
         for (v in variants) for (t in kinds()) {
             val (kind, name) = t.split('/')
-            for (f in gen.run(kind, v.def, name, v.options).files) assertFalse(secret in f.content, "$t/${f.path} contains the client secret")
+            for (f in gen.run(kind, v.def, name, v.options, v.api).files) assertFalse(secret in f.content, "$t/${f.path} contains the client secret")
         }
         // the secret placeholders are environment variable names, never values
         val py = gen.client(Fixtures.definition, "python", mapOf("client" to "orders-web")).get("oauth_client.py")!!.content

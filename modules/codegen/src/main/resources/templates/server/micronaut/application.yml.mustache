@@ -1,0 +1,29 @@
+micronaut:
+  application:
+    name: {{project}}-resource-server
+  server:
+    port: ${PORT:8080}
+    cors:
+      enabled: true
+      configurations:
+        web:
+          allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+          allowed-methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+          allowed-headers: [Authorization, Content-Type]
+          max-age: 600
+  security:
+    authentication: bearer
+    intercept-url-map:
+      - pattern: /health
+        access: [isAnonymous()]
+    token:
+      jwt:
+        signatures:
+          jwks:
+            idp:
+              url: ${OAUTH_JWKS_URI:{{jwksUri}}}
+        claims-validators:
+          issuer: ${OAUTH_ISSUER:{{issuer}}}
+{{#hasAudience}}
+          audience: ${OAUTH_AUDIENCE:{{audience}}}
+{{/hasAudience}}

@@ -254,7 +254,8 @@ class SessionE2eTest {
         val list = lh("net", "protocols")
         assertEquals(0, list.code, list.all)
         for (id in listOf("smtp", "postgres", "dns", "iso8583")) assertTrue(Regex("(?m)^$id\\s").containsMatchIn(list.out), list.out)
-        assertTrue(list.out.contains("23 protocols."), list.out)
+        val expected = lh.session.ProtocolLibrary.list().size
+        assertTrue(list.out.contains("$expected protocols."), "expected '$expected protocols.' in: ${list.out}")
         assertTrue(lh("net", "protocols", "--json").out.trim().let { it.startsWith("[{\"id\":\"smtp\"") && it.contains("\"parameters\":[") })
         val show = lh("net", "show", "postgres")
         assertTrue(show.out.contains("sslmode") && show.out.contains("enum disable|prefer|require") && show.out.contains("{{pg.value}}"), show.out)

@@ -67,6 +67,7 @@
                     "auth": {
                       "type": "inherit"
                     },
+                    "tls": null,
                     "vars": [],
                     "scripts": {
                       "pre": "// external",
@@ -147,6 +148,7 @@
             "auth": {
               "type": "inherit"
             },
+            "tls": null,
             "vars": [],
             "scripts": {
               "pre": null,
@@ -198,6 +200,7 @@
             "auth": {
               "type": "inherit"
             },
+            "tls": null,
             "vars": [],
             "scripts": {
               "pre": null,

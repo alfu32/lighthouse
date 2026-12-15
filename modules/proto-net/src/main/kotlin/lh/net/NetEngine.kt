@@ -55,7 +55,7 @@ class NetEngine : ProtocolEngine {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            send(lh.tls.TlsErrors.failedEvent(e, spec.tls.sni ?: spec.host, spec.port, describe(e)))
+            send(lh.tls.TlsErrors.failedEvent(e, spec.tls.sni ?: spec.host, spec.portNumber, describe(e)))
             return@channelFlow
         }
         send(ExecEvent.Log("debug", "transcript (${result.transcript.entries.size} entries):\n" + result.transcript.render()))

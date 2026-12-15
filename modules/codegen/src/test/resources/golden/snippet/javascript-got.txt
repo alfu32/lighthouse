@@ -1,0 +1,212 @@
+##### get-simple
+import got from 'got';
+
+const response = await got('https://api.example.com/ping', {
+  method: 'GET',
+  throwHttpErrors: false,
+  headers: {
+    'X-Trace': 'abc',
+  },
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### get-query-path
+import got from 'got';
+
+const response = await got('https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx', {
+  method: 'GET',
+  throwHttpErrors: false,
+  headers: {
+  },
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### post-json-bearer
+import got from 'got';
+
+const response = await got('https://api.example.com/orders', {
+  method: 'POST',
+  throwHttpErrors: false,
+  headers: {
+    'X-Custom': 'v1',
+    'Authorization': 'Bearer tok-123',
+    'Content-Type': 'application/json',
+  },
+  body: '{\n  "name": "Ada \\"Lovelace\\"",\n  "price": "$5",\n  "note": "café ✓",\n  "path": "C:\\\\tmp"\n}',
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### post-form
+import got from 'got';
+
+const response = await got('https://api.example.com/login', {
+  method: 'POST',
+  throwHttpErrors: false,
+  headers: {
+    'Content-Type': 'application/x-www-form-urlencoded',
+  },
+  form: {
+    'a': '1',
+    'b': 'x y&z',
+    'c': 'é',
+  },
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### multipart
+import got from 'got';
+import { createReadStream } from 'node:fs';
+import FormData from 'form-data';
+
+const form = new FormData();
+form.append('title', 'hello');
+form.append('file', createReadStream('/tmp/lh-upload.txt'), { filename: 'lh-upload.txt', contentType: 'text/plain' });
+
+const response = await got('https://api.example.com/upload', {
+  method: 'POST',
+  throwHttpErrors: false,
+  headers: {
+  },
+  body: form,
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### put-file
+import got from 'got';
+import { createReadStream } from 'node:fs';
+
+const response = await got('https://api.example.com/blob', {
+  method: 'PUT',
+  throwHttpErrors: false,
+  headers: {
+    'Content-Type': 'text/plain',
+  },
+  body: createReadStream('/tmp/lh-upload.txt'),
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### basic-auth
+import got from 'got';
+
+const response = await got('https://api.example.com/secure', {
+  method: 'GET',
+  throwHttpErrors: false,
+  headers: {
+    'Authorization': 'Basic YWRhOnB3LTQ1Ng==',
+  },
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### apikey-query
+import got from 'got';
+
+const response = await got('https://api.example.com/data?api_key=key-789', {
+  method: 'GET',
+  throwHttpErrors: false,
+  headers: {
+  },
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### apikey-header
+import got from 'got';
+
+const response = await got('https://api.example.com/data', {
+  method: 'GET',
+  throwHttpErrors: false,
+  headers: {
+    'X-Api-Key': 'key-789',
+  },
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### delete-no-body
+import got from 'got';
+
+const response = await got('https://api.example.com/orders/7', {
+  method: 'DELETE',
+  throwHttpErrors: false,
+  headers: {
+  },
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### patch-text
+import got from 'got';
+
+const response = await got('https://api.example.com/orders/7', {
+  method: 'PATCH',
+  throwHttpErrors: false,
+  headers: {
+    'Content-Type': 'text/plain',
+  },
+  body: 'line1\nline2 \'quoted\' $HOME `tick`',
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### flags
+import got from 'got';
+
+const response = await got('https://api.example.com/slow', {
+  method: 'GET',
+  throwHttpErrors: false,
+  followRedirect: false,
+  timeout: { request: 2500 },
+  https: { rejectUnauthorized: false },
+  headers: {
+  },
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### unresolved
+import got from 'got';
+
+const response = await got('https://api.example.com/x/{{id}}', {
+  method: 'GET',
+  throwHttpErrors: false,
+  headers: {
+    'X-Env': '{{env}}',
+  },
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### secrets-hidden
+import got from 'got';
+
+const response = await got('https://api.example.com/s', {
+  method: 'GET',
+  throwHttpErrors: false,
+  headers: {
+    'X-Secret': '<redacted>',
+    'X-Ref': '{{token}}',
+    'Authorization': 'Bearer <token>',
+  },
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### oauth2
+import got from 'got';
+
+const response = await got('https://api.example.com/me', {
+  method: 'GET',
+  throwHttpErrors: false,
+  headers: {
+    'Authorization': 'Bearer <access_token>',
+  },
+});
+console.log(response.statusCode);
+console.log(response.body);

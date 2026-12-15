@@ -122,6 +122,12 @@ class SessionDesignerPanel(controller: AppController, tab: RequestTabModel, onSa
     private val detailsLabel = JLabel(" ")
     private val detailsApply = JButton("Apply").apply { name = "session-step-details-apply" }
 
+    // ---- graph tab ----
+    val graphPanel = StateGraphPanel()
+    private val visited = LinkedHashSet<String>()
+    val recordButton = JButton("Record…").apply { name = "session-record"; toolTipText = "Relay a client to a server and turn what they say into steps" }
+    val mockButton = JButton("Save as mock…").apply { name = "session-save-mock"; toolTipText = "Write a *.mock.yaml that serves this session in the server role (Mocks view, lh mock run)" }
+
     // ---- yaml tab ----
     val yamlEditor = Themes.newEditor("yaml").apply { name = "session-yaml" }
     val yamlStatus = JLabel(" ").apply { name = "session-yaml-status" }
@@ -160,6 +166,7 @@ class SessionDesignerPanel(controller: AppController, tab: RequestTabModel, onSa
     private val connectField = opt("10000", "session-connect-timeout", { it.connectTimeoutMs?.toString().orEmpty() }) { s, v -> s.copy(connectTimeoutMs = v.trim().toLongOrNull()) }
     private val exportField = opt("variables later requests may use as {{name}}, comma separated", "session-export", { it.export.joinToString(", ") }) { s, v -> s.copy(export = v.split(',').map(String::trim).filter(String::isNotEmpty)) }
     private val startField = opt("first state", "session-start", { it.start.orEmpty() }) { s, v -> s.copy(start = v.trim().ifBlank { null }) }
+    private val roleBox = combo(listOf("client", "server"), "session-role", { r -> r.neg().role.ifBlank { "client" } }, { r, v -> r.copy(session = r.neg().copy(role = v)) })
     private val verifyCheck = check("Verify the server certificate", "session-tls-verify", { it.neg().tls.verify }) { r, v -> r.copy(session = r.neg().let { it.copy(tls = it.tls.copy(verify = v)) }) }
     private val sniField = opt("defaults to the host name", "session-tls-sni", { it.tls.sni.orEmpty() }) { s, v -> s.copy(tls = s.tls.copy(sni = v.ifBlank { null })) }
     private val caField = opt("PEM files, comma separated (relative to the collection)", "session-tls-ca", { it.tls.caCertPem.joinToString(", ") }) { s, v -> s.copy(tls = s.tls.copy(caCertPem = v.split(',').map(String::trim).filter(String::isNotEmpty))) }
@@ -189,7 +196,7 @@ class SessionDesignerPanel(controller: AppController, tab: RequestTabModel, onSa
             button("Remove", "session-step-remove", "Remove the selected step") { withStep { st, i -> model.removeStep(st, i); select(st, (i - 1).coerceAtLeast(0)) } },
             button("↑", "session-step-up", "Move the step up") { withStep { st, i -> select(st, model.moveStep(st, i, -1)) } },
             button("↓", "session-step-down", "Move the step down") { withStep { st, i -> select(st, model.moveStep(st, i, 1)) } },
-            stateInfo,
+            stateInfo, recordButton, mockButton,
         )
         val left = JPanel(BorderLayout()).apply { add(JLabel(" States"), BorderLayout.NORTH); add(JScrollPane(stateList), BorderLayout.CENTER); add(stateButtons, BorderLayout.SOUTH) }
         val form = JPanel(BorderLayout()).apply {
@@ -203,6 +210,7 @@ class SessionDesignerPanel(controller: AppController, tab: RequestTabModel, onSa
             add(JSplitPane(JSplitPane.VERTICAL_SPLIT, JScrollPane(stepTable), form).apply { resizeWeight = 0.55; border = null }, BorderLayout.CENTER)
         }
         tabs.addTab("Designer", JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, right).apply { dividerLocation = 190; border = null })
+        tabs.addTab("Graph", JScrollPane(graphPanel).apply { name = "session-graph-scroll"; border = null })
         tabs.addTab("YAML", JPanel(BorderLayout()).apply { add(yamlEditor, BorderLayout.CENTER); add(yamlStatus, BorderLayout.SOUTH) })
         tabs.addTab("Protocol", JPanel(BorderLayout()).apply {
             add(JPanel(BorderLayout()).apply {
@@ -212,7 +220,7 @@ class SessionDesignerPanel(controller: AppController, tab: RequestTabModel, onSa
         })
         tabs.addTab("Options", lh.app.proto.form(
             "Default framing of received data" to framingField, "First state" to startField, "Session timeout (ms)" to timeoutField, "Step timeout (ms)" to stepTimeoutField,
-            "Connect timeout (ms)" to connectField, "Export variables" to exportField, "TLS: verify" to verifyCheck, "TLS: server name (SNI)" to sniField,
+            "Connect timeout (ms)" to connectField, "Role (server = run as a mock)" to roleBox, "Export variables" to exportField, "TLS: verify" to verifyCheck, "TLS: server name (SNI)" to sniField,
             "TLS: extra CA certificates" to caField, "TLS: ALPN protocols" to alpnField,
         ))
         addCommonTabs(auth = false)
@@ -231,10 +239,16 @@ class SessionDesignerPanel(controller: AppController, tab: RequestTabModel, onSa
         }
         inlineButton.addActionListener { model.inlineLibrary(); tabs.selectedIndex = 0 }
         runButton.addActionListener { runOrCancel() }
+        recordButton.addActionListener { stopEditing(); recordDialog() }
+        mockButton.addActionListener { stopEditing(); saveAsMock() }
+        graphPanel.onSelect = { st -> select(st, null) }
         model.run.collectOnEdt(controller.scope) { v ->
             runButton.text = if (v.active) "Stop" else "Run"
             if (v.status == RunStatus.PASSED) v.result?.exported?.takeIf { it.isNotEmpty() }?.let { controller.sessionVars.putRuntime(it) }
             val at = if (v.active && v.state != null && v.stepIndex != null) v.state to v.stepIndex else null
+            if (v.status == RunStatus.RUNNING && v.state == null) visited.clear()
+            if (v.state != null) { visited += model.visitedStates() + v.state }
+            graphPanel.setRun(if (v.active) v.state else v.result?.endState?.ifEmpty { null }, visited.toSet())
             if (at != runAt) {
                 runAt = at
                 if (at != null && selectedState() != at.first) { updating = true; try { stateList.setSelectedValue(at.first, true) } finally { updating = false }; showSteps() }
@@ -292,6 +306,8 @@ class SessionDesignerPanel(controller: AppController, tab: RequestTabModel, onSa
         if ((0 until stateItems.size()).map { stateItems[it] } != names) { stateItems.clear(); names.forEach(stateItems::addElement) }
         (selected?.takeIf { it in names } ?: names.firstOrNull())?.let { if (stateList.selectedValue != it) stateList.setSelectedValue(it, true) }
         showSteps()
+        graphPanel.setStates(model.states(), model.effective().start)
+        graphPanel.selected = selectedState()
 
         // YAML follows the definition unless the user is typing text that already means the same thing
         val same = runCatching { lh.model.LhYaml.decode(SessionSpec.serializer(), yamlEditor.getText()) == s }.getOrDefault(false)
@@ -315,15 +331,75 @@ class SessionDesignerPanel(controller: AppController, tab: RequestTabModel, onSa
     /** Ctrl+Enter and the Run button: start a designer run, or stop the one in progress. */
     override fun sendOrCancel() { if (tab.sending) super.sendOrCancel() else runOrCancel() }
 
+    /** Record…: a relay in front of a real server; what client and server say becomes the session's steps. */
+    private fun recordDialog() {
+        val owner = SwingUtilities.getWindowAncestor(this)
+        val eff = model.effective()
+        val target = javax.swing.JTextField(if (eff.host.isBlank() || eff.host.contains("{{")) "" else "${eff.host}:${eff.port}", 22).apply { name = "session-record-target" }
+        val listen = javax.swing.JTextField("0", 6).apply { name = "session-record-listen" }
+        val info = JLabel("Enter the real server (host:port), then Start.").apply { name = "session-record-info" }
+        val start = JButton("Start").apply { name = "session-record-start" }
+        val finish = JButton("Finish and use").apply { name = "session-record-finish"; isEnabled = false }
+        val cancel = JButton("Cancel").apply { name = "session-record-cancel" }
+        val dialog = javax.swing.JDialog(owner, "Record to session", java.awt.Dialog.ModalityType.MODELESS).apply {
+            contentPane = JPanel(BorderLayout(8, 8)).apply {
+                border = BorderFactory.createEmptyBorder(12, 12, 12, 12)
+                add(JPanel(java.awt.GridLayout(0, 1, 4, 4)).apply {
+                    add(flow(JLabel("Server to record:"), target)); add(flow(JLabel("Listen on 127.0.0.1 port (0 = any):"), listen)); add(info)
+                    add(JLabel("<html><span style='color:gray'>Plain TCP only; a TLS connection is passed through but cannot be recorded.<br>Point your client at the relay address; the first connection is recorded.</span></html>"))
+                }, BorderLayout.CENTER)
+                add(flow(start, finish, cancel), BorderLayout.SOUTH)
+            }
+            pack(); setLocationRelativeTo(owner)
+        }
+        var recorder: lh.session.SessionRecorder? = null
+        val count = java.util.concurrent.atomic.AtomicInteger()
+        start.addActionListener {
+            val t = target.text.trim(); val i = t.lastIndexOf(':')
+            val port = t.substring(i + 1).toIntOrNull()
+            if (i <= 0 || port == null || port !in 1..65535) { info.text = "Enter the server as host:port."; return@addActionListener }
+            try {
+                recorder = model.startRecording(t.substring(0, i), port, listen.text.trim().toIntOrNull() ?: 0) { SwingUtilities.invokeLater { info.text = "Recording: ${count.incrementAndGet()} chunk(s) so far. Press Finish when the conversation is over." } }
+                info.text = "Relay listening on 127.0.0.1:${recorder!!.port}: point your client there."
+                start.isEnabled = false; finish.isEnabled = true; target.isEnabled = false; listen.isEnabled = false
+            } catch (e: Exception) { info.text = ProtoRuns.oneLine(e.message ?: e.toString()) }
+        }
+        finish.addActionListener {
+            val r = recorder ?: return@addActionListener
+            r.close()
+            val problem = model.applyRecording(r)
+            if (problem != null) info.text = problem else { dialog.dispose(); model.states().firstOrNull()?.let { select(it.name, null) } }
+        }
+        cancel.addActionListener { runCatching { recorder?.close() }; dialog.dispose() }
+        dialog.addWindowListener(object : java.awt.event.WindowAdapter() { override fun windowClosing(e: java.awt.event.WindowEvent) { runCatching { recorder?.close() } } })
+        dialog.isVisible = true
+    }
+
+    /** Where Save as mock… reports to the user (a message dialog; tests replace it). */
+    internal var notifier: (String) -> Unit = { JOptionPane.showMessageDialog(this, it) }
+
+    /** Save as mock…: writes `<request>.mock.yaml` next to the request; the Mocks view lists and starts it, `lh mock run` serves it. */
+    private fun saveAsMock() {
+        val root = tab.collectionRoot; val path = tab.path
+        if (root == null || path == null) { notifier("Save the request first."); return }
+        val dir = root.resolve(path).parent ?: root
+        val eff = model.effective()
+        val file = dir.resolve(tab.draft.name.ifBlank { "session" }.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().replace(' ', '-') + ".mock.yaml")
+        if (java.nio.file.Files.exists(file) && JOptionPane.showConfirmDialog(this, "$file exists. Overwrite?", "Save as mock", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return
+        java.nio.file.Files.writeString(file, model.mockYaml(tab.draft.name, "127.0.0.1", eff.port.toIntOrNull()?.takeIf { eff.role == "server" } ?: 0))
+        notifier("Wrote ${file.fileName}. Start it from the Mocks view, or run: lh mock run ${file.fileName}")
+    }
+
     fun runOrCancel() {
         if (model.run.value.active) { model.cancel(); return }
+        if (model.effective().role.equals("server", true)) { model.failBeforeStart("This session has role: server, so it runs as a mock: use Save as mock…, then start it in the Mocks view or with `lh mock run`."); return }
         stopEditing(); commitEdits()
         val stepping = stepCheck.isSelected
         controller.scope.launch {
             try {
                 val resolved = resolver()
                 val spec = ProtocolLibrary.resolve(resolved.request.session ?: throw IllegalStateException("the request has no session block"))
-                model.start(spec.copy(tls = SessionInterpreter.withPolicy(spec.tls, resolved.tls)), stepping)
+                model.start(spec, stepping, resolved.tls)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) { model.failBeforeStart(ProtoRuns.oneLine(e.message ?: e.toString())) }
         }

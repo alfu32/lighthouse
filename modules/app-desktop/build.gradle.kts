@@ -66,7 +66,7 @@ tasks.register<Test>("guiTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     systemProperty("lh.gui.test", "true")
-    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest") }
+    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest") }
     useJUnitPlatform()
 }
 
@@ -126,4 +126,16 @@ tasks.register<JavaExec>("sessionShots") {
     mainClass.set("lh.app.session.SessionScreenshotKt")
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     args(layout.projectDirectory.file("docs/session-designer.png").asFile.absolutePath, providers.gradleProperty("shot.theme").orElse("light").get())
+}
+
+// Renders the `{{variable}}` value popover over the request editor (docs/var-hover.png, docs/var-hover-dark.png).
+//   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:varShots
+tasks.register<JavaExec>("varShots") {
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = testRuntime
+    mainClass.set("lh.app.VarHoverScreenshotKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    val dir = layout.projectDirectory.dir("docs").asFile.absolutePath
+    args("$dir/var-hover.png", "$dir/var-hover-dark.png")
 }

@@ -12,7 +12,7 @@ class LibraryCatalogTest {
 
     @Test fun `every bundled definition loads and is internally consistent`() {
         val all = ProtocolLibrary.list()
-        assertEquals(23, all.size)
+        assertEquals(31, all.size)
         assertEquals(all.size, all.map { it.id }.toSet().size)
         for (d in all) {
             assertTrue(d.name.isNotBlank() && d.summary.isNotBlank() && d.coverage.isNotBlank() && d.rfc.isNotBlank(), "${d.id}: metadata")

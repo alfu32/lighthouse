@@ -1,0 +1,24 @@
+#####
+grpcurl \
+  -max-time 2.5 \
+  -H 'x-trace: a'\''b' \
+  -H 'authorization: Bearer {{token}}' \
+  -d '{"name": "it'\''s \"quoted\"", "price": "$5"}' \
+  'api.example.com:443' \
+  'orders.OrderService/Create'
+
+#####
+# Client/bidirectional streaming: the messages are read from standard input, one JSON document after the other.
+grpcurl \
+  -plaintext \
+  -max-time 2.5 \
+  -import-path 'protos' \
+  -proto 'orders.proto' \
+  -H 'x-trace: a'\''b' \
+  -H 'authorization: Bearer {{token}}' \
+  -d @ \
+  'api.example.com:443' \
+  'orders.OrderService/Create' <<'LH_MESSAGES'
+{"a":1}
+{"a":2}
+LH_MESSAGES

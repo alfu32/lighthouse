@@ -8,7 +8,7 @@ package lh.codegen
 object GenContext {
     private val pathParam = Regex("""\{([^}/]+)}""")
 
-    fun build(def: OAuthDefinition, options: Map<String, String> = emptyMap()): Map<String, Any?> {
+    fun build(def: OAuthDefinition, options: Map<String, String> = emptyMap(), api: ApiModel? = null): Map<String, Any?> {
         val ctx = LinkedHashMap<String, Any?>()
         val project = options["project"] ?: DefinitionExtractor.slug(def.name)
         val pkg = options["package"] ?: "com.example.oauth"
@@ -59,7 +59,7 @@ object GenContext {
                 "responseTypes" to (if ("authorization_code" in c.grants) listOf(mapOf("value" to "code")) else emptyList()),
                 "standardFlow" to ("authorization_code" in c.grants), "directGrants" to ("password" in c.grants),
                 "serviceAccounts" to ("client_credentials" in c.grants), "deviceGrant" to ("device_code" in c.grants),
-                "envId" to "${envPrefix}_CLIENT_ID", "envSecret" to "${envPrefix}_CLIENT_SECRET",
+                "envId" to "${envPrefix}_CLIENT_ID", "envSecret" to "${envPrefix}_CLIENT_SECRET", "secretNeeded" to (c.authMethod != "none"),
                 // Keycloak realm import substitutes ${ENV}: the secret itself never appears in generated files.
                 "secretRef" to "\${" + envPrefix + "_CLIENT_SECRET}",
             )
@@ -69,7 +69,7 @@ object GenContext {
         // The client the single-client generators (all client targets) are built for: option `client`, default the first one.
         ctx["client"] = primary?.let { clientMap(it, "OAUTH") } ?: linkedMapOf<String, Any?>(
             "id" to "client", "clientId" to "", "authMethod" to "none", "isPost" to false, "isBasic" to false, "isPublic" to true,
-            "scopesCsv" to "", "pkce" to true, "envId" to "OAUTH_CLIENT_ID", "envSecret" to "OAUTH_CLIENT_SECRET", "redirectUris" to emptyList<Any>(),
+            "scopesCsv" to "", "pkce" to true, "envId" to "OAUTH_CLIENT_ID", "envSecret" to "OAUTH_CLIENT_SECRET", "secretNeeded" to false, "redirectUris" to emptyList<Any>(),
         )
         val clientScopes = (primary?.scopes ?: def.scopes.map { it.name })
         ctx["defaultScope"] = clientScopes.joinToString(" ")
@@ -80,7 +80,7 @@ object GenContext {
         // Keycloak realm name: .../realms/<name>, else the project name.
         ctx["realm"] = def.issuer?.let { Regex("/realms/([^/]+)").find(it)?.groupValues?.get(1) } ?: project
         val roles = def.operations.flatMap { it.roles }.distinct().sorted()
-        ctx["roles"] = roles.map { mapOf("name" to it) }
+        ctx["roles"] = roles.map { mapOf("name" to it, "ident" to ident(it)) }
         ctx["hasRoles"] = roles.isNotEmpty()
 
         ctx["scopes"] = def.scopes.map { mapOf("name" to it.name, "description" to (it.description ?: it.name), "ident" to ident(it.name)) }
@@ -96,6 +96,10 @@ object GenContext {
             linkedMapOf<String, Any?>(
                 "method" to o.method, "methodLower" to o.method.lowercase(), "methodPascal" to pascal(o.method.lowercase()),
                 "path" to o.path, "express" to pathParam.replace(o.path) { ":${it.groupValues[1]}" },
+                "flask" to pathParam.replace(o.path) { "<${it.groupValues[1]}>" },
+                "aspnet" to o.path,
+                "nginxRegex" to "^" + pathParam.split(o.path).joinToString("[^/]+") { regexEscape(it) } + "$",
+                "scopeRegexes" to scopes.map { sc -> mapOf("name" to sc, "regex" to "(^| )" + regexEscape(sc) + "( |$)") },
                 "name" to (o.name ?: "${o.method} ${o.path}"), "opId" to id, "opIdPascal" to id.replaceFirstChar { it.uppercase() },
                 "opIdSnake" to snake(id), "public" to o.public, "protected" to !o.public,
                 "scopes" to scopes.map { mapOf("name" to it) }, "scopesCsv" to scopes.joinToString(" "),
@@ -104,7 +108,9 @@ object GenContext {
                 "hasScopes" to scopes.isNotEmpty(),
                 "roles" to o.roles.map { mapOf("name" to it) }, "hasRoles" to o.roles.isNotEmpty(),
                 "rolesJson" to o.roles.joinToString(", ") { "\"${esc(it)}\"" },
-                "pathParams" to params.map { mapOf("name" to it, "placeholder" to "{$it}") }, "hasPathParams" to params.isNotEmpty(),
+                // Java annotation array initializers: {"a", "b"}
+                "scopesArray" to "{" + scopes.joinToString(", ") { "\"${esc(it)}\"" } + "}", "rolesArray" to "{" + o.roles.joinToString(", ") { "\"${esc(it)}\"" } + "}",
+                "pathParams" to params.map { mapOf("name" to it, "placeholder" to "{$it}", "ident" to ApiModel.ident(it), "snake" to ApiModel.safe(snake(it))) }, "hasPathParams" to params.isNotEmpty(),
             )
         }
         ctx["operations"] = ops
@@ -113,8 +119,30 @@ object GenContext {
         val routes = ops.filter { !(it["method"] == "GET" && it["path"] == "/health") }
         ctx["routes"] = routes
         ctx["hasRoutes"] = routes.isNotEmpty()
+        // the collection's requests (typed clients, tests, OpenAPI); without a collection, derived from the operations
+        val model = api ?: ApiModel.fromOperations(def)
+        val apiCtx = ApiContext.build(model)
+        @Suppress("UNCHECKED_CAST") val requests = apiCtx["apiRequests"] as List<Map<String, Any?>>
+        // operations grouped by path template (OpenAPI paths); with a collection each operation also carries its request
+        ctx["pathItems"] = routes.groupBy { it["path"] as String }.map { (path, list) ->
+            val ops = list.map { op ->
+                val req = if (api == null) null else requests.firstOrNull { it["method"] == op["method"] && it["path"] == op["path"] }
+                if (req == null) op + mapOf("hasReq" to false) else op + mapOf(
+                    "hasReq" to true, "req" to req,
+                    "hasOpParams" to ((req["hasQuery"] == true) || req["hasHeaders"] == true),
+                )
+            }
+            linkedMapOf<String, Any?>(
+                "path" to path, "ops" to ops, "params" to (list.first()["pathParams"] as List<*>), "nginxRegex" to list.first()["nginxRegex"],
+                "anyProtected" to list.any { it["protected"] == true }, "anyPublic" to list.any { it["public"] == true },
+            )
+        }
+        ctx["yq"] = lambda { yamlQuote(it) }   // a YAML (JSON) double quoted scalar: {{#yq}}text{{/yq}}
         ctx["protectedOperations"] = ops.filter { it["protected"] == true }
         ctx["publicOperations"] = ops.filter { it["public"] == true }
+        ctx.putAll(apiCtx)
+        ctx["hasCollection"] = api != null
+        Escapers.install(ctx)
         return ctx
     }
 
@@ -124,6 +152,19 @@ object GenContext {
         "jwt_bearer" -> "urn:ietf:params:oauth:grant-type:jwt-bearer"
         else -> g
     }
+
+    /** `"..."` with JSON escapes, which is a valid YAML scalar (and JSON string) for any text. */
+    internal fun yamlQuote(s: String): String {
+        val sb = StringBuilder("\"")
+        for (c in s) when {
+            c == '"' -> sb.append("\\\""); c == '\\' -> sb.append("\\\\"); c == '\n' -> sb.append("\\n"); c == '\r' -> sb.append("\\r"); c == '\t' -> sb.append("\\t")
+            c < ' ' -> sb.append("\\u%04x".format(c.code))
+            else -> sb.append(c)
+        }
+        return sb.append('"').toString()
+    }
+
+    internal fun regexEscape(s: String) = s.replace(Regex("""[.+*?^$()\[\]{}|\\]""")) { "\\" + it.value }
 
     internal fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
 

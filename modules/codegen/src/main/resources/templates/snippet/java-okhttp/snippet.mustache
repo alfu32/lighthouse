@@ -1,0 +1,80 @@
+{{#hasAuthNote}}
+// {{{authNote}}}
+{{/hasAuthNote}}
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+{{#hasTimeout}}
+import java.util.concurrent.TimeUnit;
+{{/hasTimeout}}
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects({{#noRedirects}}false{{/noRedirects}}{{^noRedirects}}true{{/noRedirects}})
+{{#hasTimeout}}
+            .callTimeout({{timeoutMs}}, TimeUnit.MILLISECONDS)
+{{/hasTimeout}}
+            .build();
+{{#isText}}
+        RequestBody body = RequestBody.create("{{#dq}}{{body}}{{/dq}}", {{#contentType}}MediaType.parse("{{#dq}}{{contentType}}{{/dq}}"){{/contentType}}{{^contentType}}null{{/contentType}});
+{{/isText}}
+{{#isForm}}
+        RequestBody body = new FormBody.Builder()
+{{#form}}
+            .add("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}")
+{{/form}}
+            .build();
+{{/isForm}}
+{{#isMultipart}}
+        RequestBody body = new MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+{{#parts}}
+{{#isFile}}
+            .addFormDataPart("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{fileName}}{{/dq}}", RequestBody.create(new File("{{#dq}}{{filePath}}{{/dq}}"), {{#hasContentType}}MediaType.parse("{{#dq}}{{contentType}}{{/dq}}"){{/hasContentType}}{{^hasContentType}}null{{/hasContentType}}))
+{{/isFile}}
+{{^isFile}}
+            .addFormDataPart("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}")
+{{/isFile}}
+{{/parts}}
+            .build();
+{{/isMultipart}}
+{{#isFile}}
+        RequestBody body = RequestBody.create(new File("{{#dq}}{{filePath}}{{/dq}}"), {{#contentType}}MediaType.parse("{{#dq}}{{contentType}}{{/dq}}"){{/contentType}}{{^contentType}}null{{/contentType}});
+{{/isFile}}
+{{^hasBody}}
+{{#hasBodyMethod}}
+        RequestBody body = RequestBody.create(new byte[0], null);
+{{/hasBodyMethod}}
+{{/hasBody}}
+        Request request = new Request.Builder()
+            .url("{{#dq}}{{url}}{{/dq}}")
+{{#headers}}
+            .addHeader("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}")
+{{/headers}}
+{{#hasBody}}
+            .method("{{method}}", body)
+{{/hasBody}}
+{{^hasBody}}
+{{#hasBodyMethod}}
+            .method("{{method}}", body)
+{{/hasBodyMethod}}
+{{^hasBodyMethod}}
+            .method("{{method}}", null)
+{{/hasBodyMethod}}
+{{/hasBody}}
+            .build();
+{{#insecure}}
+        // TLS verification is disabled in the request: configure sslSocketFactory and hostnameVerifier with a trust-all TrustManager (not recommended).
+{{/insecure}}
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}

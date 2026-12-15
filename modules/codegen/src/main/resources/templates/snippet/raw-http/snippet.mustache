@@ -1,0 +1,43 @@
+{{#hasAuthNote}}
+# {{{authNote}}}
+{{/hasAuthNote}}
+{{method}} {{{pathAndQuery}}} HTTP/1.1
+Host: {{{host}}}
+{{#headers}}
+{{{name}}}: {{{value}}}
+{{/headers}}
+{{#contentType}}
+Content-Type: {{{contentType}}}
+{{/contentType}}
+{{#isMultipart}}
+Content-Type: multipart/form-data; boundary=----LighthouseBoundary
+{{/isMultipart}}
+{{#isFile}}
+{{^contentType}}
+Content-Type: application/octet-stream
+{{/contentType}}
+{{/isFile}}
+
+{{#isTextual}}
+{{{body}}}
+{{/isTextual}}
+{{#isMultipart}}
+{{#parts}}
+------LighthouseBoundary
+{{#isFile}}
+Content-Disposition: form-data; name="{{{name}}}"; filename="{{{fileName}}}"
+Content-Type: {{#hasContentType}}{{{contentType}}}{{/hasContentType}}{{^hasContentType}}application/octet-stream{{/hasContentType}}
+
+< {{{filePath}}}
+{{/isFile}}
+{{^isFile}}
+Content-Disposition: form-data; name="{{{name}}}"
+
+{{{value}}}
+{{/isFile}}
+{{/parts}}
+------LighthouseBoundary--
+{{/isMultipart}}
+{{#isFile}}
+< {{{filePath}}}
+{{/isFile}}

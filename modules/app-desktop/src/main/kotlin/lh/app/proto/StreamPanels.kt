@@ -53,10 +53,17 @@ internal class StateLabel(name: String) : JLabel("● Disconnected") {
  * with the request resolved by the runner pipeline; Run executes the scripted request (saved messages, assertions) like `lh run`.
  */
 class WsPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Unit) : ProtoPanel(controller, tab, onSave) {
+    val scripts = SessionScriptState(controller, tab)
     val model = WsModel(
-        tab, controller.scope, resolver, { interpolate(it) },
+        tab, controller.scope, { scripts.resolve { pre, log -> ProtoRuns.resolve(controller, tab, pre, log) } }, { interpolate(it) },
         { spec, tls -> (controller.engines["websocket"] as? WebSocketEngine)?.newSession(spec, tls = tls) ?: lh.ws.WebSocketSession(spec, tls = tls) },
+        { row, i -> scripts.onMessage(row.text ?: ("base64:" + java.util.Base64.getEncoder().encodeToString(row.bytes)), row.atMs, i) },
     )
+    val scriptsCheck = javax.swing.JCheckBox("Run scripts in session").apply {
+        name = "ws-run-scripts"
+        toolTipText = "Connect runs the pre-request script first; every received message runs the post-response and test scripts. Output: Scripts tab of the log."
+        addActionListener { scripts.enabled = isSelected }
+    }
 
     private val urlField = text("ws://host/path or wss://…  e.g. {{wsUrl}}/feed", "ws-url", { it.ws().url }) { r, v -> r.ws { it.copy(url = v) } }
     val connectButton = JButton("Connect").apply { name = "ws-connect"; putClientProperty("JButton.buttonType", "roundRect"); toolTipText = "Open an interactive connection (Ctrl+Enter)" }
@@ -111,6 +118,7 @@ class WsPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Uni
         tabs.addTab("Settings", form(
             "Subprotocols" to subprotocolsField, "Auto-reconnect" to row(reconnectCheck, JLabel("up to"), attemptsField, JLabel("attempts, backoff"), backoffField, JLabel("ms")),
             "Ping interval" to row(pingField), "Run: stop when idle for" to row(idleField, JLabel("ms")), "Run: maximum duration" to row(maxField, JLabel("ms")),
+            "Scripts" to row(scriptsCheck, JLabel("(Connect only; Run always runs the scripts)").apply { foreground = Themes.muted() }),
         ))
         addCommonTabs()
 
@@ -136,7 +144,10 @@ class WsPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Uni
         if (s is WsState.Open || s is WsState.Connecting || s is WsState.Reconnecting) model.disconnect() else model.connect()
     }
 
+    override fun tlsFailureSource() = TlsFailureSource(model.tlsFailure) { model.connect() }
+
     override fun renderSpec(r: Request) {
+        if (scriptsCheck.isSelected != scripts.enabled) scriptsCheck.isSelected = scripts.enabled
         val next = r.ws().messages
         if (next != saved) {
             val sel = savedTable.selectedRow
@@ -158,7 +169,7 @@ class WsPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Uni
 }
 
 /** WebSocket response side: the live frame log (direction, time, size) with filter and clear, and the composer under it. */
-class WsResponsePanel(controller: AppController, tab: RequestTabModel, private val model: WsModel) : ProtoResponsePanel(controller, tab) {
+class WsResponsePanel(controller: AppController, tab: RequestTabModel, private val model: WsModel, scripts: SessionScriptState? = null) : ProtoResponsePanel(controller, tab) {
     val log = FrameListView(typeColumn = true)
     private val direction = JComboBox(arrayOf("All", "Received", "Sent")).apply { name = "ws-direction" }
     val composer = Themes.newEditor("plain").apply { name = "ws-composer"; preferredSize = java.awt.Dimension(200, 90) }
@@ -178,6 +189,7 @@ class WsResponsePanel(controller: AppController, tab: RequestTabModel, private v
             add(row(encoding, send, save, error), BorderLayout.SOUTH)
         }
         views.addTab("Log", JSplitPane(JSplitPane.VERTICAL_SPLIT, log, compose).apply { resizeWeight = 0.78; border = null })
+        scripts?.let { sc -> views.addTab("Scripts", ScriptLogView(controller, sc).also { v -> sc.log.collectOnEdt(controller.scope) { l -> views.indexOfComponent(v).takeIf { it >= 0 }?.let { i -> views.setTitleAt(i, if (l.isEmpty()) "Scripts" else "Scripts (${l.size})") } } }) }
         addStandard("Run result")
         send.addActionListener { sendNow() }
         save.addActionListener {
@@ -204,7 +216,16 @@ class WsResponsePanel(controller: AppController, tab: RequestTabModel, private v
  * stream with the request resolved by the runner pipeline, Run executes it like `lh run` (bounded, with assertions).
  */
 class SsePanel(controller: AppController, tab: RequestTabModel, onSave: () -> Unit) : ProtoPanel(controller, tab, onSave) {
-    val model = SseModel(tab, controller.scope, resolver)
+    val scripts = SessionScriptState(controller, tab)
+    val model = SseModel(
+        tab, controller.scope, { scripts.resolve { pre, log -> ProtoRuns.resolve(controller, tab, pre, log) } },
+        onReceived = { e, i -> scripts.onMessage(e.data, e.atMs, i) },
+    )
+    val scriptsCheck = javax.swing.JCheckBox("Run scripts in session").apply {
+        name = "sse-run-scripts"
+        toolTipText = "Connect runs the pre-request script first; every received event runs the post-response and test scripts. Output: Scripts tab."
+        addActionListener { scripts.enabled = isSelected }
+    }
 
     private val methodBox = combo(listOf("GET", "POST", "PUT", "PATCH"), "sse-method", { it.es().method }, { r, v -> r.es { it.copy(method = v.uppercase()) } }, editable = true)
     private val urlField = text("Stream URL, e.g. {{baseUrl}}/events", "sse-url", { it.es().url }) { r, v -> r.es { it.copy(url = v) } }
@@ -229,6 +250,7 @@ class SsePanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
         tabs.addTab("Stream", form(
             "Last-Event-ID" to lastIdField, "Reconnect" to reconnectCheck, "Maximum reconnects" to row(maxReconnects),
             "Stop after events" to row(maxEvents, JLabel("(limits apply to Run and to Connect)").apply { foreground = Themes.muted() }), "Stop after (ms)" to row(duration),
+            "Scripts" to row(scriptsCheck, JLabel("(Connect only; Run always runs the scripts)").apply { foreground = Themes.muted() }),
         ))
         tabs.addTab("Body", bodyPanel)
         addCommonTabs()
@@ -246,13 +268,18 @@ class SsePanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
 
     private fun toggle() { commitEdits(); if (model.active) model.stop() else model.connect() }
 
-    override fun renderSpec(r: Request) { bodyPanel.load(r.es().body) }
+    override fun tlsFailureSource() = TlsFailureSource(model.tlsFailure) { model.connect() }
+
+    override fun renderSpec(r: Request) {
+        if (scriptsCheck.isSelected != scripts.enabled) scriptsCheck.isSelected = scripts.enabled
+        bodyPanel.load(r.es().body)
+    }
 
     override fun sendOrCancel() = toggle()
 }
 
 /** SSE response side: the live event list (type, id, data) with the filter box, reconnect information and clear. */
-class SseResponsePanel(controller: AppController, tab: RequestTabModel, private val model: SseModel) : ProtoResponsePanel(controller, tab) {
+class SseResponsePanel(controller: AppController, tab: RequestTabModel, private val model: SseModel, scripts: SessionScriptState? = null) : ProtoResponsePanel(controller, tab) {
     val events = FrameListView(typeColumn = true, idColumn = true, directionColumn = false, filterTip = SseModel.FILTER_HELP)
     val info = JLabel(" ").apply { name = "sse-info"; foreground = Themes.muted(); border = BorderFactory.createEmptyBorder(2, 8, 2, 8) }
     private val error = JLabel(" ").apply { name = "sse-error"; foreground = RED }
@@ -269,6 +296,7 @@ class SseResponsePanel(controller: AppController, tab: RequestTabModel, private 
         events.onClear = { model.clear() }
         events.toolbar.add(error)
         views.addTab("Events", JPanel(BorderLayout()).apply { add(events, BorderLayout.CENTER); add(info, BorderLayout.SOUTH) })
+        scripts?.let { sc -> views.addTab("Scripts", ScriptLogView(controller, sc).also { v -> sc.log.collectOnEdt(controller.scope) { l -> views.indexOfComponent(v).takeIf { it >= 0 }?.let { i -> views.setTitleAt(i, if (l.isEmpty()) "Scripts" else "Scripts (${l.size})") } } }) }
         addStandard("Run result")
         model.events.collectOnEdt(controller.scope) { l ->
             events.setRows(l.map { e -> FrameRow(Direction.IN, e.atMs, e.data.toByteArray(Charsets.UTF_8), e.data, e.type, e.id.orEmpty()) })
@@ -276,5 +304,15 @@ class SseResponsePanel(controller: AppController, tab: RequestTabModel, private 
         }
         model.info.collectOnEdt(controller.scope) { info.text = it.ifBlank { " " } }
         model.error.collectOnEdt(controller.scope) { e -> error.text = e ?: " "; error.toolTipText = e }
+    }
+}
+
+/** The output of the scripts of an interactive session: console lines, PASS/FAIL per test, errors; newest at the bottom. */
+class ScriptLogView(controller: AppController, scripts: SessionScriptState) : JPanel(BorderLayout()) {
+    val text = javax.swing.JTextArea().apply { name = "session-script-log"; isEditable = false; font = Themes.monospace(12) }
+    init {
+        add(JScrollPane(text), BorderLayout.CENTER)
+        add(JLabel("Pre-request script output, then one block per received message (post-response and tests).").apply { foreground = Themes.muted(); border = BorderFactory.createEmptyBorder(2, 8, 2, 8) }, BorderLayout.SOUTH)
+        scripts.log.collectOnEdt(controller.scope) { l -> text.text = l.joinToString("\n"); text.caretPosition = text.document.length }
     }
 }

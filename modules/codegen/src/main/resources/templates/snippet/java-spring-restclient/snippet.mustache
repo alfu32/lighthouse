@@ -1,0 +1,61 @@
+{{#hasAuthNote}}
+// {{{authNote}}}
+{{/hasAuthNote}}
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+{{#isForm}}
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+{{#form}}
+        form.add("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}");
+{{/form}}
+{{/isForm}}
+{{#isMultipart}}
+        MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
+{{#parts}}
+{{#isFile}}
+        form.add("{{#dq}}{{name}}{{/dq}}", new FileSystemResource(Path.of("{{#dq}}{{filePath}}{{/dq}}")));
+{{/isFile}}
+{{^isFile}}
+        form.add("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}");
+{{/isFile}}
+{{/parts}}
+{{/isMultipart}}
+        String response = client.method(HttpMethod.valueOf("{{method}}"))
+            .uri(java.net.URI.create("{{#dq}}{{url}}{{/dq}}"))
+{{#headers}}
+            .header("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}")
+{{/headers}}
+{{#contentType}}
+            .contentType(MediaType.parseMediaType("{{#dq}}{{contentType}}{{/dq}}"))
+{{/contentType}}
+{{#isMultipart}}
+            .contentType(MediaType.MULTIPART_FORM_DATA)
+{{/isMultipart}}
+{{#isText}}
+            .body("{{#dq}}{{body}}{{/dq}}")
+{{/isText}}
+{{#isForm}}
+            .body(form)
+{{/isForm}}
+{{#isMultipart}}
+            .body(form)
+{{/isMultipart}}
+{{#isFile}}
+            .body(new FileSystemResource(Path.of("{{#dq}}{{filePath}}{{/dq}}")))
+{{/isFile}}
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}

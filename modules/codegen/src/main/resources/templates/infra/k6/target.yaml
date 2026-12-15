@@ -1,0 +1,10 @@
+name: k6
+kind: infra
+language: javascript
+title: k6 load test
+description: k6 script that gets a token (client credentials or an existing one from the environment) and calls every operation.
+files:
+  - template: load-test.js.mustache
+    output: k6/load-test.js
+  - template: README.md.mustache
+    output: k6/README.md

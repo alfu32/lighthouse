@@ -1,0 +1,190 @@
+//! JWT bearer validation for {{name}}: signature via the issuer JWKS (cached 5 minutes, 30 s cooldown between refetches),
+//! `iss`/`aud`/`exp`/`nbf` enforced, asymmetric algorithms only. Errors are RFC 9457 problem+json.
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use jsonwebtoken::jwk::JwkSet;
+use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
+use serde_json::{json, Map, Value};
+use std::collections::HashSet;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+const ALLOWED_ALGORITHMS: [Algorithm; 9] = [
+    Algorithm::RS256, Algorithm::RS384, Algorithm::RS512, Algorithm::PS256, Algorithm::PS384, Algorithm::PS512, Algorithm::ES256, Algorithm::ES384, Algorithm::EdDSA,
+];
+const JWKS_TTL: Duration = Duration::from_secs(300);
+const JWKS_COOLDOWN: Duration = Duration::from_secs(30);
+
+pub const DEFAULT_ISSUER: &str = "{{issuer}}";
+pub const DEFAULT_JWKS_URI: &str = "{{jwksUri}}";
+pub const DEFAULT_AUDIENCE: &str = "{{audience}}";
+
+/// The claims of a verified token.
+pub type Claims = Map<String, Value>;
+
+/// An error answered as `application/problem+json`.
+#[derive(Debug)]
+pub struct Problem {
+    pub status: StatusCode,
+    pub title: &'static str,
+    pub detail: &'static str,
+    pub www_authenticate: Option<String>,
+}
+
+fn www(error: Option<&str>, extra: &str) -> Option<String> {
+    let mut parts = vec!["Bearer realm=\"{{project}}\"".to_string()];
+    if let Some(e) = error {
+        parts.push(format!("error=\"{}\"", e));
+    }
+    if !extra.is_empty() {
+        parts.push(extra.to_string());
+    }
+    Some(parts.join(", "))
+}
+
+impl IntoResponse for Problem {
+    fn into_response(self) -> Response {
+        let body = json!({"type": "about:blank", "title": self.title, "status": self.status.as_u16(), "detail": self.detail}).to_string();
+        let mut res = (self.status, body).into_response();
+        res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/problem+json"));
+        if let Some(w) = self.www_authenticate.and_then(|w| HeaderValue::from_str(&w).ok()) {
+            res.headers_mut().insert(header::WWW_AUTHENTICATE, w);
+        }
+        res
+    }
+}
+
+/// Where the signing keys come from.
+pub enum JwksSource {
+    Remote { uri: String, client: reqwest::Client },
+    Static(JwkSet),
+}
+
+struct Cache {
+    set: Option<JwkSet>,
+    fetched: Option<Instant>,
+    tried: Option<Instant>,
+}
+
+pub struct Jwks {
+    source: JwksSource,
+    cache: Mutex<Cache>,
+}
+
+impl Jwks {
+    pub fn new(source: JwksSource) -> Self {
+        let set = if let JwksSource::Static(s) = &source { Some(s.clone()) } else { None };
+        Jwks { source, cache: Mutex::new(Cache { set, fetched: Some(Instant::now()), tried: None }) }
+    }
+
+    fn cached(&self, kid: &str) -> (Option<jsonwebtoken::jwk::Jwk>, bool) {
+        let c = self.cache.lock().unwrap();
+        let found = c.set.as_ref().and_then(|s| s.keys.iter().find(|k| k.common.key_id.as_deref() == Some(kid)).cloned());
+        let fresh = c.fetched.map(|t| t.elapsed() < JWKS_TTL).unwrap_or(false);
+        let cooling = c.tried.map(|t| t.elapsed() < JWKS_COOLDOWN).unwrap_or(false);
+        (found.clone(), found.is_none() && !cooling || !fresh && !cooling)
+    }
+
+    /// The key with this `kid`: from the cache, refetched when the cache is stale or the key is unknown (at most every 30 s).
+    pub async fn key(&self, kid: &str) -> Option<jsonwebtoken::jwk::Jwk> {
+        let (found, refetch) = self.cached(kid);
+        if !refetch || matches!(self.source, JwksSource::Static(_)) {
+            return found;
+        }
+        if let JwksSource::Remote { uri, client } = &self.source {
+            self.cache.lock().unwrap().tried = Some(Instant::now());
+            if let Ok(res) = client.get(uri).timeout(Duration::from_secs(10)).send().await {
+                if let Ok(set) = res.json::<JwkSet>().await {
+                    let mut c = self.cache.lock().unwrap();
+                    c.set = Some(set);
+                    c.fetched = Some(Instant::now());
+                }
+            }
+        }
+        self.cached(kid).0
+    }
+}
+
+pub struct AuthOptions {
+    pub issuer: String,
+    pub audience: Option<String>,
+    pub jwks: Jwks,
+}
+
+impl AuthOptions {
+    /// Reads OAUTH_ISSUER, OAUTH_AUDIENCE and OAUTH_JWKS_URI.
+    pub fn from_env() -> Result<Self, String> {
+        let issuer = std::env::var("OAUTH_ISSUER").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| DEFAULT_ISSUER.to_string());
+        if issuer.is_empty() {
+            return Err("OAUTH_ISSUER is not set".into());
+        }
+        let uri = std::env::var("OAUTH_JWKS_URI").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| {
+            if DEFAULT_JWKS_URI.is_empty() { format!("{}/.well-known/jwks.json", issuer.trim_end_matches('/')) } else { DEFAULT_JWKS_URI.to_string() }
+        });
+        let audience = std::env::var("OAUTH_AUDIENCE").ok().filter(|s| !s.is_empty()).or_else(|| Some(DEFAULT_AUDIENCE.to_string()).filter(|s| !s.is_empty()));
+        Ok(AuthOptions { issuer, audience, jwks: Jwks::new(JwksSource::Remote { uri, client: reqwest::Client::new() }) })
+    }
+}
+
+pub fn scopes_of(claims: &Claims) -> HashSet<String> {
+    let mut out = HashSet::new();
+    if let Some(s) = claims.get("scope").and_then(|v| v.as_str()) {
+        out.extend(s.split_whitespace().map(|v| v.to_string()));
+    }
+    match claims.get("scp") {
+        Some(Value::String(s)) => out.extend(s.split_whitespace().map(|v| v.to_string())),
+        Some(Value::Array(a)) => out.extend(a.iter().filter_map(|v| v.as_str()).map(|v| v.to_string())),
+        _ => {}
+    }
+    out
+}
+
+pub fn roles_of(claims: &Claims) -> HashSet<String> {
+    let mut out = HashSet::new();
+    if let Some(a) = claims.get("realm_access").and_then(|r| r.get("roles")).and_then(|r| r.as_array()) {
+        out.extend(a.iter().filter_map(|v| v.as_str()).map(|v| v.to_string()));
+    }
+    if let Some(a) = claims.get("roles").and_then(|r| r.as_array()) {
+        out.extend(a.iter().filter_map(|v| v.as_str()).map(|v| v.to_string()));
+    }
+    out
+}
+
+fn unauthorized(detail: &'static str, error: Option<&str>) -> Problem {
+    Problem { status: StatusCode::UNAUTHORIZED, title: "Unauthorized", detail, www_authenticate: www(error, "") }
+}
+
+/// Verifies the bearer token, then requires any one of `scopes` (when given) and any one of `roles` (when given).
+pub async fn authorize(opts: &AuthOptions, headers: &HeaderMap, scopes: &[&str], roles: &[&str]) -> Result<Claims, Problem> {
+    let header_value = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).unwrap_or("");
+    if header_value.len() < 7 || !header_value[..7].eq_ignore_ascii_case("bearer ") {
+        return Err(unauthorized("missing bearer token", None));
+    }
+    let token = header_value[7..].trim();
+    let invalid = || unauthorized("invalid token", Some("invalid_token"));
+    let header = decode_header(token).map_err(|_| invalid())?;
+    if !ALLOWED_ALGORITHMS.contains(&header.alg) {
+        return Err(invalid());
+    }
+    let kid = header.kid.ok_or_else(invalid)?;
+    let jwk = opts.jwks.key(&kid).await.ok_or_else(invalid)?;
+    let key = DecodingKey::from_jwk(&jwk).map_err(|_| invalid())?;
+    let mut validation = Validation::new(header.alg);
+    validation.algorithms = ALLOWED_ALGORITHMS.to_vec();
+    validation.leeway = 30;
+    validation.validate_nbf = true;
+    validation.set_issuer(&[opts.issuer.as_str()]);
+    validation.set_required_spec_claims(&["exp", "iss"]);
+    match &opts.audience {
+        Some(a) => validation.set_audience(&[a.as_str()]),
+        None => validation.validate_aud = false,
+    }
+    let claims = decode::<Claims>(token, &key, &validation).map_err(|_| invalid())?.claims;
+    if !scopes.is_empty() && !scopes_of(&claims).iter().any(|s| scopes.contains(&s.as_str())) {
+        return Err(Problem { status: StatusCode::FORBIDDEN, title: "Forbidden", detail: "insufficient scope", www_authenticate: www(Some("insufficient_scope"), &format!("scope=\"{}\"", scopes.join(" "))) });
+    }
+    if !roles.is_empty() && !roles_of(&claims).iter().any(|r| roles.contains(&r.as_str())) {
+        return Err(Problem { status: StatusCode::FORBIDDEN, title: "Forbidden", detail: "insufficient role", www_authenticate: www(Some("insufficient_scope"), "") });
+    }
+    Ok(claims)
+}

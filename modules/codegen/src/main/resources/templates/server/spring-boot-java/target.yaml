@@ -1,0 +1,26 @@
+name: spring-boot-java
+kind: server
+language: java
+title: Spring Boot (Java)
+description: Resource server on spring-security-oauth2-resource-server with JWKS/issuer discovery, issuer/audience/exp/nbf validation, scope and role guards, problem+json, CORS, /health and a route stub per request.
+options:
+  package: com.example.api
+files:
+  - template: Application.java.mustache
+    output: "src/main/java/{{pkgPath}}/Application.java"
+  - template: SecurityConfig.java.mustache
+    output: "src/main/java/{{pkgPath}}/SecurityConfig.java"
+  - template: ApiController.java.mustache
+    output: "src/main/java/{{pkgPath}}/ApiController.java"
+  - template: ApiTest.java.mustache
+    output: "src/test/java/{{pkgPath}}/ApiTest.java"
+  - template: application.yml.mustache
+    output: src/main/resources/application.yml
+  - template: build.gradle.kts.mustache
+    output: build.gradle.kts
+  - template: settings.gradle.kts.mustache
+    output: settings.gradle.kts
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example

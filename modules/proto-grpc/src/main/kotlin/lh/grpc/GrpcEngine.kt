@@ -36,7 +36,7 @@ import lh.exec.Timings
  * | response headers             | `Log(info, "response headers\n<name: value>...")` (`-bin` values base64)                 |
  * | each response message        | `Message(IN, <JSON, UTF-8>, atMs)`, `atMs` = ms since the call started                   |
  * | trailers                     | `Log(info, "trailers\n<name: value>...")` (only when non-empty)                          |
- * | final status                 | `Response(HttpResponse)`: `status` = gRPC status code number (0 = OK), `statusText` = code name, `headers` = response headers + trailers + `grpc-status`/`grpc-message`, `body` = the response JSON (one message) or a JSON array (several), `timings.ttfbMs` = first header/message, `timings.totalMs` = whole call; then `Completed` |
+ * | final status                 | `Response(HttpResponse)`: `status` = gRPC status code number (0 = OK), `statusText` = code name, `headers` = response headers + trailers + `grpc-status`/`grpc-message` (merged, for reports; `trailers` holds the trailer part alone), `body` = the response JSON (one message) or a JSON array (several), `timings.ttfbMs` = first header/message, `timings.totalMs` = whole call; then `Completed` |
  * | transport failure            | `Failed(error)` (no `Response`): UNAVAILABLE/DEADLINE_EXCEEDED with no response headers, bad input, schema errors |
  *
  * A non-OK status that the *server* returned (NOT_FOUND, INVALID_ARGUMENT, …) is a `Response` with `status != 0`, not
@@ -151,9 +151,10 @@ class GrpcEngine(private val schemas: GrpcSchemaService = GrpcSchemaService()) :
                         if (item.trailers.keys().isNotEmpty()) emit(ExecEvent.Log("info", "trailers\n" + render(item.trailers)))
                         val hdrs = ArrayList<Pair<String, String>>()
                         headers?.let { hdrs += pairs(it) }
-                        hdrs += pairs(item.trailers)
-                        if (hdrs.none { it.first == "grpc-status" }) hdrs += "grpc-status" to s.code.value().toString()
-                        if (s.description != null && hdrs.none { it.first == "grpc-message" }) hdrs += "grpc-message" to s.description!!
+                        val trl = ArrayList(pairs(item.trailers))
+                        if ((hdrs + trl).none { it.first == "grpc-status" }) trl += "grpc-status" to s.code.value().toString()
+                        if (s.description != null && (hdrs + trl).none { it.first == "grpc-message" }) trl += "grpc-message" to s.description!!
+                        hdrs += trl
                         val body = when (received.size) {
                             0 -> ByteArray(0)
                             1 -> received[0]
@@ -162,7 +163,7 @@ class GrpcEngine(private val schemas: GrpcSchemaService = GrpcSchemaService()) :
                         val ttfb = if (firstAt < 0) item.atMs else firstAt
                         emit(ExecEvent.Response(HttpResponse(
                             status = s.code.value(), statusText = s.code.name, headers = hdrs, body = body,
-                            timings = Timings(ttfbMs = ttfb, totalMs = item.atMs), sizeBytes = receivedBytes,
+                            timings = Timings(ttfbMs = ttfb, totalMs = item.atMs), sizeBytes = receivedBytes, trailers = trl,
                         )))
                         emit(ExecEvent.Completed)
                     }

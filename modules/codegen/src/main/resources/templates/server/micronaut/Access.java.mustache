@@ -1,0 +1,17 @@
+package {{package}};
+
+import java.lang.annotation.Documented;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+
+/** The route needs any one of {@code scopes} (when given) and any one of {@code roles} (when given). */
+@Documented
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.METHOD)
+public @interface Access {
+    String[] scopes() default {};
+
+    String[] roles() default {};
+}

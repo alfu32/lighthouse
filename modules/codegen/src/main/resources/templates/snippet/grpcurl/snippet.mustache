@@ -1,0 +1,44 @@
+{{#manyMessages}}
+# Client/bidirectional streaming: the messages are read from standard input, one JSON document after the other.
+{{/manyMessages}}
+grpcurl \
+{{#plaintext}}
+  -plaintext \
+{{/plaintext}}
+{{#insecure}}
+  -insecure \
+{{/insecure}}
+{{#hasCaCert}}
+  -cacert '{{#sh}}{{caCert}}{{/sh}}' \
+{{/hasCaCert}}
+{{#hasClientCert}}
+  -cert '{{#sh}}{{clientCert}}{{/sh}}' \
+  -key '{{#sh}}{{clientKey}}{{/sh}}' \
+{{/hasClientCert}}
+{{#hasAuthority}}
+  -authority '{{#sh}}{{authority}}{{/sh}}' \
+{{/hasAuthority}}
+{{#hasDeadline}}
+  -max-time {{deadlineSec}} \
+{{/hasDeadline}}
+{{#importPaths}}
+  -import-path '{{#sh}}{{value}}{{/sh}}' \
+{{/importPaths}}
+{{#protoFiles}}
+  -proto '{{#sh}}{{value}}{{/sh}}' \
+{{/protoFiles}}
+{{#metadata}}
+  -H '{{#sh}}{{name}}: {{value}}{{/sh}}' \
+{{/metadata}}
+{{#singleMessage}}
+  -d '{{#sh}}{{message}}{{/sh}}' \
+{{/singleMessage}}
+{{#manyMessages}}
+  -d @ \
+{{/manyMessages}}
+  '{{#sh}}{{target}}{{/sh}}'{{#hasSymbol}} \
+  '{{#sh}}{{symbol}}{{/sh}}'{{/hasSymbol}}{{#manyMessages}} <<'LH_MESSAGES'
+{{#messages}}
+{{{value}}}
+{{/messages}}
+LH_MESSAGES{{/manyMessages}}

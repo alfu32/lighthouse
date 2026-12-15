@@ -1,0 +1,8 @@
+name: javascript-got
+kind: snippet
+language: javascript
+title: "JavaScript (got)"
+description: "JavaScript (got) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.mjs

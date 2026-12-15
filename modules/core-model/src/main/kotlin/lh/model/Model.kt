@@ -34,6 +34,11 @@ data class Request(
     val mcp: McpSpec? = null,
     val ai: AiSpec? = null,
     val auth: AuthSpec = AuthSpec.Inherit,
+    /**
+     * This request's own TLS layer for every protocol except HTTP and SOAP (those keep it under `options`): `verify`, `useSystemStore`
+     * and trusted certificates, resolved after the folder layers (FR-TLS-02).
+     */
+    val tls: TlsConfig? = null,
     val vars: List<KeyValue> = emptyList(),
     val scripts: Scripts = Scripts(),
     val assertions: List<Assertion> = emptyList(),
@@ -98,6 +103,10 @@ sealed interface AuthSpec {
     @Serializable @SerialName("awsv4") data class AwsV4(
         val accessKey: String, val secretKey: String, val sessionToken: String = "", val region: String = "us-east-1",
         val service: String = "", val placement: String = "header", val expiresSeconds: Int = 900, val unsignedPayload: Boolean = false,
+        /** `AWS4-HMAC-SHA256` (default) or `AWS4-ECDSA-P256-SHA256` (SigV4A, multi-region: [regionSet] is sent as `X-Amz-Region-Set`). */
+        val algorithm: String = "AWS4-HMAC-SHA256", val regionSet: String = "",
+        /** Sign every header of the request instead of the minimal set (host, content-type, content-md5, x-amz-*). */
+        val signAllHeaders: Boolean = false,
     ) : AuthSpec
     /**
      * OAuth 1.0a (RFC 5849). [signatureMethod]: HMAC-SHA1, HMAC-SHA256, RSA-SHA1 (needs [privateKey], PKCS#8 PEM) or PLAINTEXT.
@@ -108,6 +117,18 @@ sealed interface AuthSpec {
         val signatureMethod: String = "HMAC-SHA1", val privateKey: String = "", val placement: String = "header",
         val realm: String = "", val callback: String = "", val verifier: String = "", val timestamp: String = "",
         val nonce: String = "", val version: String = "1.0", val includeBodyHash: Boolean = false,
+        /** Endpoints of the three-legged flow ("Get access token"); the obtained token is stored like OAuth 2.0 tokens and used when [token] is empty. */
+        val requestTokenUrl: String = "", val authorizeUrl: String = "", val accessTokenUrl: String = "",
+    ) : AuthSpec
+    /** Akamai EdgeGrid (EG1-HMAC-SHA256). [headersToSign] is a comma separated list of header names; [maxBody] bytes of a POST body are hashed. */
+    @Serializable @SerialName("edgegrid") data class EdgeGrid(
+        val clientToken: String, val clientSecret: String, val accessToken: String, val headersToSign: String = "", val maxBody: Int = 131072,
+        val timestamp: String = "", val nonce: String = "",
+    ) : AuthSpec
+    /** Atlassian ASAP: a JWT bearer token ([algorithm] RS256, ES256 or PS256 and others, [keyId] as `kid`). [subject] defaults to [issuer]. */
+    @Serializable @SerialName("asap") data class Asap(
+        val issuer: String, val audience: String, val keyId: String, val privateKey: String, val algorithm: String = "RS256",
+        val subject: String = "", val lifetimeSeconds: Int = 3600,
     ) : AuthSpec
     /** NTLMv2 (challenge handshake on a kept-alive connection). */
     @Serializable @SerialName("ntlm") data class Ntlm(val username: String, val password: String, val domain: String = "", val workstation: String = "") : AuthSpec

@@ -3,11 +3,15 @@ name: MySQL handshake probe
 rfc: MySQL client/server protocol (Protocol::HandshakeV10)
 defaultPort: 3306
 status: handshake
-summary: Reads and parses the server greeting (protocol version, server version, connection id, capabilities, character set, authentication plugin).
-coverage: Greeting parse only; no login (HandshakeResponse, caching_sha2_password, TLS upgrade are not implemented). An ERR packet sent instead of the greeting (host blocked, too many connections) fails with its message.
+summary: Reads and parses the server greeting (protocol version, server version, connection id, capabilities, character set, authentication plugin), logs in with mysql_native_password and quits (COM_QUIT).
+coverage: Greeting parse, HandshakeResponse41 with mysql_native_password (also after an AuthSwitchRequest), the OK/ERR reply, COM_QUIT. No caching_sha2_password (the MySQL 8 default for new accounts; it needs TLS or RSA), no TLS upgrade, no queries. An ERR packet instead of the greeting (host blocked, too many connections) or after login fails with its message. An empty username skips the login.
 session:
   framing: 'length:0,3,le,1'
   export: [mysql.serverVersion]
+  params:
+    - {name: username, default: "", description: Empty only reads the greeting}
+    - {name: password, type: secret, default: ""}
+    - {name: database, default: ""}
   states:
     - name: greeting
       steps:
@@ -26,8 +30,82 @@ session:
             - {var: mysql.charset, offset: '21+${mysql.serverVersion|len}', length: "1", as: uint}
             - {var: mysql.status, offset: '22+${mysql.serverVersion|len}', length: "2", as: uint-le}
             - {var: capHigh, offset: '24+${mysql.serverVersion|len}', length: "2", as: uint-le}
+            - {var: s1, offset: '10+${mysql.serverVersion|len}', length: "8", as: hex}
+            - {var: s2, offset: '37+${mysql.serverVersion|len}', length: "12", as: hex}
             - {var: mysql.authPlugin, regex: '([a-z0-9_]+)\x00$'}
         - {op: compute, var: mysql.capabilities, as: text, value: '@{str(add(mul(${capHigh:-0|raw},65536),${capLow:-0|raw}))}'}
+        - {op: set, var: mysql.scramble, value: '${s1}${s2}'}
+        - {op: branch, cases: [{when: 'not ${username}', goto: quit-plain}, {when: '${database}', goto: login-db}], otherwise: login}
+    - name: login
+      steps:
+        - {op: branch, cases: [{when: 'not ${password}', goto: login-nopass}]}
+        - op: send
+          name: HandshakeResponse41
+          encoding: template
+          sensitive: true
+          payload: '@{u24le(len($b))}\x01@[b]@{u32le(557569)}@{u32le(16777216)}\x2d@{repeat(h("00"),23)}${username}\x00\x14@{xorbytes(sha1("${password}"),sha1(concat(unhex("${mysql.scramble}"),sha1(sha1("${password}")))))}mysql_native_password\x00@[/b]'
+          goto: result
+    - name: login-nopass
+      steps:
+        - {op: send, name: HandshakeResponse41, encoding: template, payload: '@{u24le(len($b))}\x01@[b]@{u32le(557569)}@{u32le(16777216)}\x2d@{repeat(h("00"),23)}${username}\x00\x00mysql_native_password\x00@[/b]', goto: result}
+    - name: login-db
+      steps:
+        - {op: branch, cases: [{when: 'not ${password}', goto: login-db-nopass}]}
+        - op: send
+          name: HandshakeResponse41
+          encoding: template
+          sensitive: true
+          payload: '@{u24le(len($b))}\x01@[b]@{u32le(557577)}@{u32le(16777216)}\x2d@{repeat(h("00"),23)}${username}\x00\x14@{xorbytes(sha1("${password}"),sha1(concat(unhex("${mysql.scramble}"),sha1(sha1("${password}")))))}${database}\x00mysql_native_password\x00@[/b]'
+          goto: result
+    - name: login-db-nopass
+      steps:
+        - {op: send, name: HandshakeResponse41, encoding: template, payload: '@{u24le(len($b))}\x01@[b]@{u32le(557577)}@{u32le(16777216)}\x2d@{repeat(h("00"),23)}${username}\x00\x00${database}\x00mysql_native_password\x00@[/b]', goto: result}
+    - name: result
+      steps:
+        - op: expect
+          name: login reply
+          captures: [{var: mysql.reply, offset: "4", length: "1", as: uint, required: true}]
+        - op: branch
+          cases:
+            - {when: '${mysql.reply} == 0', goto: authenticated}
+            - {when: '${mysql.reply} == 254', goto: auth-switch}
+          otherwise: login-error
+    - name: auth-switch
+      steps:
+        - op: match
+          encoding: hex
+          value: '${last.hex}'
+          captures:
+            - {var: mysql.switchPlugin, offset: "5", as: cstring}
+        - {op: assert, name: server asks for mysql_native_password, when: '${mysql.switchPlugin} == mysql_native_password', required: true, message: 'the server asks for ${mysql.switchPlugin}; only mysql_native_password is implemented'}
+        - op: match
+          encoding: hex
+          value: '${last.hex}'
+          captures:
+            - {var: mysql.scramble, offset: '6+${mysql.switchPlugin|len}', length: "20", as: hex}
+        - op: send
+          name: AuthSwitchResponse
+          encoding: template
+          sensitive: true
+          payload: '@{u24le(len($b))}\x03@[b]@{xorbytes(sha1("${password}"),sha1(concat(unhex("${mysql.scramble}"),sha1(sha1("${password}")))))}@[/b]'
+          goto: switch-result
+    - name: switch-result
+      steps:
+        - op: expect
+          name: login reply
+          captures: [{var: mysql.reply, offset: "4", length: "1", as: uint, required: true}]
+        - {op: branch, cases: [{when: '${mysql.reply} == 0', goto: authenticated}], otherwise: login-error}
+    - name: authenticated
+      steps:
+        - {op: set, var: mysql.authenticated, value: "true"}
+        - {op: send, name: COM_QUIT, encoding: hex, payload: '01 00 00 00 01'}
+    - name: quit-plain
+      steps:
+        - {op: set, var: mysql.authenticated, value: "false"}
+    - name: login-error
+      steps:
+        - {op: match, encoding: hex, value: '${last.hex}', captures: [{var: mysql.errorCode, offset: "5", length: "2", as: uint-le}, {var: mysql.error, offset: "13", as: text}]}
+        - {op: fail, message: 'login refused (error ${mysql.errorCode}): ${mysql.error}'}
     - name: error
       steps:
         - {op: match, encoding: hex, value: '${last.hex}', captures: [{var: mysql.error, offset: "7", as: text}]}

@@ -1,4 +1,5 @@
 import { OAuthClient, type ClientAuthMethod } from './oauth-client';
+import { Api, DEFAULT_BASE_URL } from './api';
 
 /** Node adapter: builds a client from environment variables. The secret never appears in source. */
 export function fromEnv(env: Record<string, string | undefined> = process.env): OAuthClient {
@@ -17,4 +18,10 @@ export function fromEnv(env: Record<string, string | undefined> = process.env): 
 /** `fetch` with automatic bearer token handling, configured from the environment. */
 export function authedFetch(env: Record<string, string | undefined> = process.env): typeof fetch {
   return fromEnv(env).fetch;
+}
+
+/** The typed API of the collection, authenticated with a token from the environment-configured client. */
+export function apiFromEnv(env: Record<string, string | undefined> = process.env): Api {
+  const oauth = fromEnv(env);
+  return new Api({ baseUrl: env.API_BASE_URL ?? DEFAULT_BASE_URL, token: () => oauth.token() });
 }

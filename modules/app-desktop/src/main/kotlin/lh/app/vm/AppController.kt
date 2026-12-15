@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import lh.auth.BrowserLauncher
-import lh.auth.SystemBrowserLauncher
 import lh.auth.TokenStore
 import lh.exec.ExecEvent
 import lh.exec.HttpResponse
@@ -21,6 +20,7 @@ import lh.http.HttpEngine
 import lh.importers.Importers
 import lh.model.Environment
 import lh.model.HttpSpec
+import lh.model.KeyValue
 import lh.model.Request
 import lh.report.TestCase
 import lh.runner.AuthApplier
@@ -65,7 +65,7 @@ class AppController(
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     scriptFactory: (() -> ScriptEngine)? = null,
     oauthStore: TokenStore? = null,
-    browser: BrowserLauncher = SystemBrowserLauncher,
+    browser: BrowserLauncher = AwtBrowserLauncher,
     clipboard: ClipboardPort = MemoryClipboard(),
     tlsBackend: TlsBackend? = null,
 ) : AutoCloseable {
@@ -110,6 +110,11 @@ class AppController(
     val secrets = KeePassManager({ _settings.value }, ::updateSettings)
     val clipboardGuard = ClipboardGuard(clipboard, _settings.value.clipboardClearSeconds * 1000L)
     val sessionVars = SessionVars()
+
+    /** Bumped when a variable was written through the value popover; open editors re-evaluate their `{{variable}}` state. */
+    private val _variablesVersion = MutableStateFlow(0L)
+    val variablesVersion: StateFlow<Long> = _variablesVersion
+    fun variablesChanged() { _variablesVersion.value = _variablesVersion.value + 1 }
     val scripts = if (scriptFactory != null) ScriptRuntime({ this.engine }, scriptFactory) else ScriptRuntime({ this.engine })
     val oauth = OAuthService(this.engine, oauthStore ?: OAuthService.defaultStore(), browser).also { o -> o.tlsPolicy = { key -> tls.collectionPolicy(workspace.collections.value.firstOrNull { oauthKey(it.root) == key }?.root) } }
 
@@ -278,16 +283,21 @@ class AppController(
      * variables, never those of its requests). The settings editors highlight against this, so an environment variable is
      * "resolved" there too.
      */
-    fun scopeVariableContext(root: Path, folderPath: String?): VariableContext {
+    fun scopeVariableContext(root: Path, folderPath: String?, draftVars: List<KeyValue>? = null): VariableContext {
         val rootKey = root.toString()
         val oc = workspace.collection(root)
         val config = oc?.loaded?.config ?: CollectionConfig(name = "")
-        val chain = if (oc != null && !folderPath.isNullOrEmpty()) oc.loaded.folderChain("$folderPath/_").map { it.meta.vars } else emptyList()
+        // [draftVars] (the scope's unsaved variables, when its settings are being edited) replace the saved ones of that scope
+        val folderVars: List<KeyValue> = when {
+            oc == null || folderPath.isNullOrEmpty() -> if (folderPath.isNullOrEmpty()) emptyList() else draftVars.orEmpty()
+            draftVars == null -> oc.loaded.folderChain("$folderPath/_").flatMap { it.meta.vars }
+            else -> oc.loaded.folderChain("$folderPath/_").filter { it.path != folderPath }.flatMap { it.meta.vars } + draftVars
+        }
         return VariableStack.build(
             globals = sessionVars.globals(),
-            collection = sessionVars.overlay(config, rootKey).vars,
+            collection = if (folderPath.isNullOrEmpty() && draftVars != null) draftVars else sessionVars.overlay(config, rootKey).vars,
             environment = sessionVars.overlay(workspace.loadActiveEnvironment(root), rootKey, activeEnvironmentName(root))?.vars.orEmpty(),
-            folder = chain.flatten(),
+            folder = folderVars,
             runtime = sessionVars.runtime(),
             external = externalSources(root, withSecrets = false),
         )
@@ -342,7 +352,6 @@ class AppController(
             var response: HttpResponse? = null
             var failure: String? = null
             var tlsFailure: lh.exec.TlsFailure? = null
-            oauth.takeTlsFailure() // forget a failure of an earlier run
             var itemTests: List<TestCase> = emptyList()
             var itemLogs: List<String> = emptyList()
             val notes = mutableListOf<String>()
@@ -392,8 +401,7 @@ class AppController(
                 tab.setResponse(ResponseState.Done(ResponseViews.from(r, notes + itemLogs), prepared, shownTests))
                 history.record(tab.draft, r.status, r.timings.totalMs, tab.collectionRoot?.toString())
             } else {
-                val authTls = oauth.takeTlsFailure().takeIf { tlsFailure == null && failure?.startsWith("auth failed") == true }
-                tab.setResponse(ResponseState.Failed(failure ?: "No response", prepared, tlsFailure ?: authTls))
+                tab.setResponse(ResponseState.Failed(failure ?: "No response", prepared, tlsFailure))
                 history.record(tab.draft, null, null, tab.collectionRoot?.toString())
             }
         }
@@ -419,12 +427,42 @@ class AppController(
         return loaded.copy(config = config, items = if (exists) replace(loaded.items) else loaded.items + item) to item
     }
 
+    // ---- scripts in interactive sessions (WebSocket, SSE) ----------------------------------
+
+    /** True when the request has any script (own or inherited) an interactive session could run. */
+    fun hasScripts(tab: RequestTabModel): Boolean = effective(tab).let { (it.preScripts + it.postScripts + it.testScripts).isNotEmpty() }
+
+    /** Whether scripts may run for [tab] now: the collection is trusted (asking once through [trustPrompt], like a send) and the engine is there. */
+    suspend fun scriptsAllowed(tab: RequestTabModel): Boolean {
+        val root = tab.collectionRoot
+        if (!scripts.available) return false
+        if (isTrusted(root)) return true
+        if (root == null) return false
+        val ok = trustPrompt?.invoke(root, workspace.collection(root)?.loaded?.config?.name.orEmpty()) ?: false
+        if (ok) trust(root)
+        return ok
+    }
+
+    /** The per-message script hook of an interactive session of [tab] (see [Runner.SessionScripts]); inactive unless [scriptsAllowed]. */
+    fun sessionScripts(tab: RequestTabModel, allowed: Boolean): Runner.SessionScripts {
+        val root = tab.collectionRoot
+        val rootKey = root?.toString().orEmpty()
+        val envName = root?.let(workspace::activeEnvironmentName)
+        val (collection, item) = draftCollection(tab)
+        val options = RunOptions(
+            environmentName = envName, vars = sessionVars.runtime(), globals = sessionVars.globals(), scriptsTrusted = allowed && scripts.available,
+            secretProviders = secrets.providers(root), tlsApp = tls.appLayer(),
+        )
+        val runner = Runner(emptyMap(), scripts.hooks { call, outcome -> sessionVars.record(rootKey, envName, call, outcome) }, AuthApplier(oauth.runtime(oauthKey(root))))
+        return runner.sessionScripts(Plan(collection, listOf(item)), item, sessionVars.overlay(activeEnvironment(tab), rootKey, envName), options)
+    }
+
     // ---- import ---------------------------------------------------------------------------
 
     fun detectImport(path: Path): String? = Importers.detect(path)?.displayName
 
-    fun importFrom(path: Path, target: ImportTarget): ImportOutcome {
-        val result = Importers.import(path)
+    fun importFrom(path: Path, target: ImportTarget, har: lh.importers.HarOptions? = null): ImportOutcome {
+        val result = Importers.import(path, har)
         val outcome = importService.write(result, target)
         outcome.root?.let { root ->
             if (workspace.collection(root) == null) workspace.open(root) else workspace.reload(root)

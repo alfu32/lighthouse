@@ -60,6 +60,7 @@
             "auth": {
               "type": "inherit"
             },
+            "tls": null,
             "vars": [],
             "scripts": {
               "pre": null,
@@ -149,6 +150,7 @@
                 "scope": "orders"
               }
             },
+            "tls": null,
             "vars": [],
             "scripts": {
               "pre": null,
@@ -216,6 +218,7 @@
                 "scope": "orders"
               }
             },
+            "tls": null,
             "vars": [],
             "scripts": {
               "pre": null,
@@ -242,6 +245,166 @@
             }
           ],
           "seq": null
+        },
+        {
+          "type": "folder",
+          "name": "replaceOrder callbacks",
+          "description": "Callbacks of PUT /orders/{id}",
+          "seq": null,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "done (POST)",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{callbackUrl}}",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": "Callback 'done': sent by the API to `{$request.body#/callback}`. Set the `callbackUrl` variable to your listener."
+              },
+              "examples": [
+                {
+                  "name": "200 ok",
+                  "status": 200,
+                  "statusText": "ok",
+                  "headers": [],
+                  "body": null
+                }
+              ],
+              "seq": null
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": [],
+          "body": null,
+          "query": []
+        },
+        {
+          "type": "folder",
+          "name": "Webhooks",
+          "description": "Requests the API sends to you",
+          "seq": null,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "orderShipped (POST)",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{webhookUrl}}",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": "Webhook 'orderShipped': sent by the API to your endpoint. Set the `webhookUrl` variable to your listener."
+              },
+              "examples": [
+                {
+                  "name": "200 ok",
+                  "status": 200,
+                  "statusText": "ok",
+                  "headers": [],
+                  "body": null
+                }
+              ],
+              "seq": null
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": [],
+          "body": null,
+          "query": []
         }
       ],
       "headers": [],
@@ -259,6 +422,18 @@
           "value": "http://localhost",
           "enabled": true,
           "secret": false
+        },
+        {
+          "key": "callbackUrl",
+          "value": "",
+          "enabled": true,
+          "secret": false
+        },
+        {
+          "key": "webhookUrl",
+          "value": "",
+          "enabled": true,
+          "secret": false
         }
       ],
       "body": null,
@@ -268,34 +443,29 @@
   "environments": [],
   "diagnostics": [
     {
+      "severity": "WARNING",
+      "where": "input.json",
+      "message": "cannot read $ref 'other.yaml#/components/parameters/Trace': file not found"
+    },
+    {
       "severity": "INFO",
       "where": "Orders API",
       "message": "no absolute server URL; set the 'baseUrl' variable"
     },
     {
-      "severity": "INFO",
-      "where": "Orders API",
-      "message": "'webhooks' are not imported"
-    },
-    {
       "severity": "WARNING",
       "where": "GET /orders/{id}",
-      "message": "external $ref 'other.yaml#/components/parameters/Trace' is not resolved"
-    },
-    {
-      "severity": "INFO",
-      "where": "PUT /orders/{id}",
-      "message": "request body has 2 media types; using 'application/json'"
-    },
-    {
-      "severity": "INFO",
-      "where": "PUT /orders/{id}",
-      "message": "callbacks are not imported"
+      "message": "external $ref 'other.yaml#/components/parameters/Trace' is not resolved (see the import notes)"
     },
     {
       "severity": "INFO",
       "where": "PUT /orders/{id}",
       "message": "operation is marked deprecated"
+    },
+    {
+      "severity": "INFO",
+      "where": "PUT /orders/{id}",
+      "message": "request body has 2 media types; using 'application/json'"
     },
     {
       "severity": "INFO",

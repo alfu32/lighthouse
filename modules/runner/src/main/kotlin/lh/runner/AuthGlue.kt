@@ -13,6 +13,8 @@ import lh.auth.LoopbackRedirectListener
 import lh.auth.ManualRedirectSource
 import lh.auth.NoBrowserLauncher
 import lh.auth.OAuthConfig
+import lh.auth.OAuth1Config
+import lh.auth.OAuth1Flows
 import lh.auth.OAuthException
 import lh.auth.OAuthFlows
 import lh.auth.OidcDiscovery
@@ -44,6 +46,14 @@ import java.security.SecureRandom
 import java.time.Clock
 
 /**
+ * The TLS trust policy of the request being run (app + collection + folders + request + command line). OAuth token and discovery
+ * calls made for that request ([OAuthRuntime.token]) read it from the coroutine context, so they judge certificates exactly like the request.
+ */
+class RunTls(val policy: lh.model.TlsPolicy?) : kotlin.coroutines.AbstractCoroutineContextElement(RunTls) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<RunTls>
+}
+
+/**
  * [TokenHttp] backed by a protocol engine, so token, discovery, JWKS and userinfo calls follow the run's
  * proxy, TLS and cookie settings instead of the JDK defaults (Stream G request 1). Redirects are never followed.
  */
@@ -64,7 +74,9 @@ class EngineTokenHttp(
         var response: HttpResponse? = null
         var failure: String? = null
         var tlsFailure: lh.exec.TlsFailure? = null
-        engine.execute(ResolvedRequest(Request(name = "oauth", protocol = "http", http = spec), emptyMap(), tls)).collect { e ->
+        // the request being run decides (see [RunTls]); otherwise the policy this client was built with
+        val policy = kotlin.coroutines.coroutineContext[RunTls]?.policy ?: tls
+        engine.execute(ResolvedRequest(Request(name = "oauth", protocol = "http", http = spec), emptyMap(), policy)).collect { e ->
             when (e) {
                 is ExecEvent.Response -> response = e.response
                 is ExecEvent.Failed -> { failure = e.error; tlsFailure = e.tls }
@@ -210,7 +222,7 @@ private class UrlAwareRefresher(private val flows: OAuthFlows, private val refre
 class OAuthRuntime(
     http: TokenHttp,
     private val collection: String,
-    store: TokenStore = InMemoryTokenStore(),
+    private val store: TokenStore = InMemoryTokenStore(),
     private val browser: BrowserLauncher = NoBrowserLauncher,
     /** Receives instructions for the human (authorize URL, device code). The CLI prints these to stderr. */
     private val prompt: (String) -> Unit = {},
@@ -220,11 +232,30 @@ class OAuthRuntime(
     clock: Clock = Clock.systemUTC(),
 ) {
     private val flows = OAuthFlows(http, clock, allowInsecure = allowInsecure)
+    private val oauth1Flows = OAuth1Flows(http, clock, allowInsecure)
     private val discovery = OidcDiscovery(http, clock, allowInsecure = allowInsecure)
     private val refreshUrls = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val manager = TokenManager(store, UrlAwareRefresher(flows, refreshUrls), clock)
 
     class Applied(val placement: String, val headerPrefix: String, val queryParam: String, val token: TokenSet)
+
+    /** True when this run can send a person to a browser (a launcher or a pasted callback is configured): authorization-code grants are possible. */
+    val interactive: Boolean = browser !== NoBrowserLauncher || pasteCallback != null
+
+    /** A stored or refreshable token for [raw] (no grant is run, nothing interactive happens); null when there is none. */
+    suspend fun cachedToken(raw: Map<String, String>): Applied? {
+        val r = OAuthConfigMapper.resolve(raw, discovery, collection)
+        val tokens = manager.validTokens(TokenKey(collection, r.config.id, r.user), r.config) ?: return null
+        return Applied(r.placement, r.headerPrefix, r.queryParam, tokens)
+    }
+
+    /** Small remembered values (a dynamically registered client) kept next to the tokens, under [name]. */
+    suspend fun remembered(name: String): String? = store.get(TokenKey(collection, "remembered:$name"))?.accessToken
+    suspend fun remember(name: String, value: String) = store.put(TokenKey(collection, "remembered:$name"), TokenSet(value))
+
+    /** [tls] is the trust policy of the request the token is for; null keeps the policy the [TokenHttp] was built with. */
+    suspend fun token(raw: Map<String, String>, tls: lh.model.TlsPolicy? = null): Applied =
+        if (tls == null) token(raw) else kotlinx.coroutines.withContext(RunTls(tls)) { token(raw) }
 
     suspend fun token(raw: Map<String, String>): Applied {
         OAuthConfigMapper.staticToken(raw)?.let {
@@ -235,6 +266,37 @@ class OAuthRuntime(
         val key = TokenKey(collection, r.config.id, r.user)
         val tokens = manager.validTokens(key, r.config) { runGrant(r) } ?: throw OAuthException("no_token", "no token available")
         return Applied(r.placement, r.headerPrefix, r.queryParam, tokens)
+    }
+
+    private fun oauth1Config(s: AuthSpec.OAuth1) = OAuth1Config(
+        s.consumerKey, s.consumerSecret, s.signatureMethod.ifEmpty { "HMAC-SHA1" }, s.privateKey,
+        s.requestTokenUrl, s.authorizeUrl, s.accessTokenUrl, s.realm,
+    )
+
+    /** The OAuth 1.0a token stored by an earlier "Get access token" for this (already interpolated) [spec], if any. */
+    suspend fun oauth1Stored(spec: AuthSpec.OAuth1): TokenSet? =
+        if (spec.accessTokenUrl.isEmpty()) null else store.get(TokenKey(collection, oauth1Config(spec).id))
+
+    /**
+     * The three-legged OAuth 1.0a flow for an (already interpolated) [spec]: request token, authorization in the browser
+     * (loopback callback, or out-of-band with the verifier from [pasteCallback]), access token. The result is stored.
+     */
+    suspend fun oauth1Authorize(spec: AuthSpec.OAuth1): TokenSet {
+        if (spec.requestTokenUrl.isEmpty() || spec.authorizeUrl.isEmpty() || spec.accessTokenUrl.isEmpty())
+            throw OAuthException("invalid_config", "OAuth 1.0 needs requestTokenUrl, authorizeUrl and accessTokenUrl to obtain a token")
+        val cfg = oauth1Config(spec)
+        val oob = spec.callback.equals("oob", true) || (pasteCallback != null && spec.callback.isEmpty())
+        val redirect: RedirectSource? = if (oob) null else {
+            val u = spec.callback.takeIf { it.isNotEmpty() }?.let(::URI)
+            if (u != null && u.host?.lowercase() !in setOf("127.0.0.1", "localhost", "[::1]", "::1"))
+                throw OAuthException("invalid_config", "OAuth 1.0 callback $u is not loopback; use 'oob' and paste the verifier")
+            LoopbackRedirectListener.start(port = u?.port?.takeIf { it > 0 } ?: 0, path = u?.rawPath?.ifEmpty { null } ?: "/callback")
+        }
+        try {
+            val tokens = collectFlow(oauth1Flows.authorize(cfg, redirect, browser, pasteCallback ?: if (oob) ({ throw OAuthException("no_verifier", "OAuth 1.0 out-of-band flow needs a verifier (--oauth-callback-url) ") }) else null))
+            store.put(TokenKey(collection, cfg.id), tokens)
+            return tokens
+        } finally { (redirect as? AutoCloseable)?.close() }
     }
 
     private suspend fun runGrant(r: OAuthConfigMapper.Resolved): TokenSet {
@@ -304,7 +366,7 @@ class OAuthRuntime(
  * Applies [AuthSpec] to an outgoing request (after interpolation). Everything except OAuth 2.0 token acquisition is
  * [AuthSchemes] (shared with the desktop preview). One applier lives for one run: it keeps the Digest nonce cache.
  */
-class AuthApplier(private val oauth: OAuthRuntime? = null, private val clock: Clock = Clock.systemUTC()) {
+class AuthApplier(val oauth: OAuthRuntime? = null, private val clock: Clock = Clock.systemUTC()) {
     val digest = DigestSession()
 
     /**
@@ -313,10 +375,11 @@ class AuthApplier(private val oauth: OAuthRuntime? = null, private val clock: Cl
      */
     suspend fun apply(
         spec: AuthSpec, req: AuthRequest, interpolate: (String) -> String, opaqueBody: Boolean = false, challengeCapable: Boolean = true,
+        tls: lh.model.TlsPolicy? = null,
     ): String? {
         if (spec is AuthSpec.OAuth2) {
             val rt = oauth ?: throw OAuthException("no_oauth", "OAuth2 is not configured for this run")
-            val a = rt.token(spec.config.mapValues { interpolate(it.value) })
+            val a = rt.token(spec.config.mapValues { interpolate(it.value) }, tls)
             val type = a.token.tokenType.takeIf { it.isNotBlank() && !it.equals("bearer", true) }
             when (a.placement) {
                 "query" -> req.addQuery(a.queryParam, a.token.accessToken)
@@ -324,7 +387,18 @@ class AuthApplier(private val oauth: OAuthRuntime? = null, private val clock: Cl
             }
             return null
         }
-        return AuthSchemes.apply(spec, req, interpolate, AuthSchemes.Context(clock, digest, opaqueBody, challengeCapable))
+        var effective = spec
+        if (spec is AuthSpec.OAuth1 && oauth != null && interpolate(spec.token).isEmpty() && spec.accessTokenUrl.isNotEmpty()) {
+            // Three-legged: use the stored access token, or run the flow once when there is none.
+            val resolved = spec.copy(
+                consumerKey = interpolate(spec.consumerKey), consumerSecret = interpolate(spec.consumerSecret), privateKey = interpolate(spec.privateKey),
+                requestTokenUrl = interpolate(spec.requestTokenUrl), authorizeUrl = interpolate(spec.authorizeUrl), accessTokenUrl = interpolate(spec.accessTokenUrl),
+                callback = interpolate(spec.callback), signatureMethod = interpolate(spec.signatureMethod), realm = interpolate(spec.realm),
+            )
+            val t = oauth.oauth1Stored(resolved) ?: oauth.oauth1Authorize(resolved)
+            effective = spec.copy(token = t.accessToken, tokenSecret = t.tokenSecret.orEmpty(), callback = "", verifier = "")
+        }
+        return AuthSchemes.apply(effective, req, interpolate, AuthSchemes.Context(clock, digest, opaqueBody, challengeCapable))
     }
 
     /** Digest/NTLM: true when [req] now answers the server's 401 and should be sent again. */

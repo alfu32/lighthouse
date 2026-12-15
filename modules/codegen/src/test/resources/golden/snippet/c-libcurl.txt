@@ -1,0 +1,402 @@
+##### get-simple
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    headers = curl_slist_append(headers, "X-Trace: abc");
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/ping");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "GET");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### get-query-path
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "GET");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### post-json-bearer
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    headers = curl_slist_append(headers, "X-Custom: v1");
+    headers = curl_slist_append(headers, "Authorization: Bearer tok-123");
+    headers = curl_slist_append(headers, "Content-Type: application/json");
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/orders");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "POST");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, "{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}");
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### post-form
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    headers = curl_slist_append(headers, "Content-Type: application/x-www-form-urlencoded");
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/login");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "POST");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, "a=1&b=x%20y%26z&c=%C3%A9");
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### multipart
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/upload");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "POST");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_mime *mime = curl_mime_init(curl);
+    {
+        curl_mimepart *part = curl_mime_addpart(mime);
+        curl_mime_name(part, "title");
+        curl_mime_data(part, "hello", CURL_ZERO_TERMINATED);
+    }
+    {
+        curl_mimepart *part = curl_mime_addpart(mime);
+        curl_mime_name(part, "file");
+        curl_mime_filedata(part, "/tmp/lh-upload.txt");
+        curl_mime_filename(part, "lh-upload.txt");
+        curl_mime_type(part, "text/plain");
+    }
+    curl_easy_setopt(curl, CURLOPT_MIMEPOST, mime);
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_mime_free(mime);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### put-file
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    headers = curl_slist_append(headers, "Content-Type: text/plain");
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/blob");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    FILE *upload = fopen("/tmp/lh-upload.txt", "rb");
+    if (!upload) return 1;
+    fseek(upload, 0, SEEK_END);
+    long upload_size = ftell(upload);
+    rewind(upload);
+    curl_easy_setopt(curl, CURLOPT_UPLOAD, 1L);
+    curl_easy_setopt(curl, CURLOPT_READDATA, upload);
+    curl_easy_setopt(curl, CURLOPT_INFILESIZE_LARGE, (curl_off_t)upload_size);
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    fclose(upload);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### basic-auth
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    headers = curl_slist_append(headers, "Authorization: Basic YWRhOnB3LTQ1Ng==");
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/secure");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "GET");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### apikey-query
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/data?api_key=key-789");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "GET");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### apikey-header
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    headers = curl_slist_append(headers, "X-Api-Key: key-789");
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/data");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "GET");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### delete-no-body
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/orders/7");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "DELETE");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### patch-text
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    headers = curl_slist_append(headers, "Content-Type: text/plain");
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/orders/7");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PATCH");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, "line1\nline2 'quoted' $HOME `tick`");
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### flags
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/slow");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "GET");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 2500L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### unresolved
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    headers = curl_slist_append(headers, "X-Env: {{env}}");
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/x/{{id}}");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "GET");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### secrets-hidden
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    headers = curl_slist_append(headers, "X-Secret: <redacted>");
+    headers = curl_slist_append(headers, "X-Ref: {{token}}");
+    headers = curl_slist_append(headers, "Authorization: Bearer <token>");
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/s");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "GET");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### oauth2
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    headers = curl_slist_append(headers, "Authorization: Bearer <access_token>");
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/me");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "GET");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}

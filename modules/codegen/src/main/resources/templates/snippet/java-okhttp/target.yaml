@@ -1,0 +1,8 @@
+name: java-okhttp
+kind: snippet
+language: java
+title: "Java (OkHttp)"
+description: "Java (OkHttp) request snippet"
+files:
+  - template: snippet.mustache
+    output: Main.java

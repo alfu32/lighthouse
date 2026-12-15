@@ -1,0 +1,57 @@
+{{#hasAuthNote}}
+# {{{authNote}}}
+{{/hasAuthNote}}
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+{{#isMultipart}}
+use HTTP::Request::Common ();
+{{/isMultipart}}
+
+my $ua = LWP::UserAgent->new(
+{{#noRedirects}}
+    max_redirect => 0,
+{{/noRedirects}}
+{{#hasTimeout}}
+    timeout => {{timeoutSec}},
+{{/hasTimeout}}
+{{#insecure}}
+    ssl_opts => { verify_hostname => 0, SSL_verify_mode => 0 },
+{{/insecure}}
+);
+{{#isMultipart}}
+my $req = HTTP::Request::Common::POST('{{#php}}{{url}}{{/php}}', Content_Type => 'form-data', Content => [
+{{#parts}}
+{{#isFile}}
+    '{{#php}}{{name}}{{/php}}' => ['{{#php}}{{filePath}}{{/php}}', '{{#php}}{{fileName}}{{/php}}'{{#hasContentType}}, 'Content-Type' => '{{#php}}{{contentType}}{{/php}}'{{/hasContentType}}],
+{{/isFile}}
+{{^isFile}}
+    '{{#php}}{{name}}{{/php}}' => '{{#php}}{{value}}{{/php}}',
+{{/isFile}}
+{{/parts}}
+]);
+$req->method('{{method}}');
+{{/isMultipart}}
+{{^isMultipart}}
+my $req = HTTP::Request->new('{{method}}' => '{{#php}}{{url}}{{/php}}');
+{{/isMultipart}}
+{{#headers}}
+$req->header('{{#php}}{{name}}{{/php}}' => '{{#php}}{{value}}{{/php}}');
+{{/headers}}
+{{#contentType}}
+$req->header('Content-Type' => '{{#php}}{{contentType}}{{/php}}');
+{{/contentType}}
+{{#isTextual}}
+$req->content('{{#php}}{{body}}{{/php}}');
+{{/isTextual}}
+{{#isFile}}
+open(my $fh, '<:raw', '{{#php}}{{filePath}}{{/php}}') or die "cannot open file: $!";
+my $data = do { local $/; <$fh> };
+close($fh);
+$req->content($data);
+{{/isFile}}
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";

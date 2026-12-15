@@ -1,10 +1,13 @@
 package lh.app.proto
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import lh.app.ui.Themes
 import lh.app.ui.collectOnEdt
 import lh.app.vm.AppController
 import lh.app.vm.RequestTabModel
 import lh.app.vm.ResponseState
+import lh.grpc.GrpcState
 import lh.model.GrpcSpec
 import lh.model.KeyValue
 import lh.model.Request
@@ -35,7 +38,7 @@ private fun Request.rpc(f: (GrpcSpec) -> GrpcSpec): Request = copy(grpc = f(rpc(
  * Load button, service and method pickers, request message(s) as JSON with "Generate sample", metadata and deadline.
  */
 class GrpcPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Unit) : ProtoPanel(controller, tab, onSave) {
-    val model = GrpcModel(tab, controller.scope, resolver)
+    val model = GrpcModel(tab, controller.scope, resolver, interpolate = { interpolate(it) }, prepared = { ProtoRuns.preview(controller, tab) })
 
     private val targetField = text("host:port, e.g. {{grpcHost}}:443", "grpc-target", { it.rpc().target }) { r, v -> r.rpc { it.copy(target = v) } }
     private val tlsCheck = check("TLS", "grpc-tls", { it.rpc().tls }) { r, v -> r.rpc { it.copy(tls = v) } }
@@ -59,6 +62,12 @@ class GrpcPanel(controller: AppController, tab: RequestTabModel, onSave: () -> U
     private val addMessage = JButton("Add message").apply { name = "grpc-add-message" }
     private val removeMessage = JButton("Remove")
     private val streamHint = JLabel(" ").apply { foreground = Themes.muted() }
+    // interactive call (client-streaming and bidi): the call stays open while messages are sent one by one
+    val openCallButton = JButton("Open call").apply { name = "grpc-open-call"; toolTipText = "Start the call and keep it open; messages are sent one by one" }
+    val sendMessageButton = JButton("Send message").apply { name = "grpc-send-message"; toolTipText = "Send the message shown below on the open call" }
+    val halfCloseButton = JButton("Half-close").apply { name = "grpc-half-close"; toolTipText = "Tell the server no more messages follow" }
+    val cancelCallButton = JButton("Cancel").apply { name = "grpc-cancel-call"; toolTipText = "Abort the call (status CANCELLED)" }
+    val callLabel = JLabel(" ").apply { name = "grpc-call-state"; foreground = Themes.muted() }
 
     private val caField = text("PEM file with CA certificate(s)", "grpc-ca", { it.rpc().caCertFile.orEmpty() }) { r, v -> r.rpc { it.copy(caCertFile = v.ifBlank { null }) } }
     private val certField = text("PEM client certificate chain (mTLS)", "grpc-cert", { it.rpc().clientCertFile.orEmpty() }) { r, v -> r.rpc { it.copy(clientCertFile = v.ifBlank { null }) } }
@@ -96,7 +105,10 @@ class GrpcPanel(controller: AppController, tab: RequestTabModel, onSave: () -> U
             add(JSplitPane(JSplitPane.VERTICAL_SPLIT, files, pickers).apply { resizeWeight = 0.45; border = null }, BorderLayout.CENTER)
         })
         tabs.addTab("Message", JPanel(BorderLayout()).apply {
-            add(row(sampleButton, addMessage, removeMessage, streamHint), BorderLayout.NORTH)
+            add(JPanel(java.awt.GridLayout(0, 1)).apply {
+                add(row(sampleButton, addMessage, removeMessage, streamHint))
+                add(row(openCallButton, sendMessageButton, halfCloseButton, cancelCallButton, callLabel))
+            }, BorderLayout.NORTH)
             add(JSplitPane(JSplitPane.HORIZONTAL_SPLIT, JScrollPane(messageList), messageEditor).apply { resizeWeight = 0.18; border = null }, BorderLayout.CENTER)
         })
         addCommonTabs()
@@ -105,6 +117,12 @@ class GrpcPanel(controller: AppController, tab: RequestTabModel, onSave: () -> U
         protoRadio.addActionListener { edit { r -> r.rpc { it.copy(useReflection = false) } } }
         reflectionRadio.addActionListener { edit { r -> r.rpc { it.copy(useReflection = true) } } }
         loadButton.addActionListener { model.load() }
+        openCallButton.addActionListener { commitEdits(); model.openCall() }
+        sendMessageButton.addActionListener { commitEdits(); model.sendMessage(messageEditor.getText()) }
+        halfCloseButton.addActionListener { model.halfClose() }
+        cancelCallButton.addActionListener { model.cancelCall() }
+        model.call.collectOnEdt(controller.scope) { refreshCall() }
+        model.callError.collectOnEdt(controller.scope) { refreshCall() }
         serviceBox.addActionListener {
             val s = (serviceBox.selectedItem as? String)?.trim().orEmpty()
             edit { r -> r.rpc { g -> if (g.service == s) g else g.copy(service = s, method = model.methods(s).firstOrNull()?.method ?: g.method) } }
@@ -143,6 +161,30 @@ class GrpcPanel(controller: AppController, tab: RequestTabModel, onSave: () -> U
         start()
     }
 
+    private fun refreshCall() {
+        val st = model.call.value
+        val open = st is GrpcState.Open
+        val busy = st is GrpcState.Connecting
+        val interactive = model.canInteract()
+        listOf(openCallButton, sendMessageButton, halfCloseButton, cancelCallButton).forEach { it.isVisible = interactive }
+        callLabel.isVisible = interactive
+        openCallButton.isEnabled = interactive && !open && !busy
+        sendMessageButton.isEnabled = open && !(st as GrpcState.Open).halfClosed
+        halfCloseButton.isEnabled = open && !(st as GrpcState.Open).halfClosed
+        cancelCallButton.isEnabled = open || busy
+        val err = model.callError.value
+        callLabel.text = err ?: when (st) {
+            GrpcState.Idle -> " "
+            GrpcState.Connecting -> "Opening the call…"
+            is GrpcState.Open -> if (st.halfClosed) "Half-closed: waiting for the server to finish" else "Call open: send messages, then half-close"
+            is GrpcState.Closed -> "Call ended: ${st.response.statusText} (${st.response.status})"
+            is GrpcState.Failed -> st.error
+        }
+        callLabel.foreground = if (err != null || st is GrpcState.Failed) Color(0xcf222e) else Themes.muted()
+        callLabel.toolTipText = callLabel.text
+        sendButton.isEnabled = !open && !busy
+    }
+
     private fun chooseFiles(directories: Boolean): List<String>? {
         val root = tab.collectionRoot
         val fc = JFileChooser(root?.toFile()).apply {
@@ -167,9 +209,10 @@ class GrpcPanel(controller: AppController, tab: RequestTabModel, onSave: () -> U
         fill(methodBox, (model.methods(g.service).map { it.method } + g.method).filter { it.isNotBlank() }.distinct(), g.method)
         val m = model.selected()
         kindLabel.text = m?.let { "${it.kind.name.lowercase().replace('_', ' ')}:  ${it.inputType}  →  ${it.outputType}" } ?: " "
+        refreshCall()
         streamHint.text = when {
             m == null -> " "
-            m.clientStreaming -> "Client streaming: every message in the list is sent, in order."
+            m.clientStreaming -> "Invoke sends every message in the list, in order. Or Open call, then send them one by one."
             g.messages.size > 1 -> "This method takes one message: only the first is sent."
             else -> " "
         }
@@ -181,6 +224,10 @@ class GrpcPanel(controller: AppController, tab: RequestTabModel, onSave: () -> U
         updating = true
         try { if (messageEditor.getText() != text) { messageEditor.setText(text); messageEditor.flushChanges() } } finally { updating = was }
     }
+
+    override fun tlsFailureSource() = TlsFailureSource(
+        kotlinx.coroutines.flow.merge(model.schema.map { (it as? GrpcModel.SchemaState.Failed)?.tls }.distinctUntilChanged(), model.callTlsFailure),
+    ) { if (model.callTlsFailure.value != null) model.openCall() else model.load() }
 
     override fun renderSpec(r: Request) {
         val g = r.rpc()

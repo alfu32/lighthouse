@@ -85,8 +85,10 @@ class McpSession(
     fun connect(): McpServerInfo {
         check(transport == null) { "already connected" }
         val mode = spec.transport.lowercase().ifBlank { "streamable-http" }
-        require(spec.url.startsWith("http://", true) || spec.url.startsWith("https://", true)) {
-            if (mode == "stdio") "the stdio transport is not supported: Lighthouse never starts executables. Use the server's HTTP endpoint"
+        val httpUrl = spec.url.startsWith("http://", true) || spec.url.startsWith("https://", true)
+        require(mode != "stdio" && spec.command.isNullOrBlank() && httpUrl) {
+            if (mode == "stdio" || !spec.command.isNullOrBlank() || (!httpUrl && spec.url.any { it.isWhitespace() }))
+                STDIO_UNSUPPORTED + (spec.command?.takeIf { it.isNotBlank() }?.let { " (config: command '${(listOf(it) + spec.args).joinToString(" ")}')" } ?: "")
             else "mcp.url must be an http(s) URL, got '${spec.url}'"
         }
         val result: JsonObject = when (mode) {
@@ -100,7 +102,7 @@ class McpSession(
                 transport?.close(); transport = null; inbox.clear()
                 initializeOver(LegacySseTransport(http, spec.url, spec.headers, inbox, ::tlog))
             }
-            "stdio" -> throw IllegalArgumentException("the stdio transport is not supported: Lighthouse never starts executables")
+            "stdio" -> throw IllegalArgumentException(STDIO_UNSUPPORTED)
             else -> throw IllegalArgumentException("unknown mcp.transport '${spec.transport}' (streamable-http, sse, auto)")
         }
         val version = (result["protocolVersion"] as? JsonPrimitive)?.contentOrNull ?: throw IOException("initialize result has no protocolVersion")
@@ -247,6 +249,8 @@ class McpSession(
     }
 
     companion object {
+        const val STDIO_UNSUPPORTED = "the stdio transport is not supported: Lighthouse never starts programs. Run the server with an HTTP transport " +
+            "(Streamable HTTP, or a bridge you start yourself) and set mcp.url to its endpoint, for example http://127.0.0.1:3000/mcp"
         /** Revisions whose wire format this client implements. */
         val IMPLEMENTED_VERSIONS = listOf("2025-06-18", "2025-03-26", "2024-11-05")
         const val DEFAULT_SAMPLING = """{"role":"assistant","content":{"type":"text","text":"canned sampling response from Lighthouse"},"model":"lighthouse-canned","stopReason":"endTurn"}"""

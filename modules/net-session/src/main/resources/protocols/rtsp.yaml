@@ -1,0 +1,54 @@
+id: rtsp
+name: RTSP OPTIONS / DESCRIBE
+rfc: RFC 2326, RFC 7826
+defaultPort: 554
+status: full
+summary: OPTIONS (supported methods, server) and DESCRIBE (status, content type and the SDP body) on one connection.
+coverage: RTSP 1.0 request/response. No Basic/Digest authentication (a 401 is reported, not answered), no SETUP/PLAY/TEARDOWN, no interleaved RTP.
+session:
+  framing: 'delimiter:\r\n'
+  export: [rtsp.status, rtsp.public, rtsp.sdp]
+  params:
+    - {name: path, default: /, description: Path of the stream, appended to rtsp://host:port}
+    - {name: describe, type: bool, default: "true", description: Also send DESCRIBE}
+  states:
+    - name: options
+      steps:
+        - {op: set, var: url, value: 'rtsp://${host}:${port}${path}'}
+        - {op: send, name: OPTIONS, payload: 'OPTIONS ${url} RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: lighthouse-session\r\n\r\n'}
+        - {op: expect, regex: '^RTSP/1\.0 (\d{3}) ?(.*)$', otherwise: unexpected, captures: [{var: rtsp.status, group: "1"}, {var: rtsp.reason, group: "2"}]}
+        - op: expect
+          name: OPTIONS headers
+          regex: '^$'
+          skip: '^.'
+          collect: rtsp.headers
+          captures:
+            - {var: rtsp.public, from: rtsp.headers, regex: '(?im)^public:\s*([^\r\n]*)'}
+            - {var: rtsp.server, from: rtsp.headers, regex: '(?im)^server:\s*([^\r\n]*)'}
+            - {var: length, from: rtsp.headers, regex: '(?im)^content-length:\s*(\d+)'}
+        - {op: branch, cases: [{when: 'defined length && ${length} > 0', goto: skip-options-body}, {when: 'not ${describe}', goto: done}], otherwise: describe}
+    - name: skip-options-body
+      steps:
+        - {op: expect, framing: 'fixed:${length}'}
+        - {op: branch, cases: [{when: 'not ${describe}', goto: done}], otherwise: describe}
+    - name: describe
+      steps:
+        - {op: set, var: length, value: "0"}
+        - {op: send, name: DESCRIBE, payload: 'DESCRIBE ${url} RTSP/1.0\r\nCSeq: 2\r\nAccept: application/sdp\r\nUser-Agent: lighthouse-session\r\n\r\n'}
+        - {op: expect, regex: '^RTSP/1\.0 (\d{3}) ?(.*)$', otherwise: unexpected, captures: [{var: rtsp.describeStatus, group: "1"}, {var: rtsp.describeReason, group: "2"}]}
+        - op: expect
+          name: DESCRIBE headers
+          regex: '^$'
+          skip: '^.'
+          collect: rtsp.describeHeaders
+          captures:
+            - {var: rtsp.contentType, from: rtsp.describeHeaders, regex: '(?im)^content-type:\s*([^\r\n]*)'}
+            - {var: length, from: rtsp.describeHeaders, regex: '(?im)^content-length:\s*(\d+)'}
+        - {op: branch, cases: [{when: 'not ${length} || ${length} == 0', goto: done}]}
+        - {op: expect, name: SDP, framing: 'fixed:${length}', captures: [{var: rtsp.sdp, as: text}], goto: done}
+    - name: done
+      steps:
+        - {op: log, message: 'RTSP OPTIONS ${rtsp.status}, public: ${rtsp.public}'}
+    - name: unexpected
+      steps:
+        - {op: fail, message: 'not an RTSP reply: ${last}'}

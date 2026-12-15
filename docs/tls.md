@@ -84,6 +84,25 @@ Paths in a collection are **relative to the collection folder**, so the collecti
 under `certs/` contain public certificates only (no private keys): they are safe to commit, and committing them is how a team
 shares trust in an internal server. Paths in your own settings are relative to `~/.lighthouse`.
 
+## Every protocol, every place
+
+The TLS tab of a request editor exists for every protocol. HTTP and SOAP keep the request's choice under `options`; every other
+protocol (GraphQL, gRPC, WebSocket, SSE, TCP/UDP, negotiation sessions, MCP, AI, Socket.IO, MQTT) keeps it next to `auth` in the
+request file:
+
+```yaml
+protocol: websocket
+tls: { verify: false }      # or { trustedCerts: [certs/dev.pem] }
+```
+
+A WebSocket, SSE, MCP, GraphQL-introspection or gRPC-reflection failure on trust shows the same "certificate not trusted" card
+inside the editor (Trust this certificate, Add certificate file, Trust everything) and tries again once you chose. Requests a script
+sends (`lh.sendRequest`, `fetch`), the OAuth token and discovery calls made for a request, and the auth tab's "Get token" use the
+policy of that request: your settings, the collection, its folders, the request itself and the command line options.
+
+In the collection and folder TLS tab a certificate file is only listed while you edit; Save copies it into `certs/`, and removing a
+certificate deletes its file from `certs/` on Save unless another level still lists it.
+
 ## Commands
 
 | Command | Does |

@@ -9,23 +9,34 @@ import kotlin.test.assertTrue
 class SnippetsTest {
     private val snippets = Snippets()
 
+    /** Request targets: they render every HTTP scenario (protocol targets are tested in ProtocolSnippetsTest). */
+    private fun httpTargets() = snippets.targets().filter { it.protocol == "http" }
+
     @Test
-    fun allSeventeenTargetsAreRegistered(): Unit {
+    fun theOriginalSeventeenTargetsAreStillRegistered(): Unit {
         val ids = snippets.targets().map { it.id }
-        assertEquals(
-            listOf(
-                "csharp", "curl", "go", "java-httpclient", "javascript-axios", "javascript-fetch", "javascript-node", "kotlin-ktor", "kotlin-okhttp",
-                "php", "powershell", "python-httpx", "python-requests", "ruby", "rust-reqwest", "swift", "wget",
+        assertTrue(
+            ids.containsAll(
+                listOf(
+                    "csharp", "curl", "go", "java-httpclient", "javascript-axios", "javascript-fetch", "javascript-node", "kotlin-ktor", "kotlin-okhttp",
+                    "php", "powershell", "python-httpx", "python-requests", "ruby", "rust-reqwest", "swift", "wget",
+                ),
             ),
-            ids.sorted(),
         )
+    }
+
+    @Test
+    fun theExtendedTargetsAreRegistered(): Unit {
+        val ids = snippets.targets().map { it.id }.toSet()
+        for (id in EXTENDED) assertTrue(id in ids, "missing snippet target $id")
+        assertEquals(setOf("grpc", "websocket", "mqtt"), snippets.targets().map { it.protocol }.toSet() - "http")
     }
 
     @Test
     fun everyTargetMatchesItsGoldenFile(): Unit {
         val scenarios = SnippetScenarios.all()
-        val targets = snippets.targets()
-        assertEquals(17, targets.size)
+        val targets = httpTargets()
+        assertTrue(targets.size >= 17 + EXTENDED.size - 4)
         for (t in targets) {
             val text = scenarios.joinToString("\n") { s ->
                 "##### ${s.id}\n" + snippets.render(s.request, t.id, s.options)
@@ -37,13 +48,13 @@ class SnippetsTest {
     @Test
     fun outputIsDeterministic(): Unit {
         val s = SnippetScenarios.all().first { it.id == "post-json-bearer" }
-        for (t in snippets.targets()) assertEquals(snippets.render(s.request, t.id, s.options), snippets.render(s.request, t.id, s.options), t.id)
+        for (t in httpTargets()) assertEquals(snippets.render(s.request, t.id, s.options), snippets.render(s.request, t.id, s.options), t.id)
     }
 
     @Test
     fun secretsAreHiddenUnlessRequested(): Unit {
         val s = SnippetScenarios.all().first { it.id == "secrets-hidden" }
-        for (t in snippets.targets()) {
+        for (t in httpTargets()) {
             val out = snippets.render(s.request, t.id, s.options)
             assertFalse("literal-secret-token" in out, "${t.id} leaks the literal token")
             assertFalse("shh" in out, "${t.id} leaks a secret key/value")
@@ -51,7 +62,7 @@ class SnippetsTest {
             assertTrue("{{token}}" in out || "`{{token}}`" in out, "${t.id} should keep the secret variable as a placeholder")
         }
         val oauth = SnippetScenarios.all().first { it.id == "oauth2" }
-        for (t in snippets.targets()) assertFalse("never-shown" in snippets.render(oauth.request, t.id, oauth.options), t.id)
+        for (t in httpTargets()) assertFalse("never-shown" in snippets.render(oauth.request, t.id, oauth.options), t.id)
         // the explicit opt in shows them
         val shown = snippets.render(s.request, "curl", s.options.copy(includeSecrets = true))
         assertTrue("literal-secret-token" in shown && "shh" in shown && "tok-123" in shown)
@@ -89,5 +100,15 @@ class SnippetsTest {
             // other targets still come from the built-in templates
             assertTrue("requests.request" in Snippets(dir).render(SnippetScenarios.all().first().request, "python-requests", SnippetScenarios.all().first().options))
         } finally { Tools.deleteTree(dir) }
+    }
+
+    companion object {
+        /** Targets added after the first seventeen. */
+        val EXTENDED = listOf(
+            "python-aiohttp", "python-http-client", "javascript-got", "javascript-undici", "typescript-fetch", "java-okhttp", "java-apache-httpclient5",
+            "java-spring-restclient", "java-spring-webclient", "kotlin-httpclient", "csharp-restsharp", "go-resty", "rust-ureq", "php-guzzle", "ruby-faraday",
+            "dart-http", "dart-dio", "c-libcurl", "cpp-cpr", "elixir-req", "elixir-httpoison", "scala-sttp", "r-httr2", "perl-lwp", "lua",
+            "powershell-webrequest", "httpie", "raw-http", "grpcurl", "websocat", "wscat", "mosquitto",
+        )
     }
 }

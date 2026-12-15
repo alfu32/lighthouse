@@ -366,7 +366,7 @@ class HistoryPanel(private val controller: AppController) : JPanel(BorderLayout(
                 val c = super.getListCellRendererComponent(l, v, i, sel, foc) as JLabel
                 (v as? HistoryEntry)?.let { e ->
                     val st = e.status?.let { "<b style='color:${"#%06x".format(Themes.statusColor(it).rgb and 0xffffff)}'>$it</b>" } ?: "<b>err</b>"
-                    c.text = "<html>${CollectionsPanel.methodHtml(e.method, "", sel).removePrefix("<html>").removeSuffix("</html>")} $st ${e.url.take(60).replace("<", "&lt;")}<br><span style='color:gray;font-size:90%'>${fmt.format(Date(e.at))}${e.durationMs?.let { " · $it ms" } ?: ""}</span></html>"
+                    c.text = "<html>${CollectionsPanel.methodHtml(e.badge, "", sel).removePrefix("<html>").removeSuffix("</html>")} $st ${e.address.take(60).replace("<", "&lt;")}<br><span style='color:gray;font-size:90%'>${fmt.format(Date(e.at))}${e.durationMs?.let { " · $it ms" } ?: ""}</span></html>"
                 }
                 return c
             }

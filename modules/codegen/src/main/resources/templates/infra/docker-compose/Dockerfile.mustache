@@ -1,0 +1,8 @@
+# Lighthouse CLI image for the mock server and the mock identity provider ({{name}}).
+# Build context: this directory with the unpacked Lighthouse distribution in ./{{dist}} (bin/lh and its lib/).
+FROM eclipse-temurin:21-jre
+COPY {{dist}} /opt/lighthouse
+RUN useradd --system --create-home lighthouse
+USER lighthouse
+WORKDIR /work
+ENTRYPOINT ["/opt/lighthouse/bin/lh"]

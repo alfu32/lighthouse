@@ -1,0 +1,8 @@
+name: typescript-fetch
+kind: snippet
+language: typescript
+title: "TypeScript (fetch)"
+description: "TypeScript (fetch) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.ts

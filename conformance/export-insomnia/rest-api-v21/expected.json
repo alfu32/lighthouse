@@ -1,0 +1,284 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2024-01-01T00:00:00.000Z",
+  "__export_source": "lighthouse",
+  "resources": [
+    {
+      "_id": "wrk_1",
+      "_type": "workspace",
+      "parentId": null,
+      "name": "Petstore API",
+      "description": "Sample pet store collection",
+      "scope": "collection"
+    },
+    {
+      "_id": "env_1",
+      "_type": "environment",
+      "parentId": "wrk_1",
+      "name": "Base Environment",
+      "data": {
+        "baseUrl": "https://petstore.example.com/v2",
+        "token": ""
+      },
+      "dataPropertyOrder": null,
+      "isPrivate": false,
+      "metaSortKey": 1
+    },
+    {
+      "_id": "fld_1",
+      "_type": "request_group",
+      "parentId": "wrk_1",
+      "name": "Pets",
+      "description": "Pet endpoints",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": -999999
+    },
+    {
+      "_id": "req_1",
+      "_type": "request",
+      "parentId": "fld_1",
+      "name": "List pets",
+      "description": "Returns all pets",
+      "method": "GET",
+      "url": "{{ _.baseUrl }}/pets",
+      "body": {},
+      "parameters": [
+        {
+          "name": "limit",
+          "value": "10"
+        },
+        {
+          "name": "status",
+          "value": "available"
+        },
+        {
+          "name": "sort",
+          "value": "name",
+          "disabled": true
+        }
+      ],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        },
+        {
+          "name": "X-Debug",
+          "value": "1",
+          "disabled": true
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": -999998
+    },
+    {
+      "_id": "req_2",
+      "_type": "request",
+      "parentId": "fld_1",
+      "name": "Create pet",
+      "description": "",
+      "method": "POST",
+      "url": "{{ _.baseUrl }}/pets",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"{{ _.petName }}\",\n  \"tag\": \"dog\"\n}"
+      },
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": -999997
+    },
+    {
+      "_id": "req_3",
+      "_type": "request",
+      "parentId": "fld_1",
+      "name": "Get pet",
+      "description": "",
+      "method": "GET",
+      "url": "{{ _.baseUrl }}/pets/42",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": -999996
+    },
+    {
+      "_id": "req_4",
+      "_type": "request",
+      "parentId": "fld_1",
+      "name": "Upload photo",
+      "description": "",
+      "method": "POST",
+      "url": "{{ _.baseUrl }}/pets/42/photo",
+      "body": {
+        "mimeType": "multipart/form-data",
+        "params": [
+          {
+            "name": "caption",
+            "value": "Good boy"
+          },
+          {
+            "name": "file",
+            "type": "file",
+            "fileName": "/tmp/rex.png",
+            "value": ""
+          },
+          {
+            "name": "unused",
+            "value": "x",
+            "disabled": true
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": -999995
+    },
+    {
+      "_id": "fld_2",
+      "_type": "request_group",
+      "parentId": "wrk_1",
+      "name": "Auth",
+      "description": "",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": -999994,
+      "authentication": {
+        "type": "basic",
+        "username": "admin",
+        "password": "s3cret",
+        "disabled": false
+      }
+    },
+    {
+      "_id": "req_5",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "Login (form)",
+      "description": "",
+      "method": "POST",
+      "url": "{{ _.baseUrl }}/login",
+      "body": {
+        "mimeType": "application/x-www-form-urlencoded",
+        "params": [
+          {
+            "name": "grant_type",
+            "value": "password"
+          },
+          {
+            "name": "username",
+            "value": "{{ _.user }}"
+          },
+          {
+            "name": "password",
+            "value": "{{ _.pass }}"
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "none"
+      },
+      "metaSortKey": -999993
+    },
+    {
+      "_id": "req_6",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "OAuth2 client credentials",
+      "description": "",
+      "method": "GET",
+      "url": "{{ _.baseUrl }}/me",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "oauth2",
+        "grantType": "client_credentials",
+        "accessTokenUrl": "https://auth.example.com/oauth/token",
+        "clientId": "my-client",
+        "clientSecret": "{{ _.clientSecret }}",
+        "scope": "pets.read pets.write",
+        "token_placement": "header"
+      },
+      "metaSortKey": -999992
+    },
+    {
+      "_id": "req_7",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "API key",
+      "description": "",
+      "method": "GET",
+      "url": "{{ _.baseUrl }}/status",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "apikey",
+        "key": "X-API-Key",
+        "value": "{{ _.apiKey }}",
+        "addTo": "queryParams",
+        "disabled": false
+      },
+      "metaSortKey": -999991
+    },
+    {
+      "_id": "req_8",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "Digest (unsupported)",
+      "description": "",
+      "method": "GET",
+      "url": "{{ _.baseUrl }}/legacy",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "digest",
+        "username": "u",
+        "password": "",
+        "disabled": false
+      },
+      "metaSortKey": -999990
+    },
+    {
+      "_id": "req_9",
+      "_type": "request",
+      "parentId": "wrk_1",
+      "name": "GraphQL query",
+      "description": "",
+      "method": "POST",
+      "url": "{{ _.baseUrl }}/graphql",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\"query\":\"query { pets { id name } }\",\"variables\":{\"limit\":5}}"
+      },
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": -999989
+    }
+  ]
+}
+[
+  {
+    "severity": "WARNING",
+    "where": "Petstore API",
+    "message": "collection-level headers and auth cannot be stored on an Insomnia workspace and were not exported (set them on folders or requests)"
+  },
+  {
+    "severity": "INFO",
+    "where": "Petstore API/Pets/List pets",
+    "message": "scripts are exported as Insomnia pre-request / after-response scripts only in the v5 format; omitted here"
+  },
+  {
+    "severity": "INFO",
+    "where": "Petstore API/Pets/Create pet",
+    "message": "scripts are exported as Insomnia pre-request / after-response scripts only in the v5 format; omitted here"
+  }
+]

@@ -1,0 +1,8 @@
+name: csharp-restsharp
+kind: snippet
+language: csharp
+title: "C# (RestSharp)"
+description: "C# (RestSharp) request snippet"
+files:
+  - template: snippet.mustache
+    output: Program.cs

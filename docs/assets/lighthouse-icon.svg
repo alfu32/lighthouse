@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1f3f"/>
+      <stop offset="1" stop-color="#1f5fd0"/>
+    </linearGradient>
+    <linearGradient id="beamL" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#ffd84a" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#ffd84a" stop-opacity="0.10"/>
+    </linearGradient>
+    <linearGradient id="beamR" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffd84a" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#ffd84a" stop-opacity="0.10"/>
+    </linearGradient>
+    <clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="url(#sky)"/>
+    <!-- beams: the request going out, the response coming back -->
+    <polygon points="232,150 -20,60 -20,214" fill="url(#beamL)"/>
+    <polygon points="280,150 532,60 532,214" fill="url(#beamR)"/>
+    <!-- sea -->
+    <path d="M0 418 Q64 394 128 418 T256 418 T384 418 T512 418 V512 H0 Z" fill="#0a1a36"/>
+    <!-- rock -->
+    <path d="M150 430 Q256 372 362 430 Z" fill="#0a1a36"/>
+    <!-- tower -->
+    <polygon points="216,196 296,196 322,404 190,404" fill="#ffffff"/>
+    <polygon points="209.5,248 302.5,248 309,300 203,300" fill="#e5484d"/>
+    <polygon points="196.5,352 315.5,352 322,404 190,404" fill="#e5484d"/>
+    <!-- gallery -->
+    <rect x="196" y="180" width="120" height="20" rx="6" fill="#0a1a36"/>
+    <!-- lantern -->
+    <rect x="222" y="120" width="68" height="62" rx="8" fill="#ffd84a"/>
+    <rect x="251" y="120" width="10" height="62" fill="#0a1a36" opacity="0.35"/>
+    <!-- roof -->
+    <polygon points="256,70 304,122 208,122" fill="#0a1a36"/>
+    <circle cx="256" cy="66" r="9" fill="#0a1a36"/>
+  </g>
+</svg>

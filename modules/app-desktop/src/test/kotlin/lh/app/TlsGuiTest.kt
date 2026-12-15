@@ -234,7 +234,8 @@ class TlsGuiTest {
                 assertEquals("Effective: verify certificates · OS store on · no extra certificates", e.effectiveLabel.text)
                 e.certs.chooser = { listOf(pem) }; e.certs.addButton.doClick()
                 assertEquals(1, e.certs.table.rowCount)
-                assertEquals("certs/acme-internal-ca-${TlsFixtures.ca.sha256.replace(":", "").lowercase().take(8)}.pem", e.certs.table.getValueAt(0, 4))
+                assertEquals(pem.toAbsolutePath().normalize().toString(), e.certs.table.getValueAt(0, 4), "listed by its path until Save")
+                assertFalse(Files.exists(root.resolve("certs")), "the file is not copied into the collection before Save")
                 assertTrue(panel.model.dirty, "part of the tab's draft")
                 assertEquals("TLS ●", panel.tabs.getTitleAt(i))
                 e.confirm = { true }; e.allowAllRadio.doClick()
@@ -249,6 +250,7 @@ class TlsGuiTest {
             val yaml = Files.readString(root.resolve("lighthouse.yaml"))
             assertTrue(yaml.contains("verify: true") && yaml.contains("useSystemStore: false") && yaml.contains("certs/acme-internal-ca-"), yaml)
             await("saved") { !panel.model.dirty }
+            assertTrue(Files.isRegularFile(root.resolve("certs/acme-internal-ca-${TlsFixtures.ca.sha256.replace(":", "").lowercase().take(8)}.pem")), "copied by Save")
             // the request below inherits it: its TLS tab says where the policy comes from
             edt {
                 val rp = all(frame.contentPane).filterIsInstance<TlsRequestPanel>().single()
@@ -259,5 +261,33 @@ class TlsGuiTest {
             edt { panel.tls.inheritRadio.doClick(); assertTrue(panel.model.dirty); panel.revertButton.doClick() }
             await("reverted") { !panel.model.dirty && panel.tls.verifyRadio.isSelected }
         }
+    }
+
+    @Test
+    fun aWebSocketSessionThatFailsOnTrustShowsTheCardAndTrustingItConnectsAgain() {
+        val material = lh.mock.MockTls.selfSigned(listOf("127.0.0.1", "localhost"))
+        val server = lh.mock.RawHttpServer("127.0.0.1", 0, lh.mock.WireHandler { lh.mock.WireReply.Response(404, emptyList(), ByteArray(0)) }, tls = material.context).also { it.start() }
+        try {
+            withFrame(lh.http.HttpEngine()) { c, frame, _ ->
+                val oc = c.workspace.createCollection(tempDir("col-").resolve("c"), "Sockets")
+                val item = c.workspace.repo.createRequest(oc.root, "", lh.app.proto.Protocols.blank("websocket", "Live").copy(websocket = lh.model.WebSocketSpec(url = "wss://127.0.0.1:${server.port}/")))
+                c.workspace.reload(oc.root)
+                lateinit var tab: lh.app.vm.RequestTabModel
+                edt { tab = c.openRequest(oc.root, item.path, preview = false)!! }
+                await("the websocket editor") { all(frame.contentPane).filterIsInstance<lh.app.proto.WsPanel>().any { it.isShowing } }
+                val panel = all(frame.contentPane).filterIsInstance<lh.app.proto.WsPanel>().single()
+                assertTrue(all(panel).filterIsInstance<TlsRequestPanel>().any(), "the WebSocket editor has the TLS tab")
+                edt { panel.model.connect() }
+                await("the trust card in the websocket editor") { panel.tlsHost.card?.isShowing == true }
+                val card = panel.tlsHost.card!!
+                edt {
+                    assertTrue(all(card).filterIsInstance<JLabel>().any { it.text.orEmpty().contains("127.0.0.1:${server.port}") && it.text.orEmpty().contains("not trusted") })
+                    assertEquals("Trust this certificate", card.trustButton.text)
+                    card.trustButton.doClick()   // "for this app", then the editor connects again by itself
+                }
+                await("the card goes away once the certificate is trusted") { panel.tlsHost.card == null && !panel.tlsHost.isVisible }
+                await("a plain (non-trust) outcome of the second connect") { panel.model.tlsFailure.value == null && panel.model.state.value is lh.ws.WsState.Failed }
+            }
+        } finally { server.close() }
     }
 }

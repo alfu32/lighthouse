@@ -1,0 +1,256 @@
+##### get-simple
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("GET")
+                .uri("https://api.example.com/ping")
+                .header("X-Trace", "abc")
+                .body(())?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### get-query-path
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("GET")
+                .uri("https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx")
+                .body(())?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### post-json-bearer
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("POST")
+                .uri("https://api.example.com/orders")
+                .header("X-Custom", "v1")
+                .header("Authorization", "Bearer tok-123")
+                .header("Content-Type", "application/json")
+                .body("{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}")?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### post-form
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("POST")
+                .uri("https://api.example.com/login")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .body("a=1&b=x%20y%26z&c=%C3%A9")?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### multipart
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("POST")
+                .uri("https://api.example.com/upload")
+                .header("Content-Type", "multipart/form-data; boundary=----LighthouseBoundary")
+                .body({
+                    let mut body: Vec<u8> = Vec::new();
+                    body.extend_from_slice(b"------LighthouseBoundary\r\n");
+                    body.extend_from_slice("Content-Disposition: form-data; name=\"title\"\r\n\r\nhello".as_bytes());
+                    body.extend_from_slice(b"\r\n");
+                    body.extend_from_slice(b"------LighthouseBoundary\r\n");
+                    body.extend_from_slice("Content-Disposition: form-data; name=\"file\"; filename=\"lh-upload.txt\"\r\nContent-Type: text/plain\r\n\r\n".as_bytes());
+                    body.extend_from_slice(&std::fs::read("/tmp/lh-upload.txt")?);
+                    body.extend_from_slice(b"\r\n");
+                    body.extend_from_slice(b"------LighthouseBoundary--\r\n");
+                    body
+                })?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### put-file
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("PUT")
+                .uri("https://api.example.com/blob")
+                .header("Content-Type", "text/plain")
+                .body(std::fs::read("/tmp/lh-upload.txt")?)?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### basic-auth
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("GET")
+                .uri("https://api.example.com/secure")
+                .header("Authorization", "Basic YWRhOnB3LTQ1Ng==")
+                .body(())?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### apikey-query
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("GET")
+                .uri("https://api.example.com/data?api_key=key-789")
+                .body(())?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### apikey-header
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("GET")
+                .uri("https://api.example.com/data")
+                .header("X-Api-Key", "key-789")
+                .body(())?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### delete-no-body
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("DELETE")
+                .uri("https://api.example.com/orders/7")
+                .body(())?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### patch-text
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("PATCH")
+                .uri("https://api.example.com/orders/7")
+                .header("Content-Type", "text/plain")
+                .body("line1\nline2 'quoted' $HOME `tick`")?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### flags
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_millis(2500)))
+        .max_redirects(0)
+        // TLS verification is disabled in the request: use tls_config(...) with a custom verifier (not recommended).
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("GET")
+                .uri("https://api.example.com/slow")
+                .body(())?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### unresolved
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("GET")
+                .uri("https://api.example.com/x/{{id}}")
+                .header("X-Env", "{{env}}")
+                .body(())?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### secrets-hidden
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("GET")
+                .uri("https://api.example.com/s")
+                .header("X-Secret", "<redacted>")
+                .header("X-Ref", "{{token}}")
+                .header("Authorization", "Bearer <token>")
+                .body(())?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### oauth2
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("GET")
+                .uri("https://api.example.com/me")
+                .header("Authorization", "Bearer <access_token>")
+                .body(())?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}

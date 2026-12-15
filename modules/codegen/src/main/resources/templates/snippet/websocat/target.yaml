@@ -1,0 +1,8 @@
+name: websocat
+kind: snippet
+language: shell
+title: "websocat"
+description: "websocat request snippet"
+files:
+  - template: snippet.mustache
+    output: request.sh

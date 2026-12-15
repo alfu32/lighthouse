@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Api, ApiError } from '../src/api';
+
+interface Seen { method: string; url: string; headers: Headers; body: string }
+
+function stub(status = 200, body: unknown = { ok: true }) {
+  const seen: Seen[] = [];
+  const f = (async (input: any, init?: any) => {
+    const req = new Request(input, init);
+    seen.push({ method: req.method, url: req.url, headers: req.headers, body: await req.text() });
+    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+  return { f, seen };
+}
+{{#hasSample}}
+{{#sample}}
+
+test('{{fn}} sends {{method}} {{path}}', async () => {
+  const s = stub();
+  const api = new Api({ baseUrl: 'http://api.test', token: () => 'tok', fetch: s.f });
+  const result = await api.{{group}}.{{fn}}({{#requiredArgs}}{{#isBody}}{ a: 1 }{{/isBody}}{{^isBody}}"1"{{/isBody}}{{^-last}}, {{/-last}}{{/requiredArgs}});
+  assert.deepEqual(result, { ok: true });
+  assert.equal(s.seen[0].method, '{{method}}');
+  assert.equal(new URL(s.seen[0].url).pathname, "{{#dq}}{{#pathSegments}}{{#isParam}}1{{/isParam}}{{^isParam}}{{literal}}{{/isParam}}{{/pathSegments}}{{/dq}}");
+{{#hasBody}}
+  assert.deepEqual(JSON.parse(s.seen[0].body), { a: 1 });
+{{/hasBody}}
+{{#useToken}}
+{{^tokenInQuery}}
+  assert.equal(s.seen[0].headers.get('authorization'), '{{tokenHeaderPrefix}} tok');
+{{/tokenInQuery}}
+{{/useToken}}
+});
+{{/sample}}
+{{/hasSample}}
+
+test('errors carry the status and the parsed body', async () => {
+  const s = stub(404, { error: 'nope' });
+  const api = new Api({ baseUrl: 'http://api.test', fetch: s.f });
+  await assert.rejects(api.transport.call('GET', '/missing', {}, {}), (e: unknown) => e instanceof ApiError && e.status === 404 && (e.body as any).error === 'nope');
+});

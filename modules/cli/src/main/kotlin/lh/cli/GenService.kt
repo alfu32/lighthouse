@@ -1,5 +1,6 @@
 package lh.cli
 
+import lh.codegen.ApiModel
 import lh.codegen.CodeGen
 import lh.codegen.DefinitionExtractor
 import lh.codegen.FileTree
@@ -63,11 +64,12 @@ object GenService {
         val c = load(collection)
         val item = findRequest(c, requestRef)
         val eff = Inheritance.resolve(c, item.path)
-        val http = item.request.http ?: throw ConfigError("snippets are only available for HTTP requests ('${item.path}' is ${item.request.protocol})")
+        val http = item.request.http
         val env = environment(c, envName, environment, err)
         val frozen = eff.variableContext(env).freeze()
         val secretNames = frozen.variables.values.filter { it.secret }.map { it.name }.toSet()
-        val request = item.request.copy(
+        // gRPC, WebSocket and MQTT requests have their own targets (grpcurl, websocat, mosquitto); GraphQL renders with the HTTP ones
+        val request = if (http == null) item.request.copy(auth = eff.auth) else item.request.copy(
             http = http.copy(url = eff.url, headers = eff.headers, query = eff.query, body = if (eff.body != Body.None) eff.body else http.body),
             auth = eff.auth,
         )
@@ -99,6 +101,30 @@ object GenService {
         return res.definition
     }
 
+    /**
+     * The collection's HTTP requests (path, parameters, bodies, assertions) for typed clients, tests and OpenAPI. Inheritance is
+     * applied like for snippets; values of secret variables never reach the model.
+     */
+    fun apiModel(collection: Path, envName: String? = null, err: PrintStream = System.err, environment: Map<String, String> = System.getenv()): ApiModel {
+        val c = load(collection)
+        val env = environment(c, envName, environment, err)
+        val vars = LinkedHashMap<String, String>()
+        runCatching {
+            val ctx = lh.vars.VariableStack.build(collection = c.config.vars, environment = env?.vars.orEmpty()).freeze()
+            ctx.variables.values.filter { !it.secret && it.secretsUsed.isEmpty() }.forEach { vars[it.name] = it.value }
+        }
+        val entries = c.requests().toList().filter { it.request.http != null }.map { item ->
+            val eff = Inheritance.resolve(c, item.path)
+            val http = item.request.http!!
+            val request = item.request.copy(
+                http = http.copy(url = eff.url, headers = eff.headers, query = eff.query, body = if (eff.body != Body.None) eff.body else http.body),
+                auth = eff.auth,
+            )
+            ApiModel.Entry(item.path.substringBeforeLast('/', ""), request)
+        }
+        return ApiModel.fromRequests(entries, vars)
+    }
+
     /** [source] is a collection folder or an `oauth.definition.yaml`. */
     fun definitionFrom(source: Path, envName: String?, openApi: Path?, err: PrintStream, environment: Map<String, String> = System.getenv()): OAuthDefinition {
         if (Files.isDirectory(source)) return oauthDefinition(source, envName, openApi, err, environment)
@@ -111,10 +137,10 @@ object GenService {
     fun projectTargets(kind: String? = null, generators: Path? = null): List<String> = CodeGen(generators).targets(kind).filterNot { it.startsWith("snippet/") }
 
     /** Generates a `client`, `server` or `idp` project into [out], keeping protected regions of existing files. */
-    fun project(kind: String, def: OAuthDefinition, target: String, out: Path, options: Map<String, String> = emptyMap(), generators: Path? = null): GenSummary {
+    fun project(kind: String, def: OAuthDefinition, target: String, out: Path, options: Map<String, String> = emptyMap(), generators: Path? = null, api: ApiModel? = null): GenSummary {
         val gen = CodeGen(generators)
         if ("$kind/$target" !in gen.targets(kind)) throw ConfigError("unknown $kind target '$target' (available: ${gen.targets(kind).joinToString(", ") { it.substringAfter('/') }})")
-        val tree: FileTree = try { gen.run(kind, def, target, options) } catch (e: GenerationException) { throw ConfigError(e.message ?: "generation failed") }
+        val tree: FileTree = try { gen.run(kind, def, target, options, api) } catch (e: GenerationException) { throw ConfigError(e.message ?: "generation failed") }
         val w = lh.codegen.ProjectWriter.write(tree, out)
         return GenSummary(w.written, w.unchanged, w.keptRegions, w.orphans)
     }

@@ -1,0 +1,253 @@
+##### get-simple
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :get,
+    url: "https://api.example.com/ping",
+    headers: [
+      {"X-Trace", "abc"},
+    ],
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### get-query-path
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :get,
+    url: "https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx",
+    headers: [
+    ],
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### post-json-bearer
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :post,
+    url: "https://api.example.com/orders",
+    headers: [
+      {"X-Custom", "v1"},
+      {"Authorization", "Bearer tok-123"},
+      {"content-type", "application/json"},
+    ],
+    body: "{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}",
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### post-form
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :post,
+    url: "https://api.example.com/login",
+    headers: [
+      {"content-type", "application/x-www-form-urlencoded"},
+    ],
+    form: [
+      {"a", "1"},
+      {"b", "x y&z"},
+      {"c", "é"},
+    ],
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### multipart
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :post,
+    url: "https://api.example.com/upload",
+    headers: [
+    ],
+    form_multipart: [
+      {"title", "hello"},
+      {"file", {File.stream!("/tmp/lh-upload.txt"), filename: "lh-upload.txt", content_type: "text/plain"}},
+    ],
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### put-file
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :put,
+    url: "https://api.example.com/blob",
+    headers: [
+      {"content-type", "text/plain"},
+    ],
+    body: File.stream!("/tmp/lh-upload.txt", 65_536),
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### basic-auth
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :get,
+    url: "https://api.example.com/secure",
+    headers: [
+      {"Authorization", "Basic YWRhOnB3LTQ1Ng=="},
+    ],
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### apikey-query
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :get,
+    url: "https://api.example.com/data?api_key=key-789",
+    headers: [
+    ],
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### apikey-header
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :get,
+    url: "https://api.example.com/data",
+    headers: [
+      {"X-Api-Key", "key-789"},
+    ],
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### delete-no-body
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :delete,
+    url: "https://api.example.com/orders/7",
+    headers: [
+    ],
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### patch-text
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :patch,
+    url: "https://api.example.com/orders/7",
+    headers: [
+      {"content-type", "text/plain"},
+    ],
+    body: "line1\nline2 'quoted' $HOME `tick`",
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### flags
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :get,
+    url: "https://api.example.com/slow",
+    headers: [
+    ],
+    redirect: false,
+    receive_timeout: 2500,
+    connect_options: [transport_opts: [verify: :verify_none]],
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### unresolved
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :get,
+    url: "https://api.example.com/x/{{id}}",
+    headers: [
+      {"X-Env", "{{env}}"},
+    ],
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### secrets-hidden
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :get,
+    url: "https://api.example.com/s",
+    headers: [
+      {"X-Secret", "<redacted>"},
+      {"X-Ref", "{{token}}"},
+      {"Authorization", "Bearer <token>"},
+    ],
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### oauth2
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :get,
+    url: "https://api.example.com/me",
+    headers: [
+      {"Authorization", "Bearer <access_token>"},
+    ],
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)

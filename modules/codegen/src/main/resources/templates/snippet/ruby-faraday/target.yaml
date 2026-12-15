@@ -1,0 +1,8 @@
+name: ruby-faraday
+kind: snippet
+language: ruby
+title: "Ruby (Faraday)"
+description: "Ruby (Faraday) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.rb

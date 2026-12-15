@@ -1,0 +1,20 @@
+name: go-chi
+kind: server
+language: go
+title: Go (net/http + chi)
+description: Resource server with JWKS-cached JWT validation (golang-jwt, keyfunc), per-operation scope/role guards, problem+json errors, CORS and /health.
+files:
+  - template: go.mod.mustache
+    output: go.mod
+  - template: main.go.mustache
+    output: main.go
+  - template: security.go.mustache
+    output: security.go
+  - template: routes.go.mustache
+    output: routes.go
+  - template: api_test.go.mustache
+    output: api_test.go
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example

@@ -1,0 +1,261 @@
+##### get-simple
+Mix.install([:httpoison])
+
+headers = [
+  {"X-Trace", "abc"},
+]
+
+body = ""
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:get, "https://api.example.com/ping", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### get-query-path
+Mix.install([:httpoison])
+
+headers = [
+]
+
+body = ""
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:get, "https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### post-json-bearer
+Mix.install([:httpoison])
+
+headers = [
+  {"X-Custom", "v1"},
+  {"Authorization", "Bearer tok-123"},
+  {"Content-Type", "application/json"},
+]
+
+body = "{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}"
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:post, "https://api.example.com/orders", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### post-form
+Mix.install([:httpoison])
+
+headers = [
+  {"Content-Type", "application/x-www-form-urlencoded"},
+]
+
+body = {:form, [
+  {"a", "1"},
+  {"b", "x y&z"},
+  {"c", "é"},
+]}
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:post, "https://api.example.com/login", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### multipart
+Mix.install([:httpoison])
+
+headers = [
+]
+
+body = {:multipart, [
+  {"title", "hello"},
+  {:file, "/tmp/lh-upload.txt", {"form-data", [name: "file", filename: "lh-upload.txt"]}, [{"Content-Type", "text/plain"}]},
+]}
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:post, "https://api.example.com/upload", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### put-file
+Mix.install([:httpoison])
+
+headers = [
+  {"Content-Type", "text/plain"},
+]
+
+body = File.read!("/tmp/lh-upload.txt")
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:put, "https://api.example.com/blob", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### basic-auth
+Mix.install([:httpoison])
+
+headers = [
+  {"Authorization", "Basic YWRhOnB3LTQ1Ng=="},
+]
+
+body = ""
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:get, "https://api.example.com/secure", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### apikey-query
+Mix.install([:httpoison])
+
+headers = [
+]
+
+body = ""
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:get, "https://api.example.com/data?api_key=key-789", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### apikey-header
+Mix.install([:httpoison])
+
+headers = [
+  {"X-Api-Key", "key-789"},
+]
+
+body = ""
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:get, "https://api.example.com/data", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### delete-no-body
+Mix.install([:httpoison])
+
+headers = [
+]
+
+body = ""
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:delete, "https://api.example.com/orders/7", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### patch-text
+Mix.install([:httpoison])
+
+headers = [
+  {"Content-Type", "text/plain"},
+]
+
+body = "line1\nline2 'quoted' $HOME `tick`"
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:patch, "https://api.example.com/orders/7", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### flags
+Mix.install([:httpoison])
+
+headers = [
+]
+
+body = ""
+
+options = [
+  recv_timeout: 2500,
+  hackney: [:insecure],
+]
+
+{:ok, response} = HTTPoison.request(:get, "https://api.example.com/slow", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### unresolved
+Mix.install([:httpoison])
+
+headers = [
+  {"X-Env", "{{env}}"},
+]
+
+body = ""
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:get, "https://api.example.com/x/{{id}}", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### secrets-hidden
+Mix.install([:httpoison])
+
+headers = [
+  {"X-Secret", "<redacted>"},
+  {"X-Ref", "{{token}}"},
+  {"Authorization", "Bearer <token>"},
+]
+
+body = ""
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:get, "https://api.example.com/s", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### oauth2
+Mix.install([:httpoison])
+
+headers = [
+  {"Authorization", "Bearer <access_token>"},
+]
+
+body = ""
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:get, "https://api.example.com/me", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)

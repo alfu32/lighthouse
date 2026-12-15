@@ -1,0 +1,8 @@
+name: grpcurl
+kind: snippet
+language: shell
+title: "grpcurl"
+description: "grpcurl request snippet"
+files:
+  - template: snippet.mustache
+    output: request.sh

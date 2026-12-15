@@ -1,0 +1,8 @@
+name: perl-lwp
+kind: snippet
+language: perl
+title: "Perl (LWP)"
+description: "Perl (LWP) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.pl

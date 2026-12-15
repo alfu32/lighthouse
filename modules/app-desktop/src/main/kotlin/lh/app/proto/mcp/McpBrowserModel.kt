@@ -38,13 +38,20 @@ import lh.mcp.McpTool
  * it (variables, inherited headers and auth, TLS policy), the server's tools, resources and prompts, and the session's
  * traffic for the log. No Swing here; the panel observes [state] and [traffic].
  */
-class McpBrowserModel(private val scope: CoroutineScope, private val resolve: suspend () -> ResolvedRequest) {
+class McpBrowserModel(
+    private val scope: CoroutineScope,
+    /** Automatic OAuth after a 401 (spec, WWW-Authenticate, TLS policy -> access token); null = report the 401 as is. */
+    private val authorize: (suspend (lh.model.McpSpec, String?, lh.model.TlsPolicy?) -> String)? = null,
+    private val resolve: suspend () -> ResolvedRequest,
+) {
     data class State(
         val connecting: Boolean = false,
         val connected: Boolean = false,
         /** One line for the status label. */
         val status: String = "Not connected",
         val error: String? = null,
+        /** Set when the connect failed because the server's certificate is not trusted. */
+        val tlsFailure: lh.exec.TlsFailure? = null,
         val tools: List<McpTool> = emptyList(),
         val resources: List<McpResource> = emptyList(),
         val templates: List<McpResourceTemplate> = emptyList(),
@@ -71,17 +78,30 @@ class McpBrowserModel(private val scope: CoroutineScope, private val resolve: su
             closeQuietly()
             _traffic.value = emptyList(); t0 = System.nanoTime()
             _state.value = State(connecting = true, status = "Connecting…")
+            var endpoint: String? = null
             try {
                 val resolved = resolve()
                 val spec = resolved.request.mcp ?: throw IllegalStateException("not an MCP request")
+                endpoint = spec.url
                 val listener = object : McpListener {
                     override fun sent(kind: McpMessageKind, json: String) = add(Direction.OUT, json)
                     override fun received(kind: McpMessageKind, json: String) = add(Direction.IN, json)
                 }
-                val s = McpSession(spec, resolved.tls, listener)
+                var s = McpSession(spec, resolved.tls, listener)
                 session = s
                 runInterruptible {
-                    val info = s.connect()
+                    val info = try { s.connect() } catch (e: lh.mcp.McpHttpException) {
+                        // 401: discovery, registration and a token (a browser window for the authorization code grant), then one more attempt
+                        val get = authorize
+                        if (e.status != 401 || get == null || !spec.oauth.auto || spec.headers.any { it.enabled && it.key.equals("authorization", true) }) throw e
+                        _state.value = State(connecting = true, status = "Authorizing…")
+                        val token = try { kotlinx.coroutines.runBlocking { get(spec, e.wwwAuthenticate, resolved.tls) } }
+                        catch (a: Exception) { throw IllegalStateException("HTTP 401 Unauthorized; automatic OAuth failed: ${a.message}", a) }
+                        runCatching { s.close() }
+                        s = McpSession(spec.copy(headers = spec.headers + lh.model.KeyValue("Authorization", "Bearer $token")), resolved.tls, listener)
+                        session = s
+                        s.connect()
+                    }
                     val svc = McpSchemaService(s)
                     fun <T> listed(capability: String, load: () -> List<T>): List<T> =
                         if (!svc.supports(capability)) emptyList() else try { load() } catch (e: McpRpcException) { emptyList() }
@@ -101,7 +121,7 @@ class McpBrowserModel(private val scope: CoroutineScope, private val resolve: su
             } catch (e: Throwable) {
                 closeQuietly()
                 val msg = (e.message ?: e::class.simpleName.orEmpty()).lineSequence().firstOrNull().orEmpty()
-                _state.value = State(status = "Not connected", error = msg)
+                _state.value = State(status = "Not connected", error = msg, tlsFailure = (e as? lh.app.proto.ResolveException)?.tls ?: lh.app.vm.TlsFailureLookup.find(e, endpoint))
             }
         }
     }

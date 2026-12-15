@@ -1,0 +1,24 @@
+package main
+
+import (
+	"log"
+	"net/http"
+	"os"
+)
+
+func main() {
+	auth, err := OptionsFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	addr := ":" + envOr("PORT", "8080")
+	log.Printf("{{name}} resource server listening on %s", addr)
+	log.Fatal(http.ListenAndServe(addr, NewRouter(auth, CorsOrigins())))
+}
+
+func envOr(name, fallback string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return fallback
+}

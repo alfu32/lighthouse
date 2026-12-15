@@ -1,0 +1,113 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using {{projectPascal}}.Client;
+using Xunit;
+
+namespace {{projectPascal}}.Client.Tests;
+
+/// <summary>Offline tests: a fake HttpMessageHandler plays the identity provider, a controllable clock plays time.</summary>
+public class OAuthClientTests
+{
+    private sealed record Call(string? Authorization, string Body);
+
+    private sealed class Idp : HttpMessageHandler
+    {
+        public readonly List<Call> Calls = new();
+        public DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(1_000_000);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls.Add(new Call(request.Headers.Authorization?.ToString(), request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct)));
+            var n = Calls.Count;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"access_token\":\"at-" + n + "\",\"refresh_token\":\"rt-" + n + "\",\"expires_in\":60,\"token_type\":\"Bearer\"}", Encoding.UTF8, "application/json"),
+            };
+        }
+    }
+
+    private static OAuthClient Make(Idp idp) => new(
+        new OAuthConfig("test-client", "not-a-real-secret", "{{defaultScope}}", null, "https://idp.test/token", "https://idp.test/authorize"),
+        new HttpClient(idp), () => idp.Now);
+
+    [Fact]
+    public void PkceChallengeMatchesTheVerifier()
+    {
+        var (verifier, challenge) = OAuthClient.PkcePair();
+        var expected = Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        Assert.Equal(expected, challenge);
+        Assert.True(verifier.Length >= 43);
+    }
+
+    [Fact]
+    public async Task TheTokenIsCachedThenRefreshedNearExpiry()
+    {
+        var idp = new Idp();
+        var c = Make(idp);
+        c.SetTokens(new TokenSet("old", "Bearer", "rt-old", idp.Now.AddSeconds(10)));
+        Assert.Equal("at-1", await c.TokenAsync());
+        Assert.Contains("grant_type=refresh_token", idp.Calls[0].Body);
+        Assert.Contains("refresh_token=rt-old", idp.Calls[0].Body);
+        Assert.Equal("at-1", await c.TokenAsync());
+        Assert.Single(idp.Calls);
+        idp.Now = idp.Now.AddHours(1);
+        Assert.Equal("at-2", await c.TokenAsync());
+        Assert.Contains("refresh_token=rt-1", idp.Calls[1].Body);
+    }
+
+    [Fact]
+    public async Task ClientAuthenticationNeverLeaksTheSecretIntoTheWrongPlace()
+    {
+        var idp = new Idp();
+        var c = Make(idp);
+        c.SetTokens(new TokenSet("old", "Bearer", "rt-old", idp.Now.AddSeconds(-1)));
+        await c.TokenAsync();
+        var call = idp.Calls[0];
+        switch (OAuthClient.AuthMethod)
+        {
+            case "client_secret_basic":
+                Assert.StartsWith("Basic ", call.Authorization);
+                Assert.DoesNotContain("client_secret", call.Body);
+                break;
+            case "client_secret_post":
+                Assert.Contains("client_secret=not-a-real-secret", call.Body);
+                break;
+            default:
+                Assert.DoesNotContain("client_secret", call.Body);
+                Assert.Null(call.Authorization);
+                break;
+        }
+    }
+{{#hasClientCredentials}}
+
+    [Fact]
+    public async Task ClientCredentialsIsTheDefaultAcquisition()
+    {
+        var idp = new Idp();
+        Assert.Equal("at-1", await Make(idp).TokenAsync());
+        Assert.Contains("grant_type=client_credentials", idp.Calls[0].Body);
+    }
+{{/hasClientCredentials}}
+{{#hasAuthorizationCode}}
+
+    [Fact]
+    public async Task TheAuthorizationUrlCarriesPkce()
+    {
+        var r = await Make(new Idp()).AuthorizationRequestAsync();
+        Assert.Contains("code_challenge_method=S256", r.Url);
+        Assert.Contains("response_type=code", r.Url);
+        Assert.Contains("state=" + r.State, r.Url);
+        Assert.DoesNotContain(r.Verifier, r.Url);
+    }
+
+    [Fact]
+    public async Task ExchangeCodeSendsTheVerifier()
+    {
+        var idp = new Idp();
+        await Make(idp).ExchangeCodeAsync("abc", "ver");
+        Assert.Contains("grant_type=authorization_code", idp.Calls[0].Body);
+        Assert.Contains("code_verifier=ver", idp.Calls[0].Body);
+    }
+{{/hasAuthorizationCode}}
+}

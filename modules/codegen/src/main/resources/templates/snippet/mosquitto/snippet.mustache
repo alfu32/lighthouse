@@ -1,0 +1,19 @@
+{{#isWebSocket}}
+# The mosquitto clients speak MQTT over TCP; this broker URL is a WebSocket one, so adjust the host and port to the broker's TCP listener.
+{{/isWebSocket}}
+{{#hasSubscribes}}
+{{#subscribes}}
+mosquitto_sub -h '{{#sh}}{{host}}{{/sh}}' -p {{port}} -V {{version}}{{#tls}} --capath /etc/ssl/certs{{/tls}}{{#hasClientId}} -i '{{#sh}}{{clientId}}{{/sh}}'{{/hasClientId}}{{#hasUser}} -u '{{#sh}}{{username}}{{/sh}}'{{/hasUser}}{{#hasPassword}} -P '{{#sh}}{{password}}{{/sh}}'{{/hasPassword}} -t '{{#sh}}{{topic}}{{/sh}}' -q {{qos}} -v -W {{waitSec}}{{#hasExpect}} -C {{expectCount}}{{/hasExpect}}
+{{/subscribes}}
+{{/hasSubscribes}}
+{{#publishes}}
+{{#isText}}
+mosquitto_pub -h '{{#sh}}{{host}}{{/sh}}' -p {{port}} -V {{version}}{{#tls}} --capath /etc/ssl/certs{{/tls}}{{#hasClientId}} -i '{{#sh}}{{clientId}}{{/sh}}'{{/hasClientId}}{{#hasUser}} -u '{{#sh}}{{username}}{{/sh}}'{{/hasUser}}{{#hasPassword}} -P '{{#sh}}{{password}}{{/sh}}'{{/hasPassword}} -t '{{#sh}}{{topic}}{{/sh}}' -q {{qos}}{{#retain}} -r{{/retain}} -m '{{#sh}}{{payload}}{{/sh}}'
+{{/isText}}
+{{#isBase64}}
+printf '%s' '{{#sh}}{{payload}}{{/sh}}' | base64 -d | mosquitto_pub -h '{{#sh}}{{host}}{{/sh}}' -p {{port}} -V {{version}}{{#tls}} --capath /etc/ssl/certs{{/tls}}{{#hasClientId}} -i '{{#sh}}{{clientId}}{{/sh}}'{{/hasClientId}}{{#hasUser}} -u '{{#sh}}{{username}}{{/sh}}'{{/hasUser}}{{#hasPassword}} -P '{{#sh}}{{password}}{{/sh}}'{{/hasPassword}} -t '{{#sh}}{{topic}}{{/sh}}' -q {{qos}}{{#retain}} -r{{/retain}} -s
+{{/isBase64}}
+{{#isHex}}
+printf '%s' '{{#sh}}{{payload}}{{/sh}}' | xxd -r -p | mosquitto_pub -h '{{#sh}}{{host}}{{/sh}}' -p {{port}} -V {{version}}{{#tls}} --capath /etc/ssl/certs{{/tls}}{{#hasClientId}} -i '{{#sh}}{{clientId}}{{/sh}}'{{/hasClientId}}{{#hasUser}} -u '{{#sh}}{{username}}{{/sh}}'{{/hasUser}}{{#hasPassword}} -P '{{#sh}}{{password}}{{/sh}}'{{/hasPassword}} -t '{{#sh}}{{topic}}{{/sh}}' -q {{qos}}{{#retain}} -r{{/retain}} -s
+{{/isHex}}
+{{/publishes}}

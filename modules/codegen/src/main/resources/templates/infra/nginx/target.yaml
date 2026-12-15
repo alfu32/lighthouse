@@ -1,0 +1,10 @@
+name: nginx
+kind: infra
+language: nginx
+title: nginx JWT enforcement (NGINX Plus)
+description: nginx configuration that validates the JWT with auth_jwt (NGINX Plus) and checks the scopes per operation.
+options:
+  upstream: http://127.0.0.1:8081
+files:
+  - template: jwt.conf.mustache
+    output: nginx/jwt.conf

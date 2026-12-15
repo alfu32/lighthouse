@@ -144,6 +144,13 @@ class JarContentTest {
         }
     }
 
+    @Test fun theApplicationIconShipsInEveryJar() {
+        for (jar in jars) {
+            val e = entries(jar)
+            for (size in listOf(16, 32, 48, 64, 128, 256, 512)) assertTrue("lh/app/icons/lighthouse-$size.png" in e, "icon $size px missing from ${jar.fileName}")
+        }
+    }
+
     @Test fun manifestAttributes() {
         for (jar in jars) ZipFile(jar.toFile()).use { z ->
             assertEquals("lh.dist.Launcher", z.manifestAttribute("Main-Class"))

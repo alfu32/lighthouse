@@ -49,8 +49,9 @@ internal interface Adapter {
             "anthropic", "claude", "" -> AnthropicAdapter
             "openai", "openai-chat", "openai-compatible", "ollama", "vllm", "lmstudio" -> OpenAiChatAdapter
             "openai-responses", "responses" -> OpenAiResponsesAdapter
+            "gemini", "google", "gemini-native" -> GeminiAdapter
             "raw" -> RawAdapter
-            else -> throw IllegalArgumentException("unknown ai.provider '$provider' (anthropic, openai, openai-responses, raw)")
+            else -> throw IllegalArgumentException("unknown ai.provider '$provider' (anthropic, openai, openai-responses, gemini, raw)")
         }
     }
 }
@@ -435,6 +436,7 @@ internal object RawAdapter : Adapter {
         override fun feed(type: String, data: String): String? {
             val a = inner ?: when {
                 type == "message_start" || data.contains("\"message_start\"") || type == "ping" -> AnthropicAdapter.assembler()
+                data.contains("\"candidates\"") -> GeminiAdapter.assembler()
                 type.startsWith("response.") || data.contains("\"type\":\"response.") -> OpenAiResponsesAdapter.assembler()
                 else -> OpenAiChatAdapter.assembler()
             }.also { inner = it }

@@ -1,0 +1,68 @@
+{{#hasAuthNote}}
+// {{{authNote}}}
+{{/hasAuthNote}}
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+{{#hasClientOptions}}
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+{{#hasTimeout}}
+        .timeout_global(Some(std::time::Duration::from_millis({{timeoutMs}})))
+{{/hasTimeout}}
+{{#noRedirects}}
+        .max_redirects(0)
+{{/noRedirects}}
+{{#insecure}}
+        // TLS verification is disabled in the request: use tls_config(...) with a custom verifier (not recommended).
+{{/insecure}}
+        .http_status_as_error(false)
+        .build()
+        .into();
+{{/hasClientOptions}}
+{{^hasClientOptions}}
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+{{/hasClientOptions}}
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("{{method}}")
+                .uri("{{#dq}}{{url}}{{/dq}}")
+{{#headers}}
+                .header("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}")
+{{/headers}}
+{{#contentType}}
+                .header("Content-Type", "{{#dq}}{{contentType}}{{/dq}}")
+{{/contentType}}
+{{#isMultipart}}
+                .header("Content-Type", "multipart/form-data; boundary=----LighthouseBoundary")
+{{/isMultipart}}
+{{#isTextual}}
+                .body("{{#dq}}{{body}}{{/dq}}")?,
+{{/isTextual}}
+{{#isFile}}
+                .body(std::fs::read("{{#dq}}{{filePath}}{{/dq}}")?)?,
+{{/isFile}}
+{{#isMultipart}}
+                .body({
+                    let mut body: Vec<u8> = Vec::new();
+{{#parts}}
+                    body.extend_from_slice(b"------LighthouseBoundary\r\n");
+{{#isFile}}
+                    body.extend_from_slice("Content-Disposition: form-data; name=\"{{#dq}}{{name}}{{/dq}}\"; filename=\"{{#dq}}{{fileName}}{{/dq}}\"\r\nContent-Type: {{#hasContentType}}{{#dq}}{{contentType}}{{/dq}}{{/hasContentType}}{{^hasContentType}}application/octet-stream{{/hasContentType}}\r\n\r\n".as_bytes());
+                    body.extend_from_slice(&std::fs::read("{{#dq}}{{filePath}}{{/dq}}")?);
+{{/isFile}}
+{{^isFile}}
+                    body.extend_from_slice("Content-Disposition: form-data; name=\"{{#dq}}{{name}}{{/dq}}\"\r\n\r\n{{#dq}}{{value}}{{/dq}}".as_bytes());
+{{/isFile}}
+                    body.extend_from_slice(b"\r\n");
+{{/parts}}
+                    body.extend_from_slice(b"------LighthouseBoundary--\r\n");
+                    body
+                })?,
+{{/isMultipart}}
+{{^hasBody}}
+                .body(())?,
+{{/hasBody}}
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}

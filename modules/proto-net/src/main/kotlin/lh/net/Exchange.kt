@@ -153,7 +153,7 @@ object Exchange {
 
     private fun validate(spec: NetSpec) {
         require(spec.host.isNotBlank()) { "net request needs a host" }
-        require(spec.port in 1..65535) { "port must be 1..65535" }
+        require(spec.portNumber in 1..65535) { "port must be 1..65535 (got '${spec.port}')" }
         require(spec.timeoutMs > 0) { "timeoutMs must be > 0" }
         require(spec.transport.lowercase() in setOf("tcp", "tls", "udp")) { "unknown transport '${spec.transport}' (tcp, tls, udp)" }
         require(!(spec.transport.equals("udp", true) && spec.proxy != null)) { "proxy is not supported for udp" }

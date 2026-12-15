@@ -1,0 +1,8 @@
+name: lua
+kind: snippet
+language: lua
+title: "Lua (LuaSocket)"
+description: "Lua (LuaSocket) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.lua

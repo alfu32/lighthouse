@@ -1,0 +1,8 @@
+name: elixir-httpoison
+kind: snippet
+language: elixir
+title: "Elixir (HTTPoison)"
+description: "Elixir (HTTPoison) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.exs

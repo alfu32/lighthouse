@@ -59,6 +59,7 @@
             "auth": {
               "type": "none"
             },
+            "tls": null,
             "vars": [],
             "scripts": {
               "pre": null,
@@ -171,6 +172,7 @@
                 "auth": {
                   "type": "inherit"
                 },
+                "tls": null,
                 "vars": [],
                 "scripts": {
                   "pre": null,
@@ -226,6 +228,7 @@
                   "username": "admin",
                   "password": "{{adminPassword}}"
                 },
+                "tls": null,
                 "vars": [],
                 "scripts": {
                   "pre": "bru.setVar(\"ts\", Date.now());",
@@ -310,6 +313,7 @@
                   "value": "{{apiKey}}",
                   "location": "header"
                 },
+                "tls": null,
                 "vars": [],
                 "scripts": {
                   "pre": null,
@@ -391,6 +395,7 @@
                 "scope": "users.read"
               }
             },
+            "tls": null,
             "vars": [],
             "scripts": {
               "pre": null,
@@ -464,6 +469,7 @@
               "username": "ada",
               "password": "x"
             },
+            "tls": null,
             "vars": [],
             "scripts": {
               "pre": null,

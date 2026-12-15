@@ -1,0 +1,17 @@
+{
+{{#messages}}
+{{#isText}}
+  printf '%s\n' '{{#sh}}{{payload}}{{/sh}}'
+{{/isText}}
+{{#isBase64}}
+  printf '%s' '{{#sh}}{{payload}}{{/sh}}' | base64 -d
+{{/isBase64}}
+{{#isHex}}
+  printf '%s' '{{#sh}}{{payload}}{{/sh}}' | xxd -r -p
+{{/isHex}}
+{{/messages}}
+  sleep {{idleSec}}
+} | websocat{{#headers}} \
+  -H '{{#sh}}{{name}}: {{value}}{{/sh}}'{{/headers}}{{#hasSubprotocols}}{{#subprotocols}} \
+  --protocol '{{#sh}}{{value}}{{/sh}}'{{/subprotocols}}{{/hasSubprotocols}} \
+  '{{#sh}}{{url}}{{/sh}}'

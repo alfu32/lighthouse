@@ -1,0 +1,8 @@
+name: rust-ureq
+kind: snippet
+language: rust
+title: "Rust (ureq)"
+description: "Rust (ureq) request snippet"
+files:
+  - template: snippet.mustache
+    output: main.rs

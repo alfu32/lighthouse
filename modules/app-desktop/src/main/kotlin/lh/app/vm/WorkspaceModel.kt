@@ -180,8 +180,9 @@ class WorkspaceModel(
         for (oc in _collections.value) {
             val hits = indexes[oc.root]?.search(query, limit).orEmpty()
             for (h in hits) {
-                val http = h.item.request.http
-                scored += RequestRef(oc.root, h.item.path, h.item.name, http?.method.orEmpty(), http?.url.orEmpty()) to h.score
+                // the badge is the HTTP method, or the protocol (GQL, gRPC, WS, SSE, TCP ...), as in the tree
+                val req = h.item.request
+                scored += RequestRef(oc.root, h.item.path, h.item.name, lh.app.proto.Protocols.badge(req), lh.app.proto.Protocols.address(req)) to h.score
             }
         }
         return scored.sortedByDescending { it.second }.take(limit).map { it.first }

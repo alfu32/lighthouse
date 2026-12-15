@@ -46,6 +46,9 @@ response = httpx.request(
 {{#isFile}}
     content=open("{{#dq}}{{filePath}}{{/dq}}", "rb"),
 {{/isFile}}
+{{#natDigest}}
+    auth=httpx.DigestAuth("{{#dq}}{{authUser}}{{/dq}}", "{{#dq}}{{authPass}}{{/dq}}"),
+{{/natDigest}}
 {{^noRedirects}}
     follow_redirects=True,
 {{/noRedirects}}

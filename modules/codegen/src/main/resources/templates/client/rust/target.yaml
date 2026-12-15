@@ -1,0 +1,24 @@
+name: rust
+kind: client
+language: rust
+title: Rust (reqwest)
+description: OAuth client with token cache, refresh, PKCE, OIDC discovery and a typed function per request of the collection (reqwest blocking + serde_json).
+files:
+  - template: Cargo.toml.mustache
+    output: Cargo.toml
+  - template: lib.rs.mustache
+    output: src/lib.rs
+  - template: oauth.rs.mustache
+    output: src/oauth.rs
+  - template: api.rs.mustache
+    output: src/api.rs
+  - template: common.rs.mustache
+    output: tests/common/mod.rs
+  - template: oauth_test.rs.mustache
+    output: tests/oauth.rs
+  - template: api_test.rs.mustache
+    output: tests/api.rs
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example

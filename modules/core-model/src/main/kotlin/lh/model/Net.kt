@@ -1,6 +1,14 @@
 package lh.model
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Raw TCP/UDP request (FR-NET). Owned by the proto-net stream; additive changes only.
@@ -19,7 +27,12 @@ data class NetSpec(
     /** "tcp", "tls" or "udp". */
     val transport: String = "tcp",
     val host: String,
-    val port: Int,
+    /**
+     * Port as written: a number (`8080`, also what older files hold) or an expression such as `{{port}}` that the runner
+     * interpolates before the engine reads it through [portNumber]. Plain numbers are written back as YAML numbers.
+     */
+    @Serializable(with = NetPortSerializer::class)
+    val port: String,
     val payload: String = "",
     /** "text" (UTF-8 literal), "hex", "base64" or "template" (literal text with `@{fn(...)}` helper calls). */
     val payloadEncoding: String = "text",
@@ -46,7 +59,35 @@ data class NetSpec(
     val framer: NetFramer? = null,
     val termination: NetTermination? = null,
     val assertions: List<NetAssertion> = emptyList(),
-) : ProtocolSpec
+) : ProtocolSpec {
+    /** Convenience for code that already has a numeric port. */
+    constructor(
+        transport: String = "tcp", host: String, port: Int, payload: String = "", payloadEncoding: String = "text",
+        framing: String = "none", readUntil: String = "idle", timeoutMs: Long = 5000, connectTimeoutMs: Long = 10_000,
+        idleMs: Long = 300, localHost: String? = null, localPort: Int = 0, tls: NetTls = NetTls(), proxy: String? = null,
+        halfCloseAfterSend: Boolean = false, udp: NetUdp = NetUdp(), framer: NetFramer? = null, termination: NetTermination? = null,
+        assertions: List<NetAssertion> = emptyList(),
+    ) : this(
+        transport = transport, host = host, port = port.toString(), payload = payload, payloadEncoding = payloadEncoding,
+        framing = framing, readUntil = readUntil, timeoutMs = timeoutMs, connectTimeoutMs = connectTimeoutMs, idleMs = idleMs,
+        localHost = localHost, localPort = localPort, tls = tls, proxy = proxy, halfCloseAfterSend = halfCloseAfterSend,
+        udp = udp, framer = framer, termination = termination, assertions = assertions,
+    )
+
+    /** The port as a number once variables are applied; 0 when it is not (yet) a number. */
+    val portNumber: Int get() = port.trim().toIntOrNull() ?: 0
+}
+
+/** Reads a number or a string, writes whole numbers as numbers (so existing files keep `port: 8080`) and anything else as a string. */
+object NetPortSerializer : KSerializer<String> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("lh.model.NetPort", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: String) {
+        val n = value.trim().toIntOrNull()
+        if (n != null && n.toString() == value.trim()) encoder.encodeInt(n) else encoder.encodeString(value)
+    }
+    override fun deserialize(decoder: Decoder): String =
+        if (decoder is JsonDecoder) decoder.decodeJsonElement().jsonPrimitive.content else decoder.decodeString()
+}
 
 @Serializable
 data class NetTls(

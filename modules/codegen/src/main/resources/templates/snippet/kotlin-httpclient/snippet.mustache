@@ -1,0 +1,68 @@
+{{#hasAuthNote}}
+// {{{authNote}}}
+{{/hasAuthNote}}
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+{{#hasTimeout}}
+import java.time.Duration
+{{/hasTimeout}}
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.{{#noRedirects}}NEVER{{/noRedirects}}{{^noRedirects}}NORMAL{{/noRedirects}})
+        .build()
+{{#isTextual}}
+    val body = HttpRequest.BodyPublishers.ofString("{{#kt}}{{body}}{{/kt}}")
+{{/isTextual}}
+{{#isFile}}
+    val body = HttpRequest.BodyPublishers.ofFile(Path.of("{{#kt}}{{filePath}}{{/kt}}"))
+{{/isFile}}
+{{#isMultipart}}
+    val boundary = "----LighthouseBoundary"
+    val out = java.io.ByteArrayOutputStream()
+{{#parts}}
+    out.write("--$boundary\r\n".toByteArray())
+{{#isFile}}
+    out.write("Content-Disposition: form-data; name=\"{{#kt}}{{name}}{{/kt}}\"; filename=\"{{#kt}}{{fileName}}{{/kt}}\"\r\nContent-Type: {{#hasContentType}}{{#kt}}{{contentType}}{{/kt}}{{/hasContentType}}{{^hasContentType}}application/octet-stream{{/hasContentType}}\r\n\r\n".toByteArray())
+    out.write(Files.readAllBytes(Path.of("{{#kt}}{{filePath}}{{/kt}}")))
+{{/isFile}}
+{{^isFile}}
+    out.write("Content-Disposition: form-data; name=\"{{#kt}}{{name}}{{/kt}}\"\r\n\r\n{{#kt}}{{value}}{{/kt}}".toByteArray())
+{{/isFile}}
+    out.write("\r\n".toByteArray())
+{{/parts}}
+    out.write("--$boundary--\r\n".toByteArray())
+    val body = HttpRequest.BodyPublishers.ofByteArray(out.toByteArray())
+{{/isMultipart}}
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("{{#kt}}{{url}}{{/kt}}"))
+{{#hasTimeout}}
+        .timeout(Duration.ofMillis({{timeoutMs}}))
+{{/hasTimeout}}
+{{#headers}}
+        .header("{{#kt}}{{name}}{{/kt}}", "{{#kt}}{{value}}{{/kt}}")
+{{/headers}}
+{{#contentType}}
+        .header("Content-Type", "{{#kt}}{{contentType}}{{/kt}}")
+{{/contentType}}
+{{#isMultipart}}
+        .header("Content-Type", "multipart/form-data; boundary=$boundary")
+{{/isMultipart}}
+{{#hasBody}}
+        .method("{{method}}", body)
+{{/hasBody}}
+{{^hasBody}}
+        .method("{{method}}", HttpRequest.BodyPublishers.noBody())
+{{/hasBody}}
+        .build()
+{{#insecure}}
+    // TLS verification is disabled in the request: configure an SSLContext with a trust-all TrustManager on the HttpClient (not recommended).
+{{/insecure}}
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}

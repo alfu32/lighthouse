@@ -1,0 +1,110 @@
+mod common;
+
+use common::serve;
+use {{projectIdent}}_client::oauth::{pkce_challenge, pkce_pair, Config, OAuthClient, TokenSet, AUTH_METHOD};
+use sha2::{Digest, Sha256};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+fn idp() -> common::Stub {
+    serve(|n| (200, "{\"access_token\":\"at-%N\",\"refresh_token\":\"rt-%N\",\"expires_in\":60,\"token_type\":\"Bearer\"}".replace("%N", &n.to_string())))
+}
+
+fn config(base: &str) -> Config {
+    Config {
+        client_id: "test-client".into(), client_secret: Some("not-a-real-secret".into()), scope: "{{defaultScope}}".into(), issuer: None,
+        token_url: Some(format!("{base}/token")), authorization_url: Some(format!("{base}/authorize")), device_authorization_url: None, audience: None,
+        redirect_uri: "http://127.0.0.1:8765/callback".into(),
+    }
+}
+
+fn client(base: &str, now: Arc<AtomicU64>) -> OAuthClient {
+    OAuthClient::with_clock(config(base), Box::new(move || now.load(Ordering::SeqCst)))
+}
+
+fn old(refresh: &str, expires_at: u64) -> TokenSet {
+    TokenSet { access_token: "old".into(), token_type: "Bearer".into(), refresh_token: Some(refresh.into()), expires_at: Some(expires_at), scope: None, id_token: None }
+}
+
+#[test]
+fn pkce_challenge_matches_the_verifier() {
+    let (verifier, challenge) = pkce_pair();
+    assert_eq!(challenge, pkce_challenge(&verifier));
+    assert_eq!(32, Sha256::digest(verifier.as_bytes()).len());
+    assert!(verifier.len() >= 43);
+}
+
+#[test]
+fn the_token_is_cached_then_refreshed_near_expiry() {
+    let stub = idp();
+    let now = Arc::new(AtomicU64::new(1_000_000));
+    let c = client(&stub.base, now.clone());
+    c.set_tokens(old("rt-old", 1_010_000));
+    assert_eq!("at-1", c.token().unwrap());
+    assert!(stub.seen.lock().unwrap()[0].body.contains("grant_type=refresh_token"));
+    assert!(stub.seen.lock().unwrap()[0].body.contains("refresh_token=rt-old"));
+    assert_eq!("at-1", c.token().unwrap());
+    assert_eq!(1, stub.seen.lock().unwrap().len());
+    now.store(1_000_000 + 3_600_000, Ordering::SeqCst);
+    assert_eq!("at-2", c.token().unwrap());
+    assert!(stub.seen.lock().unwrap()[1].body.contains("refresh_token=rt-1"));
+}
+
+#[test]
+fn client_authentication_never_leaks_the_secret_into_the_wrong_place() {
+    let stub = idp();
+    let c = client(&stub.base, Arc::new(AtomicU64::new(1_000_000)));
+    c.set_tokens(old("rt-old", 999_999));
+    c.token().unwrap();
+    let seen = stub.seen.lock().unwrap();
+    let call = &seen[0];
+    match AUTH_METHOD {
+        "client_secret_basic" => {
+            assert!(call.header("authorization").unwrap().starts_with("Basic "));
+            assert!(!call.body.contains("client_secret"));
+        }
+        "client_secret_post" => assert!(call.body.contains("client_secret=not-a-real-secret")),
+        _ => {
+            assert!(!call.body.contains("client_secret"));
+            assert!(call.header("authorization").is_none());
+        }
+    }
+}
+
+#[test]
+fn error_responses_become_oauth_errors() {
+    let stub = serve(|_| (400, "{\"error\":\"invalid_client\",\"error_description\":\"nope\"}".to_string()));
+    let c = client(&stub.base, Arc::new(AtomicU64::new(1_000_000)));
+    c.set_tokens(old("r", 0));
+    assert_eq!("invalid_client", c.refresh().unwrap_err().error);
+}
+{{#hasClientCredentials}}
+
+#[test]
+fn client_credentials_is_the_default_acquisition() {
+    let stub = idp();
+    let c = client(&stub.base, Arc::new(AtomicU64::new(1_000_000)));
+    assert_eq!("at-1", c.token().unwrap());
+    assert!(stub.seen.lock().unwrap()[0].body.contains("grant_type=client_credentials"));
+}
+{{/hasClientCredentials}}
+{{#hasAuthorizationCode}}
+
+#[test]
+fn the_authorization_url_carries_pkce() {
+    let stub = idp();
+    let c = client(&stub.base, Arc::new(AtomicU64::new(1_000_000)));
+    let (url, state, verifier) = c.authorization_request(None).unwrap();
+    assert!(url.contains("code_challenge_method=S256") && url.contains("response_type=code") && url.contains(&format!("state={state}")));
+    assert!(!url.contains(&verifier));
+}
+
+#[test]
+fn exchange_code_sends_the_verifier() {
+    let stub = idp();
+    let c = client(&stub.base, Arc::new(AtomicU64::new(1_000_000)));
+    c.exchange_code("abc", "ver", None).unwrap();
+    let seen = stub.seen.lock().unwrap();
+    assert!(seen[0].body.contains("grant_type=authorization_code") && seen[0].body.contains("code_verifier=ver"));
+}
+{{/hasAuthorizationCode}}

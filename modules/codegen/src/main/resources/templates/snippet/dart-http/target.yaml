@@ -1,0 +1,8 @@
+name: dart-http
+kind: snippet
+language: dart
+title: "Dart (http)"
+description: "Dart (http) request snippet"
+files:
+  - template: snippet.mustache
+    output: main.dart

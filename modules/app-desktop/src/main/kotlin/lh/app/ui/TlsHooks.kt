@@ -117,20 +117,20 @@ class TlsRequestPanel(private val controller: AppController, private val tab: Re
 
     private fun set(mode: TlsMode) {
         if (updating) return
-        tab.update { r -> r.http?.let { h -> r.copy(http = h.copy(options = TlsEdits.withRequestMode(h.options, mode))) } ?: r }
+        tab.update { r -> TlsEdits.withOwnMode(r, mode) }
     }
 
     private fun render() {
         updating = true
         try {
-            val http = tab.draft.http
+            val draft = tab.draft
             val eff = runCatching { controller.tls.effective(tab) }.getOrNull() ?: return
-            when (TlsEdits.mode(TlsEdits.requestLayer(http?.options))) {
+            when (TlsEdits.mode(TlsEdits.ownLayer(draft))) {
                 TlsMode.INHERIT -> inheritRadio.isSelected = true
                 TlsMode.VERIFY -> verifyRadio.isSelected = true
                 TlsMode.ALLOW_ALL -> allowAllRadio.isSelected = true
             }
-            listOf(inheritRadio, verifyRadio, allowAllRadio).forEach { it.isEnabled = http != null }
+            listOf(inheritRadio, verifyRadio, allowAllRadio).forEach { it.isEnabled = true }
             val above = if (eff.verifyFrom.layer == TlsLayer.REQUEST) "" else if (eff.verify) " (now: certificates are checked)" else " (now: trust everything)"
             inheritRadio.text = TlsUi.INHERIT + above
             effectiveLabel.text = eff.describe()

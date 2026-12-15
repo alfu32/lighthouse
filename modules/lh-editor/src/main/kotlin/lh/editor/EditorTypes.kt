@@ -65,7 +65,24 @@ data class HoverRequest(
 
 data class HoverInfo(val title: String, val body: String)
 
-enum class VariableState { Resolved, Unresolved, Unknown }
+/**
+ * Resolution state of a `{{variable}}` reference, which decides its colour: [Resolved] (defined), [Unresolved] (defined
+ * nowhere), [Secret] (defined, value masked), [Dynamic] (`{{$guid}}`, generated per request), [External] (`{{kp:...}}`,
+ * `{{process.env.X}}`, `.env`: resolved by the runner), [Unknown] (cannot tell yet, e.g. a locked vault; drawn as resolved).
+ */
+enum class VariableState { Resolved, Unresolved, Unknown, Secret, Dynamic, External }
+
+/** What the user did to a `{{variable}}`: [Hover] (pointer rests on it), [Click] (Ctrl/Cmd+click), [Key] (shortcut at the caret). */
+enum class VariableTrigger { Hover, Click, Key }
+
+/**
+ * A `{{variable}}` reference the host should show its value reader/editor for. [anchor] is the reference's bounding box in the
+ * editor component's coordinates (show the popover below it); [start]/[end] are its offsets (the `{{` and just past the `}}`).
+ */
+data class VariableActivation(val name: String, val anchor: java.awt.Rectangle, val trigger: VariableTrigger, val start: Int, val end: Int)
+
+/** Asked while typing inside `{{...`: [prefix] is the partly typed name. Return the matching variables (kind Variable). */
+data class VariableCompletionRequest(val prefix: String)
 
 /**
  * Hook for `{{variable}}` references (FR-ENV-05): highlighting by resolution state and hover.

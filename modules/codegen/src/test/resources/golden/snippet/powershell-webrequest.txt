@@ -1,0 +1,122 @@
+##### get-simple
+$headers = @{
+    'X-Trace' = 'abc'
+}
+
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/ping' -Method GET -Headers $headers
+$response.StatusCode
+$response.Content
+
+##### get-query-path
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx' -Method GET
+$response.StatusCode
+$response.Content
+
+##### post-json-bearer
+$headers = @{
+    'X-Custom' = 'v1'
+    'Authorization' = 'Bearer tok-123'
+}
+
+$body = '{
+  "name": "Ada \"Lovelace\"",
+  "price": "$5",
+  "note": "café ✓",
+  "path": "C:\\tmp"
+}'
+
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/orders' -Method POST -Headers $headers -ContentType 'application/json' -Body $body
+$response.StatusCode
+$response.Content
+
+##### post-form
+$body = 'a=1&b=x%20y%26z&c=%C3%A9'
+
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/login' -Method POST -ContentType 'application/x-www-form-urlencoded' -Body $body
+$response.StatusCode
+$response.Content
+
+##### multipart
+$form = @{
+    'title' = 'hello'
+    'file' = Get-Item -Path '/tmp/lh-upload.txt'
+}
+
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/upload' -Method POST -Form $form
+$response.StatusCode
+$response.Content
+
+##### put-file
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/blob' -Method PUT -ContentType 'text/plain' -InFile '/tmp/lh-upload.txt'
+$response.StatusCode
+$response.Content
+
+##### basic-auth
+$headers = @{
+    'Authorization' = 'Basic YWRhOnB3LTQ1Ng=='
+}
+
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/secure' -Method GET -Headers $headers
+$response.StatusCode
+$response.Content
+
+##### apikey-query
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/data?api_key=key-789' -Method GET
+$response.StatusCode
+$response.Content
+
+##### apikey-header
+$headers = @{
+    'X-Api-Key' = 'key-789'
+}
+
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/data' -Method GET -Headers $headers
+$response.StatusCode
+$response.Content
+
+##### delete-no-body
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/orders/7' -Method DELETE
+$response.StatusCode
+$response.Content
+
+##### patch-text
+$body = 'line1
+line2 ''quoted'' $HOME `tick`'
+
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/orders/7' -Method PATCH -ContentType 'text/plain' -Body $body
+$response.StatusCode
+$response.Content
+
+##### flags
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/slow' -Method GET -SkipCertificateCheck -TimeoutSec 3 -MaximumRedirection 0
+$response.StatusCode
+$response.Content
+
+##### unresolved
+$headers = @{
+    'X-Env' = '{{env}}'
+}
+
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/x/{{id}}' -Method GET -Headers $headers
+$response.StatusCode
+$response.Content
+
+##### secrets-hidden
+$headers = @{
+    'X-Secret' = '<redacted>'
+    'X-Ref' = '{{token}}'
+    'Authorization' = 'Bearer <token>'
+}
+
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/s' -Method GET -Headers $headers
+$response.StatusCode
+$response.Content
+
+##### oauth2
+$headers = @{
+    'Authorization' = 'Bearer <access_token>'
+}
+
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/me' -Method GET -Headers $headers
+$response.StatusCode
+$response.Content

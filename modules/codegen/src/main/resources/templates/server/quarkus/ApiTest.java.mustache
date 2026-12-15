@@ -1,0 +1,114 @@
+package {{package}};
+
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.startsWith;
+
+import io.quarkus.test.common.QuarkusTestResource;
+import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
+import io.quarkus.test.junit.QuarkusTest;
+import io.restassured.response.ValidatableResponse;
+import io.smallrye.jwt.build.Jwt;
+import io.smallrye.jwt.build.JwtClaimsBuilder;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.PrivateKey;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+@QuarkusTest
+@QuarkusTestResource(ApiTest.Keys.class)
+class ApiTest {
+    static final String ISS = "https://idp.test/realms/test";
+    static final String AUD = "test-audience";
+    static PrivateKey signing;
+    static PrivateKey other;
+
+    /** Generates the test keys and tells smallrye-jwt to trust the public one. */
+    public static class Keys implements QuarkusTestResourceLifecycleManager {
+        @Override
+        public Map<String, String> start() {
+            try {
+                KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+                g.initialize(2048);
+                KeyPair pair = g.generateKeyPair();
+                signing = pair.getPrivate();
+                other = g.generateKeyPair().getPrivate();
+                String pem = "-----BEGIN PUBLIC KEY-----\n" + Base64.getMimeEncoder(64, "\n".getBytes()).encodeToString(pair.getPublic().getEncoded()) + "\n-----END PUBLIC KEY-----";
+                return Map.of("mp.jwt.verify.publickey", pem, "mp.jwt.verify.publickey.location", "", "mp.jwt.verify.issuer", ISS, "mp.jwt.verify.audiences", AUD);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        @Override
+        public void stop() {}
+    }
+
+    record Op(String method, String path, List<String> scopes, List<String> roles, boolean isPublic) {}
+
+    static final List<Op> OPERATIONS = List.of(
+{{#routes}}
+        new Op("{{method}}", "{{path}}"{{#pathParams}}.replace("{{placeholder}}", "1"){{/pathParams}}, List.of({{scopesJson}}), List.of({{rolesJson}}), {{public}}){{^-last}},{{/-last}}
+{{/routes}}
+    );
+
+    static String token(String scope, List<String> roles, String iss, String aud, long expiresIn, PrivateKey key) {
+        JwtClaimsBuilder b = Jwt.claims().issuer(iss).subject("u1").claim("scope", scope).expiresIn(expiresIn);
+        if (aud != null) b.audience(aud);
+        if (!roles.isEmpty()) b.claim("realm_access", Map.of("roles", roles));
+        return b.jws().keyId("k1").sign(key);
+    }
+
+    static String token(String scope, List<String> roles) {
+        return token(scope, roles, ISS, AUD, 300, signing);
+    }
+
+    private ValidatableResponse call(Op op, String token) {
+        var req = given();
+        if (token != null) req.header("Authorization", "Bearer " + token);
+        return req.when().request(op.method(), op.path()).then();
+    }
+
+    @Test
+    void healthIsPublic() {
+        given().when().get("/health").then().statusCode(200);
+    }
+
+    @Test
+    void missingTokenIs401ProblemJson() {
+        for (Op op : OPERATIONS) {
+            if (op.isPublic()) continue;
+            call(op, null).statusCode(401).header("Content-Type", startsWith("application/problem+json")).header("WWW-Authenticate", startsWith("Bearer"));
+        }
+    }
+
+    @Test
+    void validTokenWithRequiredScopeAndRolePasses() {
+        for (Op op : OPERATIONS) call(op, token(String.join(" ", op.scopes()), op.roles())).statusCode(200);
+    }
+
+    @Test
+    void missingScopeOrRoleIs403ProblemJson() {
+        for (Op op : OPERATIONS) {
+            if (op.isPublic()) continue;
+            if (!op.scopes().isEmpty()) call(op, token("unrelated", op.roles())).statusCode(403).header("WWW-Authenticate", containsString("insufficient_scope"));
+            if (!op.roles().isEmpty()) call(op, token(String.join(" ", op.scopes()), List.of())).statusCode(403);
+        }
+    }
+
+    @Test
+    void badTokensAreRejected() {
+        Op op = OPERATIONS.stream().filter(o -> !o.isPublic()).findFirst().orElse(null);
+        if (op == null) return;
+        String scope = String.join(" ", op.scopes());
+        call(op, token(scope, op.roles(), ISS, AUD, -3600, signing)).statusCode(401);
+        call(op, token(scope, op.roles(), "https://evil.test", AUD, 300, signing)).statusCode(401);
+        call(op, token(scope, op.roles(), ISS, "someone-else", 300, signing)).statusCode(401);
+        call(op, token(scope, op.roles(), ISS, null, 300, signing)).statusCode(401);
+        call(op, token(scope, op.roles(), ISS, AUD, 300, other)).statusCode(401);
+        call(op, "not.a.jwt").statusCode(401);
+    }
+}

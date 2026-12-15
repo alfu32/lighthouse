@@ -12,9 +12,33 @@ class MockConfigException(val problems: List<String>, cause: Throwable? = null) 
 object MockLoader {
     fun load(file: Path): MockDef = parse(Files.readString(file), file.toString())
 
+    private val sessionRequest = Regex("(?m)^protocol:\\s*[\"']?session[\"']?\\s*$")
+    private val bareSession = Regex("(?m)^role:\\s*[\"']?server[\"']?\\s*$")
+
+    /**
+     * A negotiation session as a mock: a request file (`protocol: session`, `session: {role: server, ...}`) or a bare session
+     * definition (`role: server`, `states: ...`, named after the file). Null when [text] is an ordinary `*.mock.yaml`.
+     */
+    private fun sessionMock(text: String, source: String): MockDef? {
+        val spec: lh.model.SessionSpec; val name: String
+        when {
+            sessionRequest.containsMatchIn(text) -> {
+                val r = try { lh.model.LhYaml.decode(lh.model.Request.serializer(), text) } catch (e: Exception) { throw MockConfigException(listOf("$source: ${e.message}"), e) }
+                spec = r.session ?: throw MockConfigException(listOf("$source: a session request needs a 'session:' block"))
+                name = r.name
+            }
+            bareSession.containsMatchIn(text) && !Regex("(?m)^routes:").containsMatchIn(text) -> {
+                spec = try { lh.model.LhYaml.decode(lh.model.SessionSpec.serializer(), text) } catch (e: Exception) { throw MockConfigException(listOf("$source: ${e.message}"), e) }
+                name = Path.of(source).fileName?.toString().orEmpty().removeSuffix(".yaml").removeSuffix(".yml").removeSuffix(".session").removeSuffix(".req").ifBlank { "session" }
+            }
+            else -> return null
+        }
+        return MockDef(name = name.trim().replace(Regex("[\\s/\\\\]+"), "-").ifBlank { "session" }, host = spec.host.ifBlank { "127.0.0.1" }, port = spec.port.trim().ifEmpty { "0" }.toIntOrNull() ?: -1, session = spec)
+    }
+
     fun parse(text: String, source: String = "<mock>"): MockDef {
         val def = try {
-            Yaml.default.decodeFromString(MockDef.serializer(), text)
+            sessionMock(text, source) ?: Yaml.default.decodeFromString(MockDef.serializer(), text)
         } catch (e: YamlException) {
             throw MockConfigException(listOf("$source:${e.line}:${e.column}: ${e.message}"), e)
         } catch (e: IllegalArgumentException) {
@@ -31,6 +55,12 @@ object MockLoader {
         if (def.format != MOCK_FORMAT) p += "unsupported format ${def.format} (this build reads format $MOCK_FORMAT)"
         if (def.name.isBlank() || def.name.any { it.isWhitespace() || it == '/' || it == '\\' }) p += "name must be non-blank without whitespace or slashes (got '${def.name}')"
         if (def.port !in 0..65535) p += "port ${def.port} is out of range 0..65535"
+        def.session?.let { s ->
+            if (!s.role.equals("server", true)) p += "session: a session mock needs 'role: server' (this one is '${s.role}')"
+            if (s.states.isEmpty() && s.library.isNullOrBlank()) p += "session: no states defined"
+            if (s.transport.isNotBlank() && s.transport.lowercase() !in setOf("tcp", "tls", "udp")) p += "session: transport must be tcp, tls or udp (got '${s.transport}')"
+            if (def.routes.isNotEmpty()) p += "session: a mock serves either a session or HTTP routes, not both"
+        }
         def.routes.forEachIndexed { i, r ->
             val id = "routes[$i]" + (r.name?.let { " ('$it')" } ?: "")
             val kinds = listOf(r.response != null, r.responses.isNotEmpty(), r.handler != null || r.handlerFile != null).count { it }

@@ -1,0 +1,8 @@
+name: elixir-req
+kind: snippet
+language: elixir
+title: "Elixir (Req)"
+description: "Elixir (Req) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.exs

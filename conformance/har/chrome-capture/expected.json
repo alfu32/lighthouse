@@ -1,0 +1,860 @@
+{
+  "format": "har",
+  "collection": {
+    "name": "HAR import",
+    "root": {
+      "name": "HAR import",
+      "description": null,
+      "seq": null,
+      "items": [
+        {
+          "type": "folder",
+          "name": "https://app.example.test/",
+          "description": null,
+          "seq": null,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "GET /",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/",
+                  "headers": [
+                    {
+                      "key": "accept",
+                      "value": "text/html",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [
+                {
+                  "name": "HTTP 200",
+                  "status": 200,
+                  "statusText": "",
+                  "headers": [
+                    {
+                      "key": "content-type",
+                      "value": "text/html; charset=utf-8",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "<html><body>Hello</body></html>"
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "GET /api/users",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/api/users",
+                  "headers": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "2",
+                      "enabled": true,
+                      "secret": false
+                    },
+                    {
+                      "key": "q",
+                      "value": "a b",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "bearer",
+                  "token": "{{bearer_token}}"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [
+                {
+                  "name": "HTTP 200",
+                  "status": 200,
+                  "statusText": "OK",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "{\"users\":[{\"id\":1,\"name\":\"Ann\"}]}"
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "POST /api/login",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{baseUrl}}/api/login",
+                  "headers": [
+                    {
+                      "key": "X-Api-Key",
+                      "value": "{{x_api_key}}",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "text",
+                    "contentType": "application/json",
+                    "content": "{\"user\":\"ann\",\"password\":\"example-pw\"}"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [
+                {
+                  "name": "HTTP 401",
+                  "status": 401,
+                  "statusText": "Unauthorized",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "{\"error\":\"bad login\"}"
+                }
+              ],
+              "seq": null
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": [],
+          "body": null,
+          "query": []
+        },
+        {
+          "type": "folder",
+          "name": "Account settings",
+          "description": null,
+          "seq": null,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "POST /graphql (GetMe)",
+                "protocol": "graphql",
+                "http": null,
+                "graphql": {
+                  "url": "{{baseUrl}}/graphql",
+                  "query": "query GetMe($id: ID!) { user(id: $id) { name } }",
+                  "variables": "{\"id\":\"7\"}",
+                  "operationName": "GetMe",
+                  "headers": [],
+                  "schema": "introspection",
+                  "subscriptionTransport": "graphql-transport-ws"
+                },
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "bearer",
+                  "token": "{{bearer_token}}"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [
+                {
+                  "name": "HTTP 200",
+                  "status": 200,
+                  "statusText": "",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "{\"data\":{\"user\":{\"name\":\"Ann\"}}}"
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "POST /api/avatar",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{baseUrl}}/api/avatar",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "multipart",
+                    "parts": [
+                      {
+                        "name": "title",
+                        "value": "Me",
+                        "filePath": null,
+                        "contentType": null,
+                        "enabled": true
+                      },
+                      {
+                        "name": "file",
+                        "value": null,
+                        "filePath": "avatar.png",
+                        "contentType": "image/png",
+                        "enabled": true
+                      }
+                    ]
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [
+                {
+                  "name": "HTTP 201",
+                  "status": 201,
+                  "statusText": "",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "{\"ok\":true}"
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "POST /api/settings",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{baseUrl}}/api/settings",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "form",
+                    "fields": [
+                      {
+                        "key": "theme",
+                        "value": "dark",
+                        "enabled": true,
+                        "secret": false
+                      },
+                      {
+                        "key": "lang",
+                        "value": "en",
+                        "enabled": true,
+                        "secret": false
+                      }
+                    ]
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [
+                {
+                  "name": "HTTP 204",
+                  "status": 204,
+                  "statusText": "",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "x-unknown",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": null
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "GET /api/report.bin",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/api/report.bin",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [
+                {
+                  "name": "HTTP 200",
+                  "status": 200,
+                  "statusText": "",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/octet-stream",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "\u0000\u0001\u0002\u0003"
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "GET /api/note",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/api/note",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null,
+                    "tls": null
+                  },
+                  "inheritBody": false
+                },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [
+                {
+                  "name": "HTTP 200",
+                  "status": 200,
+                  "statusText": "",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "text/plain",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "hello world"
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "GET /api/stream",
+                "protocol": "sse",
+                "http": null,
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": {
+                  "url": "{{baseUrl}}/api/stream",
+                  "method": "GET",
+                  "headers": [
+                    {
+                      "key": "Accept",
+                      "value": "text/event-stream",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": {
+                    "type": "none"
+                  },
+                  "lastEventId": null,
+                  "autoReconnect": true,
+                  "maxEvents": null,
+                  "durationMs": null,
+                  "maxReconnects": null
+                },
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [
+                {
+                  "name": "HTTP 200",
+                  "status": 200,
+                  "statusText": "",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "text/event-stream",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "data: one\n\ndata: two\n\n"
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "GET /live",
+                "protocol": "websocket",
+                "http": null,
+                "graphql": null,
+                "grpc": null,
+                "websocket": {
+                  "url": "wss://app.example.test/live",
+                  "headers": [],
+                  "subprotocols": [
+                    "chat"
+                  ],
+                  "messages": [
+                    {
+                      "name": "message 1",
+                      "payload": "{\"hello\":\"server\"}",
+                      "encoding": "text"
+                    },
+                    {
+                      "name": "message 2",
+                      "payload": "AAEC",
+                      "encoding": "base64"
+                    }
+                  ],
+                  "autoReconnect": false,
+                  "idleTimeoutMs": 2000,
+                  "maxDurationMs": 30000,
+                  "expectCount": null,
+                  "sendDelayMs": 0,
+                  "pingIntervalMs": 0,
+                  "reconnectMaxAttempts": 3,
+                  "reconnectBackoffMs": 500
+                },
+                "sse": null,
+                "net": null,
+                "session": null,
+                "socketio": null,
+                "soap": null,
+                "mqtt": null,
+                "mcp": null,
+                "ai": null,
+                "auth": {
+                  "type": "inherit"
+                },
+                "tls": null,
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": null
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": [],
+          "body": null,
+          "query": []
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": [
+        {
+          "key": "baseUrl",
+          "value": "https://app.example.test",
+          "enabled": true,
+          "secret": false
+        }
+      ],
+      "body": null,
+      "query": []
+    }
+  },
+  "environments": [
+    {
+      "name": "HAR secrets",
+      "vars": [
+        {
+          "key": "bearer_token",
+          "value": "example-bearer-token-1",
+          "enabled": true,
+          "secret": true
+        },
+        {
+          "key": "x_api_key",
+          "value": "example-api-key-1",
+          "enabled": true,
+          "secret": true
+        }
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "severity": "INFO",
+      "where": "input.har",
+      "message": "skipped 2 static asset entries (images, fonts, stylesheets, scripts); keep them with includeStatic / --include-static"
+    },
+    {
+      "severity": "INFO",
+      "where": "input.har",
+      "message": "every request goes to one host: extracted it as the collection variable 'baseUrl'"
+    },
+    {
+      "severity": "INFO",
+      "where": "entry 11",
+      "message": "WebSocket: 2 sent message(s) saved; 1 received frame(s) are not stored"
+    },
+    {
+      "severity": "INFO",
+      "where": "input.har",
+      "message": "dropped browser-added headers on replay: (pseudo-headers), accept-encoding, content-length, host, sec-*; keep them with keepAllHeaders / --keep-headers"
+    },
+    {
+      "severity": "INFO",
+      "where": "input.har",
+      "message": "dropped 1 Cookie header(s); keep them (as secret variables) with keepCookies / --keep-cookies"
+    },
+    {
+      "severity": "INFO",
+      "where": "input.har",
+      "message": "Set-Cookie response headers (1) were not stored in the examples"
+    },
+    {
+      "severity": "INFO",
+      "where": "input.har",
+      "message": "request bodies are imported verbatim; review them for credentials before committing"
+    },
+    {
+      "severity": "INFO",
+      "where": "input.har",
+      "message": "responses are stored as saved examples verbatim (timings are not stored); review them for credentials before committing"
+    },
+    {
+      "severity": "WARNING",
+      "where": "input.har",
+      "message": "2 secret value(s) (bearer tokens, passwords, cookies, API keys) were moved out of the requests into secret variables of the environment 'HAR secrets': bearer_token, x_api_key. Select that environment to run the requests; its values are stored encrypted and are never written to request files"
+    }
+  ]
+}

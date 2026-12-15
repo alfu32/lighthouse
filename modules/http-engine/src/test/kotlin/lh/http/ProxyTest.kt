@@ -168,3 +168,69 @@ class ProxyTest {
         assertContains(ev.failure!!.error, "Unsupported proxy scheme")
     }
 }
+
+/** A proxy that wants NTLM: the handshake is per connection, like Squid or ISA. */
+class NtlmProxyTest {
+    private val serverChallenge = byteArrayOf(0x01, 0x23, 0x45, 0x67, 0x89.toByte(), 0xab.toByte(), 0xcd.toByte(), 0xef.toByte())
+    // MS-NLMP 4.2.4.3 CHALLENGE_MESSAGE
+    private val type2 = ("4e544c4d53535000020000000c000c003800000033828ae20123456789abcdef00000000000000002400240044000000060070170000000f" +
+        "53006500720076006500720002000c0044006f006d00610069006e0001000c0053006500720076006500720000000000").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    private class Proxy(val serverChallenge: ByteArray, val type2: ByteArray, val user: String, val pass: String, val domain: String) : AutoCloseable {
+        val ss = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val log = java.util.concurrent.CopyOnWriteArrayList<String>()
+        private var connections = 0
+        init { thread(isDaemon = true) { try { while (true) { val s = ss.accept(); val n = ++connections; thread(isDaemon = true) { s.use { serve(it, n) } } } } catch (_: Exception) {} } }
+
+        private fun serve(s: Socket, n: Int) {
+            val input = s.getInputStream(); val out = s.getOutputStream()
+            var authed = false
+            while (true) {
+                val head = java.io.ByteArrayOutputStream()
+                while (true) {
+                    val b = input.read(); if (b < 0) return
+                    head.write(b); val a = head.toByteArray(); val l = a.size
+                    if (l >= 4 && a[l - 4] == 13.toByte() && a[l - 3] == 10.toByte() && a[l - 2] == 13.toByte() && a[l - 1] == 10.toByte()) break
+                }
+                val headers = head.toString(Charsets.ISO_8859_1).split("\r\n").drop(1).filter { it.contains(':') }.associate { it.substringBefore(':').trim().lowercase() to it.substringAfter(':').trim() }
+                val token = headers["proxy-authorization"]?.takeIf { it.startsWith("NTLM ") }?.removePrefix("NTLM ")?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+                fun respond(status: String, extra: String = "", body: String = "") { out.write("HTTP/1.1 $status\r\nContent-Length: ${body.length}\r\nProxy-Connection: keep-alive\r\n$extra\r\n$body".toByteArray()); out.flush() }
+                when {
+                    authed -> { log += "$n: ok"; respond("200 OK", body = "via ntlm proxy") }
+                    token == null -> { log += "$n: anonymous"; respond("407 Proxy Authentication Required", "Proxy-Authenticate: NTLM\r\n") }
+                    token[8].toInt() == 1 -> { log += "$n: type1"; respond("407 Proxy Authentication Required", "Proxy-Authenticate: NTLM ${java.util.Base64.getEncoder().encodeToString(type2)}\r\n") }
+                    token[8].toInt() == 3 && verify(token) -> { log += "$n: type3"; authed = true; respond("200 OK", body = "via ntlm proxy") }
+                    else -> { log += "$n: rejected"; respond("407 Proxy Authentication Required", "Proxy-Authenticate: NTLM\r\n") }
+                }
+            }
+        }
+        private fun field(m: ByteArray, at: Int): ByteArray {
+            val b = java.nio.ByteBuffer.wrap(m).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            return m.copyOfRange(b.getInt(at + 4), b.getInt(at + 4) + (b.getShort(at).toInt() and 0xffff))
+        }
+        private fun verify(t3: ByteArray): Boolean {
+            val nt = field(t3, 20)
+            if (nt.size < 16 || String(field(t3, 36), Charsets.UTF_16LE) != user || String(field(t3, 28), Charsets.UTF_16LE) != domain) return false
+            val key = lh.auth.Ntlm.ntowfv2(user, pass, domain)
+            val mac = javax.crypto.Mac.getInstance("HmacMD5").apply { init(javax.crypto.spec.SecretKeySpec(key, "HmacMD5")) }
+            return mac.doFinal(serverChallenge + nt.copyOfRange(16, nt.size)).contentEquals(nt.copyOfRange(0, 16))
+        }
+        override fun close() { ss.close() }
+    }
+
+    @Test fun `proxy 407 NTLM is answered with type 1 then type 3 on one connection`(): Unit {
+        Proxy(serverChallenge, type2, "User", "Password", "Domain").use { p ->
+            val e = HttpEngine(HttpEngineConfig(proxy = ProxyOptions.Manual(host = "127.0.0.1", port = p.ss.localPort, username = "Domain\\User", password = "Password")))
+            assertEquals("via ntlm proxy", e.run(req("http://target.invalid/")).response.text)
+            assertEquals(listOf("1: anonymous", "1: type1", "1: type3"), p.log.toList())
+        }
+    }
+
+    @Test fun `proxy NTLM with wrong password gives the 407`(): Unit {
+        Proxy(serverChallenge, type2, "User", "Password", "Domain").use { p ->
+            val e = HttpEngine(HttpEngineConfig(proxy = ProxyOptions.Manual(host = "127.0.0.1", port = p.ss.localPort, username = "Domain\\User", password = "nope")))
+            assertEquals(407, e.run(req("http://target.invalid/")).response.status)
+            assertTrue(p.log.contains("1: rejected"), p.log.toString())
+        }
+    }
+}

@@ -1,0 +1,11 @@
+name: github-actions
+kind: infra
+language: yaml
+title: GitHub Actions workflow
+description: Workflow that runs the collection with `lh run` and uploads the JUnit and HTML reports.
+options:
+  collection: .
+  lh: lh
+files:
+  - template: workflow.yml.mustache
+    output: .github/workflows/lighthouse.yml

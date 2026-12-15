@@ -1,0 +1,8 @@
+name: httpie
+kind: snippet
+language: shell
+title: "HTTPie"
+description: "HTTPie request snippet"
+files:
+  - template: snippet.mustache
+    output: request.sh

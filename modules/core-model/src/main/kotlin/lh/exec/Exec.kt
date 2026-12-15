@@ -9,7 +9,13 @@ data class ResolvedRequest(
     val variables: Map<String, String>,
     /** Effective TLS trust policy (resolved by the runner from user config + collection + folder + request); null = the engine's own default. */
     val tls: lh.model.TlsPolicy? = null,
+    /** `ai` conversation mode: computes tool results when no canned result matches (the runner backs it with `lh.ai.onToolCall` scripts). */
+    val toolCalls: ToolCallHandler? = null,
 )
+
+/** Answers a tool call of an `ai` conversation: null = no answer. [console] lines of the script are forwarded to the log. */
+fun interface ToolCallHandler { suspend fun handle(id: String, name: String, argumentsJson: String): ToolCallAnswer? }
+data class ToolCallAnswer(val text: String, val isError: Boolean = false, val console: List<String> = emptyList())
 
 data class HttpResponse(
     val status: Int,
@@ -22,7 +28,15 @@ data class HttpResponse(
     val bodyFile: String? = null,
     /** Redirect hops followed, in order (URL per hop). */
     val redirects: List<String> = emptyList(),
-)
+    /**
+     * Trailers (gRPC), kept separate for UIs. [headers] stays the merged view reports and assertions read: response headers
+     * followed by these trailers, so the response headers alone are `headers.dropLast(trailers.size)` ([headersOnly]).
+     */
+    val trailers: List<Pair<String, String>> = emptyList(),
+) {
+    /** [headers] without the [trailers] appended at its end. */
+    val headersOnly: List<Pair<String, String>> get() = if (trailers.isEmpty()) headers else headers.dropLast(trailers.size)
+}
 
 data class Timings(val dnsMs: Long = 0, val connectMs: Long = 0, val tlsMs: Long = 0, val ttfbMs: Long = 0, val totalMs: Long = 0)
 
@@ -31,7 +45,11 @@ sealed interface ExecEvent {
     data class Started(val requestName: String) : ExecEvent
     data class Sent(val bytes: Long) : ExecEvent
     data class Response(val response: HttpResponse) : ExecEvent
-    data class Message(val direction: Direction, val payload: ByteArray, val atMs: Long) : ExecEvent
+    data class Message(
+        val direction: Direction, val payload: ByteArray, val atMs: Long,
+        /** Frame metadata for scripts (`response.frames`): `type` (frame kind), `event` (SSE/Socket.IO event name), `id`, `topic`, `qos`... Engines add what they know. */
+        val meta: Map<String, String> = emptyMap(),
+    ) : ExecEvent
     data class Log(val level: String, val text: String) : ExecEvent
     data class TestResult(val name: String, val passed: Boolean, val message: String? = null) : ExecEvent
     data class Failed(

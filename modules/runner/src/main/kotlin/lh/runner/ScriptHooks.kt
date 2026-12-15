@@ -20,6 +20,8 @@ data class ScriptResponseView(
     val timeMs: Long,
     /** Frames received on a streaming protocol, in order. Feeds the `message-count` assertion; empty for request/response protocols. */
     val messages: List<String> = emptyList(),
+    /** Every frame of a streaming exchange (both directions) with its metadata: `response.frames` in scripts. */
+    val frames: List<lh.script.api.FrameView> = emptyList(),
 )
 
 /** Everything a script phase can see (FR-JS-01/02). Scope maps hold the values visible *before* the phase runs. */
@@ -41,7 +43,14 @@ data class ScriptCall(
     val runRequest: (suspend (String) -> ScriptResponseView)? = null,
     /** What the scripts' `variables` API needs beyond the scope maps (FR-JS-14). */
     val vars: ScriptVars = ScriptVars(),
+    /** Trust policy of the request being run: requests sent by its scripts (`lh.sendRequest`, `fetch`) use it. Null: the bridge's own. */
+    val tls: lh.model.TlsPolicy? = null,
+    /** Set when the scripts run to answer a tool call of an `ai` conversation (`lh.ai.onToolCall`); their other effects are discarded. */
+    val aiToolCall: ScriptToolCall? = null,
 )
+
+/** A tool call the model made: [argumentsJson] is the model's argument text as sent. */
+data class ScriptToolCall(val id: String, val name: String, val argumentsJson: String)
 
 /**
  * Context for the scripts' `variables` API: which names are secret, where each scope comes from (`variables.where()`), the
@@ -83,6 +92,9 @@ data class ScriptOutcome(
     val body: String? = null,
     /** Set when a script threw; the runner turns it into a request error. */
     val error: String? = null,
+    /** Result of `lh.ai.onToolCall` ([toolFailed]: the handler threw); null when no handler answered. */
+    val toolResult: String? = null,
+    val toolFailed: Boolean = false,
 ) {
     companion object { val EMPTY = ScriptOutcome() }
 }

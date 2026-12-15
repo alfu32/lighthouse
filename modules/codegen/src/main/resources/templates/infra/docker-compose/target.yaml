@@ -1,0 +1,14 @@
+name: docker-compose
+kind: infra
+language: yaml
+title: Docker Compose (mock server + mock IdP)
+description: Dockerfile and docker-compose.yml that run the Lighthouse mock server and the mock OAuth/OIDC provider.
+options:
+  dist: lighthouse
+  mock: mocks/api.mock.yaml
+  idpConfig: mocks/idp.yaml
+files:
+  - template: Dockerfile.mustache
+    output: Dockerfile
+  - template: docker-compose.yml.mustache
+    output: docker-compose.yml

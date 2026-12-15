@@ -1,0 +1,49 @@
+id: kafka
+name: Kafka ApiVersions
+rfc: Apache Kafka protocol (ApiVersions v0)
+defaultPort: 9092
+status: handshake
+summary: Sends an ApiVersions request (v0) and lists every API key the broker supports with its minimum and maximum version.
+coverage: Only the ApiVersions request, in its version 0 encoding that every broker answers. No SASL, no metadata, produce or fetch, no TLS upgrade (use transport tls for SSL listeners). Brokers that refuse v0 report the error code and what they support.
+session:
+  framing: 'length:0,4,be,0'
+  export: [kafka.apiCount, kafka.apis]
+  params:
+    - {name: clientId, default: lighthouse}
+  states:
+    - name: request
+      steps:
+        - {op: send, name: ApiVersions v0, encoding: template, payload: '@{u32(len($b))}@[b]\x00\x12\x00\x00\x00\x00\x00\x2a@{u16(len("${clientId}"))}${clientId}@[/b]'}
+        - op: expect
+          name: ApiVersions response
+          hex: '?? ?? ?? ?? 00 00 00 2a'
+          otherwise: unexpected
+          captures:
+            - {var: kafka.errorCode, offset: "8", length: "2", as: uint}
+            - {var: kafka.apiCount, offset: "10", length: "4", as: uint, required: true}
+        - {op: set, var: kafka.apis, value: ""}
+        - {op: set, var: i, value: "0"}
+        - {op: branch, cases: [{when: '${kafka.errorCode} != 0 && ${kafka.errorCode} != 35', goto: refused}], otherwise: list}
+    - name: list
+      maxVisits: 100000
+      steps:
+        - {op: branch, cases: [{when: '${i} >= ${kafka.apiCount}', goto: done}]}
+        - op: match
+          encoding: hex
+          value: '${last.hex}'
+          captures:
+            - {var: k, offset: '14+${i}*6', length: "2", as: uint, required: true}
+            - {var: mn, offset: '16+${i}*6', length: "2", as: uint, required: true}
+            - {var: mx, offset: '18+${i}*6', length: "2", as: uint, required: true}
+        - {op: set, var: kafka.apis, value: '${kafka.apis}${k}:${mn}-${mx} '}
+        - {op: incr, var: i, goto: list}
+    - name: done
+      steps:
+        - {op: set, var: kafka.apis, value: '${kafka.apis|trim}'}
+        - {op: log, message: 'broker supports ${kafka.apiCount} APIs (error code ${kafka.errorCode})'}
+    - name: refused
+      steps:
+        - {op: fail, message: 'ApiVersions failed with Kafka error code ${kafka.errorCode}'}
+    - name: unexpected
+      steps:
+        - {op: fail, message: 'not a Kafka reply (correlation id mismatch): ${last.hex}'}

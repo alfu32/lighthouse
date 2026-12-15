@@ -1,0 +1,67 @@
+package {{package}};
+
+import io.micronaut.core.async.publisher.Publishers;
+import io.micronaut.http.HttpAttributes;
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpResponse;
+import io.micronaut.http.HttpStatus;
+import io.micronaut.http.MutableHttpResponse;
+import io.micronaut.http.annotation.Filter;
+import io.micronaut.http.filter.HttpServerFilter;
+import io.micronaut.http.filter.ServerFilterChain;
+import io.micronaut.security.authentication.Authentication;
+import io.micronaut.security.filters.SecurityFilter;
+import io.micronaut.web.router.RouteMatch;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import org.reactivestreams.Publisher;
+
+/** Checks the {@link Access} annotation of the matched route against the verified token and answers problem+json. */
+@Filter(Filter.MATCH_ALL_PATTERN)
+public class AccessFilter implements HttpServerFilter {
+    @Override
+    public int getOrder() {
+        return SecurityFilter.ORDER + 10;
+    }
+
+    @Override
+    public Publisher<MutableHttpResponse<?>> doFilter(HttpRequest<?> request, ServerFilterChain chain) {
+        RouteMatch<?> match = request.getAttribute(HttpAttributes.ROUTE_MATCH, RouteMatch.class).orElse(null);
+        String[] scopes = match == null ? new String[0] : match.getValue(Access.class, "scopes", String[].class).orElse(new String[0]);
+        String[] roles = match == null ? new String[0] : match.getValue(Access.class, "roles", String[].class).orElse(new String[0]);
+        if (scopes.length == 0 && roles.length == 0) return chain.proceed(request);
+        Authentication auth = request.getUserPrincipal(Authentication.class).orElse(null);
+        if (auth == null) return Publishers.just(problem(401, "Unauthorized", "missing bearer token", "Bearer realm=\"{{project}}\""));
+        Map<String, Object> claims = auth.getAttributes();
+        if (scopes.length > 0 && !anyOf(scopes(claims), scopes)) return Publishers.just(problem(403, "Forbidden", "insufficient scope", "Bearer realm=\"{{project}}\", error=\"insufficient_scope\""));
+        if (roles.length > 0 && !anyOf(roles(auth, claims), roles)) return Publishers.just(problem(403, "Forbidden", "insufficient role", "Bearer realm=\"{{project}}\", error=\"insufficient_scope\""));
+        return chain.proceed(request);
+    }
+
+    private static MutableHttpResponse<?> problem(int status, String title, String detail, String www) {
+        String body = "{\"type\":\"about:blank\",\"title\":\"" + title + "\",\"status\":" + status + ",\"detail\":\"" + detail + "\"}";
+        return HttpResponse.status(HttpStatus.valueOf(status)).contentType("application/problem+json").header("WWW-Authenticate", www).body(body);
+    }
+
+    private static Set<String> scopes(Map<String, Object> claims) {
+        Set<String> out = new HashSet<>();
+        if (claims.get("scope") instanceof String s) for (String v : s.split(" ")) { if (!v.isBlank()) out.add(v); }
+        if (claims.get("scp") instanceof String s) for (String v : s.split(" ")) { if (!v.isBlank()) out.add(v); }
+        else if (claims.get("scp") instanceof Collection<?> c) for (Object v : c) out.add(String.valueOf(v));
+        return out;
+    }
+
+    private static Set<String> roles(Authentication auth, Map<String, Object> claims) {
+        Set<String> out = new HashSet<>(auth.getRoles());
+        if (claims.get("realm_access") instanceof Map<?, ?> realm && realm.get("roles") instanceof Collection<?> roles) for (Object r : roles) out.add(String.valueOf(r));
+        if (claims.get("roles") instanceof Collection<?> roles) for (Object r : roles) out.add(String.valueOf(r));
+        return out;
+    }
+
+    private static boolean anyOf(Set<String> have, String[] want) {
+        for (String w : want) if (have.contains(w)) return true;
+        return false;
+    }
+}

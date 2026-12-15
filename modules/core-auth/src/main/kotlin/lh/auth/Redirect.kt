@@ -24,7 +24,7 @@ fun interface BrowserLauncher {
 
 object NoBrowserLauncher : BrowserLauncher { override fun open(url: String) = false }
 
-/** Opens the URL with the OS URL handler (no AWT; headless safe: returns false on failure). */
+/** Opens the URL with the OS URL handler. AWT-free (core libraries and the CLI must not touch AWT); the desktop app wraps this with `AwtBrowserLauncher`. Returns false on failure. */
 object SystemBrowserLauncher : BrowserLauncher {
     override fun open(url: String): Boolean {
         val os = System.getProperty("os.name").lowercase()

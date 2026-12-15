@@ -1,0 +1,8 @@
+name: python-aiohttp
+kind: snippet
+language: python
+title: "Python (aiohttp)"
+description: "Python (aiohttp) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.py

@@ -20,6 +20,25 @@ client = oauth_client.OAuthClient()
 session = client.session()          # a requests.Session that attaches and refreshes the token
 print(session.get("https://api.example.com/orders").status_code)
 ```
+
+### Typed functions
+
+`api.py` has one function per request of the collection, grouped by folder. Path parameters, `{{variables}}` in query
+strings and headers, and the JSON body are function arguments; the response is the parsed JSON (or the text). Base URL:
+`API_BASE_URL` (default `{{baseUrl}}`).
+
+```python
+import api
+
+a = api.Api()
+{{#sample}}
+a.{{group}}.{{fnSnake}}({{#requiredArgs}}...{{^-last}}, {{/-last}}{{/requiredArgs}})   # {{method}} {{path}}
+{{/sample}}
+```
+
+Add your own code to the `# <lh:keep id=request-...>` region inside a function (it can change `query` and `headers`); it
+survives `lh gen client`. Without a collection (`lh gen client oauth.definition.yaml`) the functions come from the
+definition's operations and only know path parameters; pass `--collection <dir>` to get all parameters and bodies.
 {{#hasAuthorizationCode}}
 
 ### Authorization code with PKCE

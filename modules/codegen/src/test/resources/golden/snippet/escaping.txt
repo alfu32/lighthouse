@@ -1,0 +1,864 @@
+##### curl
+curl --request POST \
+  --location \
+  --header 'X-Quote: a"b'\''c$d' \
+  --header 'Content-Type: text/plain' \
+  --data-raw 'q"uo\te'\''x $HOME ${v} #{ruby} %s `tick`
+line2 é ✓' \
+  --url 'https://api.example.com/e'
+
+##### wget
+wget --quiet \
+  --method POST \
+  --header 'X-Quote: a"b'\''c$d' \
+  --header 'Content-Type: text/plain' \
+  --body-data 'q"uo\te'\''x $HOME ${v} #{ruby} %s `tick`
+line2 é ✓' \
+  --output-document - \
+  'https://api.example.com/e'
+
+##### powershell
+$headers = @{
+    'X-Quote' = 'a"b''c$d'
+}
+
+$body = 'q"uo\te''x $HOME ${v} #{ruby} %s `tick`
+line2 é ✓'
+
+$response = Invoke-RestMethod -Uri 'https://api.example.com/e' -Method POST -Headers $headers -ContentType 'text/plain' -Body $body
+$response | ConvertTo-Json -Depth 10
+
+##### kotlin-okhttp
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val body = "q\"uo\\te'x \$HOME \${v} #{ruby} %s `tick`\nline2 é ✓".toRequestBody("text/plain".toMediaType())
+    val request = Request.Builder()
+        .url("https://api.example.com/e")
+        .addHeader("X-Quote", "a\"b'c\$d")
+        .method("POST", body)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### kotlin-ktor
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/e") {
+        method = HttpMethod.parse("POST")
+        header("X-Quote", "a\"b'c\$d")
+        contentType(ContentType.parse("text/plain"))
+        setBody("q\"uo\\te'x \$HOME \${v} #{ruby} %s `tick`\nline2 é ✓")
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### java-httpclient
+import java.io.ByteArrayOutputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        HttpClient client = HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build();
+        HttpRequest.BodyPublisher body = HttpRequest.BodyPublishers.ofString("q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓");
+        HttpRequest request = HttpRequest.newBuilder()
+            .uri(URI.create("https://api.example.com/e"))
+            .header("X-Quote", "a\"b'c$d")
+            .header("Content-Type", "text/plain")
+            .method("POST", body)
+            .build();
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        System.out.println(response.statusCode());
+        System.out.println(response.body());
+    }
+}
+
+##### javascript-fetch
+
+const response = await fetch('https://api.example.com/e', {
+  method: 'POST',
+  headers: {
+    'X-Quote': 'a"b\'c$d',
+    'Content-Type': 'text/plain',
+  },
+  body: 'q"uo\\te\'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓',
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### javascript-axios
+import axios from 'axios';
+
+const response = await axios.request({
+  method: 'post',
+  url: 'https://api.example.com/e',
+  headers: {
+    'X-Quote': 'a"b\'c$d',
+    'Content-Type': 'text/plain',
+  },
+  data: 'q"uo\\te\'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓',
+});
+console.log(response.status);
+console.log(response.data);
+
+##### javascript-node
+import http from 'node:http';
+import https from 'node:https';
+
+const url = new URL('https://api.example.com/e');
+const client = url.protocol === 'https:' ? https : http;
+const body = Buffer.from('q"uo\\te\'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓');
+
+const req = client.request(
+  url,
+  {
+    method: 'POST',
+    headers: {
+      'X-Quote': 'a"b\'c$d',
+      'Content-Type': 'text/plain',
+      'Content-Length': body.length,
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.write(body);
+req.end();
+
+##### python-requests
+import requests
+
+response = requests.request(
+    "POST",
+    "https://api.example.com/e",
+    headers={
+        "X-Quote": "a\"b'c$d",
+        "Content-Type": "text/plain",
+    },
+    data="q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓".encode("utf-8"),
+)
+print(response.status_code)
+print(response.text)
+
+##### python-httpx
+import httpx
+
+response = httpx.request(
+    "POST",
+    "https://api.example.com/e",
+    headers={
+        "X-Quote": "a\"b'c$d",
+        "Content-Type": "text/plain",
+    },
+    content="q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓".encode("utf-8"),
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)
+
+##### go
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+)
+
+func main() {
+	body := strings.NewReader("q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓")
+	req, err := http.NewRequest("POST", "https://api.example.com/e", body)
+	if err != nil {
+		panic(err)
+	}
+	req.Header.Add("X-Quote", "a\"b'c$d")
+	req.Header.Set("Content-Type", "text/plain")
+
+	client := &http.Client{}
+	res, err := client.Do(req)
+	if err != nil {
+		panic(err)
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(res.Body)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode)
+	fmt.Println(string(data))
+}
+
+##### csharp
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("POST"), "https://api.example.com/e");
+request.Headers.TryAddWithoutValidation("X-Quote", "a\"b'c$d");
+request.Content = new StringContent("q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓", Encoding.UTF8, "text/plain");
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### php
+<?php
+
+$curl = curl_init();
+curl_setopt_array($curl, [
+    CURLOPT_URL => 'https://api.example.com/e',
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_CUSTOMREQUEST => 'POST',
+    CURLOPT_FOLLOWLOCATION => true,
+    CURLOPT_HTTPHEADER => [
+        'X-Quote: a"b\'c$d',
+        'Content-Type: text/plain',
+    ],
+    CURLOPT_POSTFIELDS => 'q"uo\\te\'x $HOME ${v} #{ruby} %s `tick`
+line2 é ✓',
+]);
+$response = curl_exec($curl);
+if ($response === false) {
+    fwrite(STDERR, curl_error($curl) . PHP_EOL);
+    exit(1);
+}
+$status = curl_getinfo($curl, CURLINFO_HTTP_CODE);
+curl_close($curl);
+echo $status . PHP_EOL;
+echo $response . PHP_EOL;
+
+##### ruby
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/e')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Post.new(uri)
+request['X-Quote'] = 'a"b\'c$d'
+request['Content-Type'] = 'text/plain'
+request.body = 'q"uo\\te\'x $HOME ${v} #{ruby} %s `tick`
+line2 é ✓'
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### rust-reqwest
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::POST, "https://api.example.com/e")
+        .header("X-Quote", "a\"b'c$d")
+        .header("Content-Type", "text/plain")
+        .body("q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓")
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### swift
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/e")!)
+request.httpMethod = "POST"
+request.setValue("a\"b'c$d", forHTTPHeaderField: "X-Quote")
+request.setValue("text/plain", forHTTPHeaderField: "Content-Type")
+request.httpBody = "q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓".data(using: .utf8)
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### python-aiohttp
+import asyncio
+import aiohttp
+
+
+async def main():
+    headers = {
+        "X-Quote": "a\"b'c$d",
+        "Content-Type": "text/plain",
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.request(
+            "POST",
+            "https://api.example.com/e",
+            headers=headers,
+            data="q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓".encode("utf-8"),
+        ) as response:
+            print(response.status)
+            print(await response.text())
+
+
+asyncio.run(main())
+
+##### python-http-client
+import http.client
+import urllib.parse
+
+url = urllib.parse.urlsplit("https://api.example.com/e")
+if url.scheme == "https":
+    conn = http.client.HTTPSConnection(url.netloc)
+else:
+    conn = http.client.HTTPConnection(url.netloc)
+path = url.path or "/"
+if url.query:
+    path += "?" + url.query
+headers = {
+    "X-Quote": "a\"b'c$d",
+    "Content-Type": "text/plain",
+}
+body = "q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓".encode("utf-8")
+conn.request("POST", path, body=body, headers=headers)
+response = conn.getresponse()
+print(response.status)
+print(response.read().decode("utf-8", "replace"))
+conn.close()
+
+##### javascript-got
+import got from 'got';
+
+const response = await got('https://api.example.com/e', {
+  method: 'POST',
+  throwHttpErrors: false,
+  headers: {
+    'X-Quote': 'a"b\'c$d',
+    'Content-Type': 'text/plain',
+  },
+  body: 'q"uo\\te\'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓',
+});
+console.log(response.statusCode);
+console.log(response.body);
+
+##### javascript-undici
+import { request } from 'undici';
+
+const { statusCode, body } = await request('https://api.example.com/e', {
+  method: 'POST',
+  maxRedirections: 10,
+  headers: {
+    'X-Quote': 'a"b\'c$d',
+    'Content-Type': 'text/plain',
+  },
+  body: 'q"uo\\te\'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓',
+});
+console.log(statusCode);
+console.log(await body.text());
+
+##### typescript-fetch
+
+const response: Response = await fetch('https://api.example.com/e', {
+  method: 'POST',
+  headers: {
+    'X-Quote': 'a"b\'c$d',
+    'Content-Type': 'text/plain',
+  },
+  body: 'q"uo\\te\'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓',
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### java-okhttp
+import java.io.File;
+import okhttp3.FormBody;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder()
+            .followRedirects(true)
+            .build();
+        RequestBody body = RequestBody.create("q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓", MediaType.parse("text/plain"));
+        Request request = new Request.Builder()
+            .url("https://api.example.com/e")
+            .addHeader("X-Quote", "a\"b'c$d")
+            .method("POST", body)
+            .build();
+        try (Response response = client.newCall(request).execute()) {
+            System.out.println(response.code());
+            System.out.println(response.body().string());
+        }
+    }
+}
+
+##### java-apache-httpclient5
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.FileEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            HttpUriRequestBase request = new HttpUriRequestBase("POST", java.net.URI.create("https://api.example.com/e"));
+            request.addHeader("X-Quote", "a\"b'c$d");
+            request.setEntity(new StringEntity("q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓", ContentType.parse("text/plain")));
+            request.setConfig(RequestConfig.custom()
+                .setRedirectsEnabled(true)
+                .build());
+            client.execute(request, response -> {
+                System.out.println(response.getCode());
+                System.out.println(EntityUtils.toString(response.getEntity()));
+                return null;
+            });
+        }
+    }
+}
+
+##### java-spring-restclient
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+public class Main {
+    public static void main(String[] args) {
+        RestClient client = RestClient.create();
+        String response = client.method(HttpMethod.valueOf("POST"))
+            .uri(java.net.URI.create("https://api.example.com/e"))
+            .header("X-Quote", "a\"b'c$d")
+            .contentType(MediaType.parseMediaType("text/plain"))
+            .body("q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓")
+            .retrieve()
+            .onStatus(status -> true, (req, res) -> { })
+            .body(String.class);
+        System.out.println(response);
+    }
+}
+
+##### java-spring-webclient
+import java.nio.file.Path;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.client.MultipartBodyBuilder;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.WebClient;
+
+public class Main {
+    public static void main(String[] args) {
+        WebClient client = WebClient.create();
+        String response = client.method(HttpMethod.valueOf("POST"))
+            .uri(java.net.URI.create("https://api.example.com/e"))
+            .header("X-Quote", "a\"b'c$d")
+            .contentType(MediaType.parseMediaType("text/plain"))
+            .bodyValue("q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓")
+            .exchangeToMono(res -> res.bodyToMono(String.class).defaultIfEmpty(""))
+            .block();
+        System.out.println(response);
+    }
+}
+
+##### kotlin-httpclient
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val body = HttpRequest.BodyPublishers.ofString("q\"uo\\te'x \$HOME \${v} #{ruby} %s `tick`\nline2 é ✓")
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/e"))
+        .header("X-Quote", "a\"b'c\$d")
+        .header("Content-Type", "text/plain")
+        .method("POST", body)
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### csharp-restsharp
+using System;
+using RestSharp;
+
+var options = new RestClientOptions("https://api.example.com/e")
+{
+};
+var client = new RestClient(options);
+var request = new RestRequest("", Method.Post);
+request.AddOrUpdateHeader("X-Quote", "a\"b'c$d");
+request.AddStringBody("q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓", "text/plain");
+var response = await client.ExecuteAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(response.Content);
+
+##### go-resty
+package main
+
+import (
+	"fmt"
+
+	"github.com/go-resty/resty/v2"
+)
+
+func main() {
+	client := resty.New()
+	req := client.R()
+	req.SetHeader("X-Quote", "a\"b'c$d")
+	req.SetHeader("Content-Type", "text/plain")
+	req.SetBody("q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓")
+	res, err := req.Execute("POST", "https://api.example.com/e")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode())
+	fmt.Println(res.String())
+}
+
+##### rust-ureq
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let response = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("POST")
+                .uri("https://api.example.com/e")
+                .header("X-Quote", "a\"b'c$d")
+                .header("Content-Type", "text/plain")
+                .body("q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓")?,
+        )?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.into_body().read_to_string()?);
+    Ok(())
+}
+
+##### php-guzzle
+<?php
+require 'vendor/autoload.php';
+
+use GuzzleHttp\Client;
+
+$client = new Client();
+$response = $client->request('POST', 'https://api.example.com/e', [
+    'http_errors' => false,
+    'headers' => [
+        'X-Quote' => 'a"b\'c$d',
+        'Content-Type' => 'text/plain',
+    ],
+    'body' => 'q"uo\\te\'x $HOME ${v} #{ruby} %s `tick`
+line2 é ✓',
+]);
+echo $response->getStatusCode(), "\n";
+echo $response->getBody(), "\n";
+
+##### ruby-faraday
+require 'faraday'
+
+conn = Faraday.new do |f|
+end
+response = conn.run_request(:post, 'https://api.example.com/e', 'q"uo\\te\'x $HOME ${v} #{ruby} %s `tick`
+line2 é ✓', {
+  'X-Quote' => 'a"b\'c$d',
+  'Content-Type' => 'text/plain',
+})
+puts response.status
+puts response.body
+
+##### dart-http
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('POST', Uri.parse('https://api.example.com/e'));
+  request.headers['X-Quote'] = 'a"b\'c\$d';
+  request.headers['Content-Type'] = 'text/plain';
+  request.body = 'q"uo\\te\'x \$HOME \${v} #{ruby} %s `tick`\nline2 é ✓';
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### dart-dio
+import 'package:dio/dio.dart';
+
+Future<void> main() async {
+  final dio = Dio();
+  final response = await dio.request<String>(
+    'https://api.example.com/e',
+    data: 'q"uo\\te\'x \$HOME \${v} #{ruby} %s `tick`\nline2 é ✓',
+    options: Options(
+      method: 'POST',
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: {
+        'X-Quote': 'a"b\'c\$d',
+        'Content-Type': 'text/plain',
+      },
+    ),
+  );
+  print(response.statusCode);
+  print(response.data);
+}
+
+##### c-libcurl
+#include <stdio.h>
+#include <curl/curl.h>
+
+int main(void) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL *curl = curl_easy_init();
+    if (!curl) return 1;
+    struct curl_slist *headers = NULL;
+    headers = curl_slist_append(headers, "X-Quote: a\"b'c$d");
+    headers = curl_slist_append(headers, "Content-Type: text/plain");
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/e");
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "POST");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, "q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓");
+    CURLcode code = curl_easy_perform(curl);
+    if (code != CURLE_OK) fprintf(stderr, "error: %s\n", curl_easy_strerror(code));
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    printf("\n%ld\n", status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
+    return code == CURLE_OK ? 0 : 1;
+}
+
+##### cpp-cpr
+#include <iostream>
+#include <cpr/cpr.h>
+
+int main() {
+    cpr::Session session;
+    session.SetUrl(cpr::Url{"https://api.example.com/e"});
+    session.SetHeader(cpr::Header{
+        {"X-Quote", "a\"b'c$d"},
+        {"Content-Type", "text/plain"},
+    });
+    session.SetBody(cpr::Body{"q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓"});
+    cpr::Response response = session.Post();
+    std::cout << response.status_code << std::endl;
+    std::cout << response.text << std::endl;
+    return 0;
+}
+
+##### elixir-req
+Mix.install([:req])
+
+response =
+  Req.request!(
+    method: :post,
+    url: "https://api.example.com/e",
+    headers: [
+      {"X-Quote", "a\"b'c$d"},
+      {"content-type", "text/plain"},
+    ],
+    body: "q\"uo\\te'x $HOME ${v} \#{ruby} %s `tick`\nline2 é ✓",
+    decode_body: false
+  )
+
+IO.puts(response.status)
+IO.puts(response.body)
+
+##### elixir-httpoison
+Mix.install([:httpoison])
+
+headers = [
+  {"X-Quote", "a\"b'c$d"},
+  {"Content-Type", "text/plain"},
+]
+
+body = "q\"uo\\te'x $HOME ${v} \#{ruby} %s `tick`\nline2 é ✓"
+
+options = [
+  follow_redirect: true,
+]
+
+{:ok, response} = HTTPoison.request(:post, "https://api.example.com/e", body, headers, options)
+IO.puts(response.status_code)
+IO.puts(response.body)
+
+##### powershell-webrequest
+$headers = @{
+    'X-Quote' = 'a"b''c$d'
+}
+
+$body = 'q"uo\te''x $HOME ${v} #{ruby} %s `tick`
+line2 é ✓'
+
+$response = Invoke-WebRequest -UseBasicParsing -SkipHttpErrorCheck -Uri 'https://api.example.com/e' -Method POST -Headers $headers -ContentType 'text/plain' -Body $body
+$response.StatusCode
+$response.Content
+
+##### httpie
+http --follow POST 'https://api.example.com/e' \
+  'X-Quote:a"b'\''c$d' \
+  'Content-Type:text/plain' \
+  --raw 'q"uo\te'\''x $HOME ${v} #{ruby} %s `tick`
+line2 é ✓' \
+  --ignore-stdin
+
+##### raw-http
+POST /e HTTP/1.1
+Host: api.example.com
+X-Quote: a"b'c$d
+Content-Type: text/plain
+
+q"uo\te'x $HOME ${v} #{ruby} %s `tick`
+line2 é ✓
+
+##### scala-sttp
+//> using dep com.softwaremill.sttp.client4::core:4.0.0
+import sttp.client4.*
+import sttp.model.Method
+
+val backend = DefaultSyncBackend()
+val response = basicRequest
+  .method(Method("POST"), sttp.model.Uri.unsafeParse("https://api.example.com/e"))
+  .header("X-Quote", "a\"b'c$d")
+  .header("Content-Type", "text/plain")
+  .body("q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓")
+  .send(backend)
+println(response.code.code)
+println(response.body.fold(identity, identity))
+
+##### r-httr2
+library(httr2)
+
+response <- request("https://api.example.com/e") |>
+  req_method("POST") |>
+  req_headers("X-Quote" = "a\"b'c$d") |>
+  req_body_raw("q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓", type = "text/plain") |>
+  req_error(is_error = function(resp) FALSE) |>
+  req_perform()
+
+cat(resp_status(response), "\n")
+cat(resp_body_string(response), "\n")
+
+##### perl-lwp
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request->new('POST' => 'https://api.example.com/e');
+$req->header('X-Quote' => 'a"b\'c$d');
+$req->header('Content-Type' => 'text/plain');
+$req->content('q"uo\\te\'x $HOME ${v} #{ruby} %s `tick`
+line2 é ✓');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### lua
+local ltn12 = require("ltn12")
+
+local url = "https://api.example.com/e"
+local http = url:match("^https:") and require("ssl.https") or require("socket.http")
+local body = "q\"uo\\te'x $HOME ${v} #{ruby} %s `tick`\nline2 é ✓"
+local headers = {
+  ["X-Quote"] = "a\"b'c$d",
+  ["Content-Type"] = "text/plain",
+  ["Content-Length"] = tostring(#body),
+}
+local response = {}
+local ok, status = http.request({
+  url = url,
+  method = "POST",
+  headers = headers,
+  source = ltn12.source.string(body),
+  sink = ltn12.sink.table(response),
+})
+print(status)
+print(table.concat(response))

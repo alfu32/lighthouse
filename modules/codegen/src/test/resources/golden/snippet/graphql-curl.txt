@@ -1,0 +1,11 @@
+curl --request POST \
+  --location \
+  --header 'X-A: b' \
+  --header 'Content-Type: application/json' \
+  --data-raw '{
+  "query": "query($id: ID!) {\n  order(id: $id) { id note }\n}",
+  "variables": {"id": "7"},
+  "operationName": "Q"
+}' \
+  --url 'https://api.example.com/graphql'
+

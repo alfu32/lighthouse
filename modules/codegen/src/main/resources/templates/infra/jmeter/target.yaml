@@ -1,0 +1,10 @@
+name: jmeter
+kind: infra
+language: xml
+title: Apache JMeter test plan
+description: JMeter .jmx test plan with one HTTP sampler per collection request and its assertions translated; properties API_BASE_URL and ACCESS_TOKEN.
+files:
+  - template: test-plan.jmx.mustache
+    output: jmeter/test-plan.jmx
+  - template: README.md.mustache
+    output: jmeter/README.md

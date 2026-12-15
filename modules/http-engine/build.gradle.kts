@@ -3,6 +3,7 @@ plugins { id("lighthouse.kotlin-library") }
 dependencies {
     api(projects.coreModel); api(projects.coreTls)
     api(projects.coreVars)
+    implementation(projects.coreAuth)
     api(libs.okhttp)
     api(libs.kotlinx.coroutines.core)
     implementation(libs.brotli.dec)

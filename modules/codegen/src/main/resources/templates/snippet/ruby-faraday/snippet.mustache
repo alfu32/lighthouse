@@ -1,0 +1,45 @@
+{{#hasAuthNote}}
+# {{{authNote}}}
+{{/hasAuthNote}}
+require 'faraday'
+{{#isMultipart}}
+require 'faraday/multipart'
+{{/isMultipart}}
+
+conn = Faraday.new do |f|
+{{#isMultipart}}
+  f.request :multipart
+{{/isMultipart}}
+{{#isForm}}
+  f.request :url_encoded
+{{/isForm}}
+{{#hasTimeout}}
+  f.options.timeout = {{timeoutSec}}
+{{/hasTimeout}}
+{{#insecure}}
+  f.ssl.verify = false
+{{/insecure}}
+end
+response = conn.run_request(:{{methodLower}}, '{{#php}}{{url}}{{/php}}', {{#isText}}'{{#php}}{{body}}{{/php}}'{{/isText}}{{#isForm}}[
+{{#form}}
+  ['{{#php}}{{name}}{{/php}}', '{{#php}}{{value}}{{/php}}'],
+{{/form}}
+].to_h{{/isForm}}{{#isMultipart}}{
+{{#parts}}
+{{#isFile}}
+  '{{#php}}{{name}}{{/php}}' => Faraday::Multipart::FilePart.new('{{#php}}{{filePath}}{{/php}}', '{{#hasContentType}}{{#php}}{{contentType}}{{/php}}{{/hasContentType}}{{^hasContentType}}application/octet-stream{{/hasContentType}}', '{{#php}}{{fileName}}{{/php}}'),
+{{/isFile}}
+{{^isFile}}
+  '{{#php}}{{name}}{{/php}}' => '{{#php}}{{value}}{{/php}}',
+{{/isFile}}
+{{/parts}}
+}{{/isMultipart}}{{#isFile}}File.binread('{{#php}}{{filePath}}{{/php}}'){{/isFile}}{{^hasBody}}nil{{/hasBody}}, {
+{{#headers}}
+  '{{#php}}{{name}}{{/php}}' => '{{#php}}{{value}}{{/php}}',
+{{/headers}}
+{{#contentType}}
+  'Content-Type' => '{{#php}}{{contentType}}{{/php}}',
+{{/contentType}}
+})
+puts response.status
+puts response.body

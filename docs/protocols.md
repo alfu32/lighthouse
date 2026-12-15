@@ -124,6 +124,15 @@ assertions:
 - The gRPC status code is the request's `status`, so `status eq 0` means success. A non-zero status fails that assertion
   and the run exits with 1.
 - Collection and folder headers are sent as call metadata.
+- Response headers and trailers are kept apart: the response carries `trailers` besides `headers`; `headers` stays the merged
+  list (response headers, then trailers, then `grpc-status` / `grpc-message`) that assertions and reports read, so existing
+  `header` assertions on trailers keep working. The desktop app shows them on separate tabs (Headers, Trailers).
+- **Interactive streaming (desktop app).** For client-streaming and bidirectional methods the *Message* tab has Open call,
+  Send message, Half-close and Cancel: the call stays open, each Send message writes the message shown in the editor
+  (`{{variables}}` applied, invalid JSON refused without ending the call), replies appear as they arrive, Half-close says no
+  more messages follow, Cancel aborts with status `CANCELLED`. The final status, headers and trailers become the tab's response.
+  Invoke still sends the whole message list in one go, like `lh run`. In code this is `lh.grpc.GrpcSession`
+  (`start` / `send` / `halfClose` / `cancel` / `awaitEnd`, events as for the engine).
 - For TLS, the server is checked by the shared trust settings ([tls.md](tls.md)); `caCertFile` adds a certificate for this
   request and `insecureSkipVerify: true` accepts anything. `clientCertFile` / `clientKeyFile` (mutual TLS) are relative to
   the collection. Set `authority` when you connect by IP address and the certificate is issued for a name.
@@ -156,6 +165,14 @@ assertions:
 Inherited headers (such as `Authorization`) go on the upgrade request. The ping button of the UI is not available:
 OkHttp answers server pings itself and does not expose a way to send one.
 
+**Scripts in an interactive session (desktop app).** *Connect* normally does not run scripts. With *Run scripts in session*
+ticked (on by default when the request, its folders or the collection have scripts, and only for a trusted collection) the
+pre-request script runs first, through the runner, as in a send (headers, URL and variables it sets apply to the connection);
+then every received frame runs the post-response and test scripts with that frame as the response (`lh.response.text()`,
+`.json()`, `pm.response.json()`), and variables they set reach the app's runtime scope. Console output, `PASS` / `FAIL` per
+test and script errors are listed in the Scripts tab of the log, one line each, numbered by frame. *Run* (and `lh run`) always
+run the scripts the usual way. In code: `Runner.sessionScripts` (modules/runner).
+
 ## Server-Sent Events
 
 ```yaml
@@ -178,6 +195,10 @@ assertions:
 
 `method` and `body` are available when the stream must be opened with POST. Each event's `data` is one frame.
 
+The interactive stream of the desktop app has the same *Run scripts in session* option as WebSocket: the pre-request script
+runs before connecting and every received event runs the post-response and test scripts (`lh.response.json()` is the event's
+data), with the output in the Scripts tab.
+
 ## Raw TCP, TLS and UDP
 
 ```yaml
@@ -187,7 +208,7 @@ protocol: net
 net:
   transport: tcp                  # tcp | tls | udp
   host: 127.0.0.1                 # may be a variable
-  port: 7001                      # a number: ports cannot be variables (see the limitations)
+  port: 7001                      # a number, or a variable such as "{{tcpPort}}" (expanded before the request is sent)
   payload: "PING {{stage}}\n"
   framing: line
   readUntil: "delimiter:\n"       # when to stop reading: idle (default) | close | bytes:N | delimiter:X | regex:P | frames:N | length-prefix
@@ -214,6 +235,38 @@ net:
     caCertPem:
       - certs/ca.pem
 ```
+
+`port` is read as a number or as text, so `port: "{{tcpPort}}"` works like any other field; after expansion it must be a whole
+number from 1 to 65535 (otherwise the request fails with `port must be 1..65535 (got '...')`). Plain numbers are still
+written as numbers.
+
+`framing` and `readUntil` are shorthands. For the full set of options write the structured `framer` and `termination`
+blocks, which win over the shorthands (the desktop app edits them on the Framing tab):
+
+```yaml
+net:
+  host: 127.0.0.1
+  port: "{{tcpPort}}"
+  framer:                         # none | delimiter | line | fixed | length | tlv | stxetx
+    type: length
+    lengthOffset: 0               # length: where the length field starts, its size, byte order and adjustment
+    lengthSize: 2
+    byteOrder: big                # big | little
+    lengthAdjust: 0
+    maxFrameBytes: 1048576
+  termination:                    # idle | close | bytes | delimiter | regex | frames | length-prefix
+    type: frames
+    count: 1
+```
+
+Fields by type: `delimiter` takes `delimiter` (+ `delimiterEncoding` text|hex|base64, `keepDelimiter`); `fixed` takes `length`;
+`length` takes `lengthOffset`, `lengthSize`, `byteOrder`, `lengthAdjust`; `tlv` takes `tagSize`, `lengthSize`, `byteOrder`;
+`stxetx` takes `stx`, `etx`, `lrc`. Terminations: `bytes` and `frames` take `count`, `delimiter` takes `value` (+ `encoding`),
+`regex` takes `value`.
+
+Raw sockets have no Auth tab on purpose: TCP, TLS and UDP carry no header or challenge mechanism that an auth scheme could
+fill in, so there is nothing for `auth:` to do. Put credentials in the payload (a variable, `{{secret}}` marked secret), or use
+the negotiation designer for a login exchange; TLS client certificates are set under the TLS tab / [tls.md](tls.md).
 
 UDP sends one datagram and reads until `readUntil` (here `frames:1`). `idle` (the default) stops after `idleMs` of silence
 (300 ms unless set) and `timeoutMs` (5,000 ms) caps the whole receive phase. The transcript of a TCP, TLS or UDP exchange is
@@ -483,9 +536,6 @@ A server whose certificate is not trusted fails the same way, with the reason, t
 
 ## Known limitations
 
-- `net.port` must be a literal number. `port: "{{var}}"` makes the request file unreadable (`invalid request file: Value
-  for 'port' is invalid`), so it is not run and `lh run` exits with 3 (see below). Hosts can be variables. Use a literal
-  port, or one collection per environment, until the port becomes a string-or-number field.
 - gRPC status codes are reported through the HTTP-style `status` field, so a gRPC request has no separate "HTTP status".
 - Socket.IO: a server that offers no WebSocket upgrade (long-polling only) is refused; one request joins one namespace.
 - MQTT: no persistent client-side session state across runs, no MQTT 5 enhanced authentication (AUTH), no

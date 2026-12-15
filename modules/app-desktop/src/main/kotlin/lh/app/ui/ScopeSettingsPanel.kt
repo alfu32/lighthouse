@@ -55,7 +55,9 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
         controller.tls.lists, { refs -> controller.tls.backend.describe(refs, model.root) }, controller.tls.target(model.root, model.folderPath),
         effective = { draft -> controller.tls.effectiveScope(model.root, model.folderPath, draft) },
         onChange = { c -> edit { it.copy(tls = c) } },
+        onStaged = { refs -> model.stageCerts(refs) },
     )
+    init { model.certFiles = controller.tls.lists }
     private val scopeVars = lh.app.vm.ScopeVariables(controller, model)
     private var frozenVars: lh.vars.ResolvedVariables = scopeVars.context().freeze()
 
@@ -92,10 +94,13 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
      */
     private fun installVariables() {
         val support = VariableSupport({ frozenVars }, { controller.secrets.session(model.root) })
+        support.inspector = lh.app.vm.VariableInspector(controller, lh.app.vm.VarSite.OfScope(model.root, model.folderPath.ifEmpty { null }, model))
+        VariableUi.attach(this, support)
         setVariableSupport(support.hook, support.hover)
         fun refresh() { frozenVars = scopeVars.context().freeze(); repaint() }
         model.state.collectOnEdt(controller.scope) { refresh() }
         controller.workspace.activeEnvironments.collectOnEdt(controller.scope) { refresh() }
+        controller.variablesVersion.collectOnEdt(controller.scope) { refresh(); VariableUi.refreshAll() }
     }
 
     private fun buildHeader(): JPanel = JPanel(BorderLayout()).apply {

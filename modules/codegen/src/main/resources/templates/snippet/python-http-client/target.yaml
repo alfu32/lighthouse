@@ -1,0 +1,8 @@
+name: python-http-client
+kind: snippet
+language: python
+title: "Python (http.client)"
+description: "Python (http.client) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.py

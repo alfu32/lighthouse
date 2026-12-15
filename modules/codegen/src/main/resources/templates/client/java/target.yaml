@@ -1,0 +1,24 @@
+name: java
+kind: client
+language: java
+title: Java (java.net.http)
+description: OAuth client with token cache, refresh, PKCE, OIDC discovery and a typed function per request of the collection (java.net.http + Jackson, Maven).
+options:
+  package: com.example.oauth
+files:
+  - template: OAuthClient.java.mustache
+    output: "src/main/java/{{pkgPath}}/OAuthClient.java"
+  - template: OAuthException.java.mustache
+    output: "src/main/java/{{pkgPath}}/OAuthException.java"
+  - template: Api.java.mustache
+    output: "src/main/java/{{pkgPath}}/Api.java"
+  - template: OAuthClientTest.java.mustache
+    output: "src/test/java/{{pkgPath}}/OAuthClientTest.java"
+  - template: ApiTest.java.mustache
+    output: "src/test/java/{{pkgPath}}/ApiTest.java"
+  - template: pom.xml.mustache
+    output: pom.xml
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example

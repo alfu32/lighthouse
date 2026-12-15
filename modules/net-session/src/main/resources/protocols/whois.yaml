@@ -1,0 +1,23 @@
+id: whois
+name: WHOIS
+rfc: RFC 3912
+defaultPort: 43
+status: full
+summary: Sends one query and reads the answer until the server closes the connection; extracts a referral to another WHOIS server when present.
+coverage: Plain RFC 3912 text query. No rate-limit handling, no RDAP, no automatic following of referrals (whois.referral is reported so a second request can follow it).
+session:
+  export: [whois.response, whois.referral]
+  params:
+    - {name: query, default: example.com, description: Domain, IP address or handle; flags such as "-r" may be included}
+  states:
+    - name: query
+      steps:
+        - {op: send, payload: '${query}\r\n'}
+        - op: expect
+          framing: all
+          closeOk: true
+          timeoutMs: 15000
+          captures:
+            - {var: whois.response, as: text}
+            - {var: whois.referral, regex: '(?im)^\s*(?:refer|whois server|registrar whois server):\s*(\S+)'}
+        - {op: assert, name: the server answered, when: '${whois.response|len} > 0', required: true}

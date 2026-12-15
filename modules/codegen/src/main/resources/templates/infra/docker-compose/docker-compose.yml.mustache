@@ -1,0 +1,19 @@
+# Mock API and mock OAuth/OIDC provider for {{name}}.
+# Create the mock definition with `lh mock generate <collection> -o {{mock}}`; the IdP config is optional.
+services:
+  mock-idp:
+    build: .
+    command: ["mock", "idp", "--port", "9000"{{#idpConfig}}, "--config", "/work/{{idpConfig}}"{{/idpConfig}}]
+    volumes:
+      - ./mocks:/work/mocks:ro
+    ports:
+      - "9000:9000"
+  mock-api:
+    build: .
+    command: ["mock", "run", "/work/{{mock}}", "--port", "8080"]
+    volumes:
+      - ./mocks:/work/mocks:ro
+    ports:
+      - "8080:8080"
+    depends_on:
+      - mock-idp

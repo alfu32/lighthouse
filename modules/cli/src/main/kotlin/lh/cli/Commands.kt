@@ -63,6 +63,7 @@ class Run : CliktCommand() {
 
     private val withIdp by option("--with-idp", help = "start a mock OAuth/OIDC provider from this config before the run and stop it after; endpoints are {{idp.issuer}}, {{idp.token_url}}, {{idp.authorization_url}}, ...").path(mustExist = true, canBeDir = false)
     private val parallel by option("--parallel", help = "run top-level folders concurrently with N workers; each folder gets isolated variables (default 1)").int().default(1)
+    private val parallelRequests by option("--parallel-requests", help = "run individual requests concurrently with N workers, each with isolated variables; refused when a script uses setNextRequest or writes variables (default 1)").int().default(1)
 
     override fun run() {
         val reporter = reporter.flatten().map { it.trim().lowercase() }.filter { it.isNotEmpty() }
@@ -76,7 +77,7 @@ class Run : CliktCommand() {
                 path, env, iterations, data, delay, bail, timeout, reporter.ifEmpty { listOf("console") }, out, parsedVars,
                 folder, request, seed, trust, secretsFile, oauthCallbackUrl, openBrowser, insecure, compat, withMock,
                 KeePassOptions(keepass, keepassKeyFile, keepassPasswordFile, keepassPasswordStdin),
-                withIdp = withIdp, parallel = parallel,
+                withIdp = withIdp, parallel = parallel, parallelRequests = parallelRequests,
                 cacerts = cacert, noSystemTrustStore = noSystemTrustStore, requireTlsVerify = requireTlsVerify,
             ),
         )
@@ -106,12 +107,29 @@ object Versions {
 }
 
 class Import : CliktCommand() {
-    override fun help(context: Context) = "Import a Postman, Insomnia, Bruno, OpenAPI 3, WSDL or cURL file into a new Lighthouse collection"
+    override fun help(context: Context) = "Import a Postman, Insomnia, Bruno, OpenAPI 3, WSDL, HAR or cURL file into a new Lighthouse collection"
     private val file by argument("file").path(mustExist = true, canBeDir = true)
     private val out by option("--out", "-o", help = "target collection folder").path().default(Path.of("imported-collection"))
+    private val keepHeaders by option("--keep-headers", help = "HAR: keep browser-added headers (Host, Content-Length, Connection, Accept-Encoding, sec-*)").flag()
+    private val keepCookies by option("--keep-cookies", help = "HAR: keep Cookie headers (their values become secret variables)").flag()
+    private val onlyXhr by option("--only-xhr", help = "HAR: keep only XHR/fetch/WebSocket/EventSource entries").flag()
+    private val mime by option("--mime", help = "HAR: keep entries whose response MIME type matches this glob (repeatable), e.g. application/json").multiple()
+    private val urlPattern by option("--url-pattern", help = "HAR: keep entries whose URL matches this regular expression")
+    private val host by option("--host", help = "HAR: keep entries for this host (repeatable; *.example.com allowed)").multiple()
+    private val status by option("--status", help = "HAR: keep entries with this response status (repeatable), e.g. 200, 2xx").multiple()
+    private val includeStatic by option("--include-static", help = "HAR: keep images, fonts, stylesheets and scripts (skipped by default)").flag()
+    private val dedupe by option("--dedupe", help = "HAR: merge identical requests; their responses become extra examples").flag()
+    private val flat by option("--flat", help = "HAR: one flat list in capture order instead of folders by page or host").flag()
+    private val noResponses by option("--no-responses", help = "HAR: do not save the captured responses as examples").flag()
+    private val allowRefsOutside by option("--allow-refs-outside", help = "OpenAPI/Swagger: also read file \$refs that resolve outside the spec's directory (off by default)").flag()
+    private val allowRemoteRefs by option("--allow-remote-refs", help = "OpenAPI/Swagger: fetch http(s) \$ref targets (relative file refs are always read; remote ones are off by default)").flag()
 
     override fun run() {
-        val result = Importers.import(file)
+        val har = lh.importers.HarOptions(
+            keepAllHeaders = keepHeaders, keepCookies = keepCookies, onlyXhr = onlyXhr, mimeTypes = mime, urlPattern = urlPattern, hosts = host,
+            statuses = status, includeStatic = includeStatic, dedupe = dedupe, flat = flat, includeResponses = !noResponses,
+        )
+        val result = Importers.import(file, har, lh.importers.OpenApiOptions(allowRemoteRefs = allowRemoteRefs, allowRefsOutside = allowRefsOutside))
         result.diagnostics.forEach { echo("${it.severity.name.lowercase()}: ${it.where}: ${it.message}", err = true) }
         if (result.hasErrors && result.collection == null && result.environments.isEmpty()) throw ProgramResult(ExitCodes.CONFIG)
         val written = ImportWriter.write(result, out) { echo(it, err = true) }
@@ -178,7 +196,7 @@ class MockLogs : CliktCommand(name = "logs") {
     }
 }
 
-fun rootCommand(): CliktCommand = Lh().subcommands(Run(), Doctor(), Version(), Import(), Mock().subcommands(MockRun(), MockStart(), MockStop(), MockStatusCommand(), MockLogs(), MockIdpCommand(), MockGenerate()), genCommand(), tlsCommand(), netCommand())
+fun rootCommand(): CliktCommand = Lh().subcommands(Run(), Doctor(), Version(), Import(), Export(), Mock().subcommands(MockRun(), MockStart(), MockStop(), MockStatusCommand(), MockLogs(), MockIdpCommand(), MockGenerate()), genCommand(), tlsCommand(), netCommand())
 
 /** Parses [args] and returns the process exit code with the exit-code contract applied. */
 fun runCli(args: Array<String>): Int = try {

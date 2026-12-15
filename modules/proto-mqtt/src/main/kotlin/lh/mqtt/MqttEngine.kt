@@ -60,8 +60,8 @@ class MqttEngine : ProtocolEngine {
             session.events.collect { e ->
                 when (e) {
                     is MqttEvent.Connected -> send(ExecEvent.Log("info", "connected to ${ep.host}:${ep.port} as '${e.clientId}' (MQTT ${if (MqttSession.isV5(spec.version)) "5.0" else "3.1.1"}${if (e.sessionPresent) ", session present" else ""})"))
-                    is MqttEvent.Received -> { send(ExecEvent.Message(Direction.IN, frame(e.message), e.atMs)); inbound.trySend(Unit) }
-                    is MqttEvent.Published -> send(ExecEvent.Message(Direction.OUT, frame(e.message), e.atMs))
+                    is MqttEvent.Received -> { send(ExecEvent.Message(Direction.IN, frame(e.message), e.atMs, mapOf("type" to "publish", "topic" to e.message.topic, "qos" to e.message.qos.toString()))); inbound.trySend(Unit) }
+                    is MqttEvent.Published -> send(ExecEvent.Message(Direction.OUT, frame(e.message), e.atMs, mapOf("type" to "publish", "topic" to e.message.topic, "qos" to e.message.qos.toString())))
                     is MqttEvent.Subscribed -> send(ExecEvent.Log("info", "subscribed to '${e.filter}' (granted QoS ${e.grantedQos})"))
                     is MqttEvent.Unsubscribed -> send(ExecEvent.Log("info", "unsubscribed from '${e.filter}'"))
                     is MqttEvent.Log -> send(ExecEvent.Log(e.level, e.text))

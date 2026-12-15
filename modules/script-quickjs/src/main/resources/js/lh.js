@@ -281,8 +281,16 @@ class Body {
 }
 const rq = ctx.request;
 const request = rq ? { name: rq.name || (ctx.info && ctx.info.requestName) || '', method: rq.method || 'GET', url: rq.url || '', headers: new HeaderList(rq.headers), body: new Body(rq.body), timeoutMs: rq.timeoutMs, maxRedirects: rq.maxRedirects, auth: rq.auth } : undefined;
+// One frame of a streamed exchange (WebSocket, SSE, MQTT, Socket.IO, ...): response.frames[i].
+class LhFrame {
+  constructor(f) { this.index = f.index; this.direction = f.direction; this.time = f.timeMs; this.type = f.type; this.size = f.size; this.event = f.event ?? undefined; this.id = f.id ?? undefined; this.meta = f.meta || {}; this.binary = f.data === undefined || f.data === null; this._text = f.data ?? undefined; this._b64 = f.dataBase64 ?? undefined; }
+  get data() { return this._text; }
+  text() { return this._text !== undefined ? this._text : (this._b64 !== undefined ? I.utf8dec(I.b64dec(this._b64)) : ''); }
+  json() { return JSON.parse(this.text()); }
+  bytes() { return this._b64 !== undefined ? I.b64dec(this._b64) : I.utf8enc(this._text ?? ''); }
+}
 class LhResponse {
-  constructor(r) { this.code = r.code; this.status = r.status || ''; this.headers = new HeaderList(r.headers); this.responseTime = r.responseTime || 0; this.size = r.size ?? 0; this._text = r.body; this._b64 = r.bodyBase64; this._json = undefined; this._parsed = false; this.cookies = r.cookies || []; }
+  constructor(r) { this.code = r.code; this.status = r.status || ''; this.headers = new HeaderList(r.headers); this.responseTime = r.responseTime || 0; this.size = r.size ?? 0; this._text = r.body; this._b64 = r.bodyBase64; this._json = undefined; this._parsed = false; this.cookies = r.cookies || []; this.frames = (r.frames || []).map(f => new LhFrame(f)); }
   text() { if (this._text === undefined && this._b64 !== undefined) this._text = I.utf8dec(I.b64dec(this._b64)); return this._text ?? ''; }
   json(reviver) { if (!this._parsed) { const t = this.text(); this._json = JSON.parse(String(t).replace(/^﻿/, ''), reviver); this._parsed = true; } return this._json; }
   get contentType() { return this.headers.get('content-type'); }
@@ -343,12 +351,19 @@ const execution = {
 };
 const info = Object.assign({ eventName: ctx.phase === 'pre' ? 'prerequest' : 'test', iteration: 0, iterationCount: 1, requestName: request ? request.name : '', requestId: '' }, ctx.info || {});
 
+let aiToolHook = null;
 const lh = {
   variables: legacyVariables, vars: variables, environment: scopes.environment, collectionVariables: scopes.collection, globals: scopes.global, iterationData: scopes.iterationData,
   request, response, test, expect: chai.expect, assert: chai.assert, sendRequest, cookies, info, execution, interpolate,
   setNextRequest: execution.setNextRequest, skipRequest: execution.skipRequest,
   // Normalized view of an `ai` request (text, toolCalls, stopReason, usage, ...): the engine delivers it in the `lh-ai` response header.
-  get ai() { const h = response && response.headers.get('lh-ai'); return h ? JSON.parse(h) : undefined; },
+  // In pre-request scripts it is an object that offers `lh.ai.onToolCall(fn)`: conversation mode asks it for tool results (see docs/ai-mcp.md).
+  get ai() {
+    const h = response && response.headers.get('lh-ai');
+    const view = h ? JSON.parse(h) : (ctx.phase === 'pre' || ctx.aiToolCall ? {} : undefined);
+    if (view && ctx.phase === 'pre') Object.defineProperty(view, 'onToolCall', { value: fn => { if (typeof fn !== 'function') throw new TypeError('lh.ai.onToolCall expects a function'); aiToolHook = fn; }, enumerable: false });
+    return view;
+  },
   sleep: ms => new Promise(r => setTimeout(r, ms)),
   runRequest: async path => { if (!H.runRequest) throw new Error('runRequest is not available in this context'); const x = await H.runRequest(String(path)); return new LhResponse({ code: x.status, status: x.statusText, headers: x.headers.map(([key, value]) => ({ key, value })), bodyBase64: x.bodyBase64, responseTime: x.responseTime }); },
   env: { processEnv: Object.assign({}, ctx.processEnv || {}), collectionPath: ctx.collectionPath || '', environmentName: ctx.environmentName || '' },
@@ -411,6 +426,13 @@ I.finish = async function (mainFn) {
   let error = null;
   try { await mainFn(); await I.drainTimers(); } catch (e) { error = { name: (e && e.name) || 'Error', message: e && e.message !== undefined ? String(e.message) : String(e), stack: e && e.stack ? String(e.stack) : null }; }
   try { let n = -1; while (n !== inflight.length) { n = inflight.length; await Promise.all(inflight.slice()); await I.drainTimers(); } } catch (e) { error = error || { name: 'Error', message: String(e), stack: null }; }
+  let aiTool = null;
+  if (ctx.aiToolCall && aiToolHook && !error) {
+    try {
+      const c = ctx.aiToolCall, r = await aiToolHook({ id: c.id, name: c.name, arguments: c.arguments === undefined ? null : c.arguments, argumentsRaw: c.argumentsRaw });
+      if (r !== undefined && r !== null) aiTool = { text: typeof r === 'string' ? r : JSON.stringify(r), failed: false };
+    } catch (e) { aiTool = { text: e && e.message !== undefined ? String(e.message) : String(e), failed: true }; }
+  }
   I.stopTimers();
   const layerObj = L => { const o = {}; for (const [k, v] of store[L]) o[k] = v; return o; };
   const vars = { global: layerObj('global'), collection: layerObj('collection'), environment: layerObj('environment'), local: layerObj('runtime'), iterationData: layerObj('iteration') };
@@ -418,7 +440,7 @@ I.finish = async function (mainFn) {
   for (const L of LAYERS) { layers[L] = layerObj(L); layers.secrets[L] = [...secretOf[L]]; }
   const out = {
     error, tests: results.map(r => ({ name: r.name, passed: r.passed, skipped: r.skipped, error: r.error })), variables: vars, layers, varChanges: varChanges(),
-    nextRequest: flow.nextSet ? { value: flow.next } : null, skipRequest: flow.skip, cookieChanges: cookieMut, errors: I.errors.slice(),
+    nextRequest: flow.nextSet ? { value: flow.next } : null, skipRequest: flow.skip, cookieChanges: cookieMut, errors: I.errors.slice(), aiToolResult: aiTool,
   };
   if (request) out.request = { name: request.name, method: request.method, url: request.url, headers: request.headers.all(), body: request.body.toJSON(), timeoutMs: request.timeoutMs, maxRedirects: request.maxRedirects };
   return out;

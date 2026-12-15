@@ -48,14 +48,14 @@ class GenerateCodeDialog(
     val tabs = JTabbedPane()
 
     // ---- snippet ----
-    val targetBox = JComboBox(model.snippetTargets().toTypedArray())
+    val targetBox = JComboBox(model.snippetTargets(tab).toTypedArray())
     val includeSecrets = JCheckBox("Include secret values").apply { toolTipText = "Off: secrets stay as {{placeholders}} so the snippet is safe to share" }
     val preview = lh.editor.EditorPane(Themes.newEditor("plain", readOnly = true))
     val snippetNote = JLabel(" ").apply { foreground = Themes.muted() }
     val copyButton = JButton("Copy")
 
     // ---- project ----
-    val kindBox = JComboBox(arrayOf("client", "server", "idp"))
+    val kindBox = JComboBox(arrayOf("client", "server", "idp", "infra"))
     val projectTargetBox = JComboBox<String>()
     val optionsField = JTextField().apply { putClientProperty("JTextField.placeholderText", "package=com.acme.api, clientName=Orders   (target options, optional)") }
     val outField = JTextField()

@@ -115,6 +115,7 @@ class GrpcEngineTest {
         assertTrue(String(r.body).contains("\"n\":7"))
         assertTrue(r.headers.contains("x-header" to "h1"), r.headers.toString())
         assertTrue(r.headers.contains("x-trailer" to "t1"), r.headers.toString())
+        assertTrue(r.trailers.contains("x-trailer" to "t1") && !r.headersOnly.any { it.first == "x-trailer" } && r.headersOnly.contains("x-header" to "h1"), "trailers kept apart: ${r.trailers} / ${r.headersOnly}")
         assertTrue(r.headers.contains("grpc-status" to "0"))
         assertEquals("abc", s.lastMetadata!!.get(io.grpc.Metadata.Key.of("x-token", io.grpc.Metadata.ASCII_STRING_MARSHALLER)))
         assertEquals(null, s.lastMetadata!!.get(io.grpc.Metadata.Key.of("x-off", io.grpc.Metadata.ASCII_STRING_MARSHALLER)))

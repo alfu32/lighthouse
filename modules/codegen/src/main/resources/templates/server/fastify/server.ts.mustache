@@ -1,0 +1,7 @@
+import { createApp } from './app';
+import { optionsFromEnv } from './security';
+
+const port = Number(process.env.PORT ?? 8080);
+createApp(optionsFromEnv())
+  .listen({ port, host: '0.0.0.0' })
+  .then(() => console.log(`{{name}} resource server listening on :${port}`));

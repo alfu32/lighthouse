@@ -1,0 +1,205 @@
+##### get-simple
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('GET', Uri.parse('https://api.example.com/ping'));
+  request.headers['X-Trace'] = 'abc';
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### get-query-path
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('GET', Uri.parse('https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx'));
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### post-json-bearer
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('POST', Uri.parse('https://api.example.com/orders'));
+  request.headers['X-Custom'] = 'v1';
+  request.headers['Authorization'] = 'Bearer tok-123';
+  request.headers['Content-Type'] = 'application/json';
+  request.body = '{\n  "name": "Ada \\"Lovelace\\"",\n  "price": "\$5",\n  "note": "café ✓",\n  "path": "C:\\\\tmp"\n}';
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### post-form
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('POST', Uri.parse('https://api.example.com/login'));
+  request.headers['Content-Type'] = 'application/x-www-form-urlencoded';
+  request.bodyFields = {
+    'a': '1',
+    'b': 'x y&z',
+    'c': 'é',
+  };
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### multipart
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.MultipartRequest('POST', Uri.parse('https://api.example.com/upload'));
+  request.fields['title'] = 'hello';
+  request.files.add(await http.MultipartFile.fromPath('file', '/tmp/lh-upload.txt', filename: 'lh-upload.txt'));
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### put-file
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('PUT', Uri.parse('https://api.example.com/blob'));
+  request.headers['Content-Type'] = 'text/plain';
+  request.bodyBytes = await File('/tmp/lh-upload.txt').readAsBytes();
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### basic-auth
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('GET', Uri.parse('https://api.example.com/secure'));
+  request.headers['Authorization'] = 'Basic YWRhOnB3LTQ1Ng==';
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### apikey-query
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('GET', Uri.parse('https://api.example.com/data?api_key=key-789'));
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### apikey-header
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('GET', Uri.parse('https://api.example.com/data'));
+  request.headers['X-Api-Key'] = 'key-789';
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### delete-no-body
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('DELETE', Uri.parse('https://api.example.com/orders/7'));
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### patch-text
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('PATCH', Uri.parse('https://api.example.com/orders/7'));
+  request.headers['Content-Type'] = 'text/plain';
+  request.body = 'line1\nline2 \'quoted\' \$HOME `tick`';
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### flags
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('GET', Uri.parse('https://api.example.com/slow'));
+  request.followRedirects = false;
+  // TLS verification is disabled in the request: create the client with HttpClient()..badCertificateCallback = (cert, host, port) => true and wrap it in IOClient (not recommended).
+  final streamed = await request.send().timeout(const Duration(milliseconds: 2500));
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### unresolved
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('GET', Uri.parse('https://api.example.com/x/{{id}}'));
+  request.headers['X-Env'] = '{{env}}';
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### secrets-hidden
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('GET', Uri.parse('https://api.example.com/s'));
+  request.headers['X-Secret'] = '<redacted>';
+  request.headers['X-Ref'] = '{{token}}';
+  request.headers['Authorization'] = 'Bearer <token>';
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}
+
+##### oauth2
+import 'dart:io';
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final request = http.Request('GET', Uri.parse('https://api.example.com/me'));
+  request.headers['Authorization'] = 'Bearer <access_token>';
+  final streamed = await request.send();
+  final response = await http.Response.fromStream(streamed);
+  print(response.statusCode);
+  print(response.body);
+}

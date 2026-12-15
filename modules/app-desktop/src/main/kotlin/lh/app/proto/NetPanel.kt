@@ -34,7 +34,7 @@ private fun Request.sock(f: (NetSpec) -> NetSpec): Request = copy(net = f(sock()
 class NetPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Unit) : ProtoPanel(controller, tab, onSave) {
     private val transportBox = combo(NetViews.transports, "net-transport", { it.sock().transport.lowercase() }, { r, v -> r.sock { it.copy(transport = v) } })
     private val hostField = text("host, e.g. {{host}} or 127.0.0.1", "net-host", { it.sock().host }) { r, v -> r.sock { it.copy(host = v) } }
-    private val portField = text("port", "net-port", { it.sock().port.takeIf { p -> p > 0 }?.toString().orEmpty() }, { r, v -> r.sock { it.copy(port = v.trim().toIntOrNull()?.takeIf { p -> p in 0..65535 } ?: 0) } }).apply { columns = 6 }
+    private val portField = text("port, or {{port}}", "net-port", { it.sock().port.takeIf { p -> p.isNotBlank() && p != "0" }.orEmpty() }, { r, v -> r.sock { it.copy(port = v.trim().ifEmpty { "0" }) } }).apply { columns = 8 }
 
     private val encodingBox = combo(NetViews.encodings, "net-encoding", { it.sock().payloadEncoding.lowercase() }, { r, v -> r.sock { it.copy(payloadEncoding = v) } })
     val payloadEditor = editor("plain", "net-payload", { it.sock().payload }) { r, v -> r.sock { it.copy(payload = v) } }
@@ -90,6 +90,8 @@ class NetPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
         columnModel.getColumn(1).preferredWidth = 260
     }
 
+    val structured = NetStructuredPanel { tab.draft.sock().idleMs }
+
     override val addressField: JComponent get() = hostField
     override fun addressBar() = listOf<Pair<JComponent, Double>>(transportBox to 0.0, hostField to 1.0, portField to 0.0, sendButton to 0.0)
 
@@ -98,13 +100,18 @@ class NetPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
             add(row(JLabel("Encoding:"), encodingBox, helpButton, payloadInfo), BorderLayout.NORTH)
             add(payloadEditor, BorderLayout.CENTER)
         })
-        tabs.addTab("Framing", form(
-            "Split received data into frames" to row(framingKind, framingArg, framingHelp),
-            "Stop reading" to row(untilKind, untilArg, untilHelp),
-            "Receive timeout" to row(timeoutField, JLabel("ms")),
-            "Connect timeout" to row(connectField, JLabel("ms")),
-            "Idle time that ends an 'idle' read" to row(idleField, JLabel("ms")),
-        ))
+        tabs.addTab("Framing", JPanel(BorderLayout()).apply {
+            add(form(
+                "Split received data into frames" to row(framingKind, framingArg, framingHelp),
+                "Stop reading" to row(untilKind, untilArg, untilHelp),
+                "Receive timeout" to row(timeoutField, JLabel("ms")),
+                "Connect timeout" to row(connectField, JLabel("ms")),
+                "Idle time that ends an 'idle' read" to row(idleField, JLabel("ms")),
+            ), BorderLayout.NORTH)
+            add(JScrollPane(structured).apply { border = null }, BorderLayout.CENTER)
+        })
+        structured.onFramer = { f -> edit { r -> r.sock { it.copy(framer = f) } } }
+        structured.onTermination = { t -> edit { r -> r.sock { it.copy(termination = t) } } }
         tabs.addTab("Byte assertions", JPanel(BorderLayout()).apply {
             add(row(
                 JButton("Add").apply { name = "net-add-assertion"; addActionListener { tab.update { r -> r.sock { it.copy(assertions = it.assertions + NetAssertion(type = "contains", value = "")) } } } },
@@ -149,6 +156,9 @@ class NetPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
             if (arg.text != a) arg.text = a
         }
         show(s.framing, framingKind, framingArg); show(s.readUntil, untilKind, untilArg)
+        structured.show(s.framer, s.termination)
+        framingKind.isEnabled = s.framer == null; framingArg.isEnabled = s.framer == null && NetViews.framings.firstOrNull { it.kind == framingKind.selectedItem }?.arg != null
+        untilKind.isEnabled = s.termination == null; untilArg.isEnabled = s.termination == null && NetViews.terminations.firstOrNull { it.kind == untilKind.selectedItem }?.arg != null
         hints()
         if (s.assertions != checks) { checks = s.assertions; if (!checkTable.isEditing) checkModel.fireTableDataChanged() }
         payloadInfo.text = NetViews.payloadSummary(s) { interpolate(it) }
@@ -159,8 +169,9 @@ class NetPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
 
     override fun notice(): String? = tab.draft.sock().let { s ->
         when {
-            s.host.isNotBlank() && s.port !in 1..65535 -> "Enter the port (1-65535). Ports are numbers and cannot be variables."
-            s.framer != null || s.termination != null -> "This request uses a structured framer/termination block from its file; the pickers show the shorthand only."
+            s.host.isNotBlank() && NetViews.portProblem(s.port) != null -> NetViews.portProblem(s.port)
+            s.framer?.let { NetStructured.problem(it) } != null -> "Framer: " + NetStructured.problem(s.framer!!)
+            s.termination?.let { NetStructured.problem(it, s.idleMs) } != null -> "Termination: " + NetStructured.problem(s.termination!!, s.idleMs)
             else -> null
         }
     }
@@ -216,8 +227,8 @@ object ProtoPanels {
     fun create(controller: AppController, tab: RequestTabModel, onSave: () -> Unit): Pair2 = when (tab.draft.protocol) {
         "graphql" -> Pair2(GraphQlPanel(controller, tab, onSave), GraphQlResponsePanel(controller, tab))
         "grpc" -> Pair2(GrpcPanel(controller, tab, onSave), GrpcResponsePanel(controller, tab))
-        "websocket" -> WsPanel(controller, tab, onSave).let { Pair2(it, WsResponsePanel(controller, tab, it.model)) }
-        "sse" -> SsePanel(controller, tab, onSave).let { Pair2(it, SseResponsePanel(controller, tab, it.model)) }
+        "websocket" -> WsPanel(controller, tab, onSave).let { Pair2(it, WsResponsePanel(controller, tab, it.model, it.scripts)) }
+        "sse" -> SsePanel(controller, tab, onSave).let { Pair2(it, SseResponsePanel(controller, tab, it.model, it.scripts)) }
         "net" -> Pair2(NetPanel(controller, tab, onSave), NetResponsePanel(controller, tab))
         "session" -> lh.app.session.SessionDesigner.create(controller, tab, onSave).let { Pair2(it.first, it.second) }
         "mcp" -> Pair2(lh.app.proto.mcp.McpPanel(controller, tab, onSave), lh.app.proto.mcp.McpResponsePanel(controller, tab))

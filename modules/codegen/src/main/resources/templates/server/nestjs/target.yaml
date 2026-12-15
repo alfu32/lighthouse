@@ -1,0 +1,26 @@
+name: nestjs
+kind: server
+language: typescript
+title: NestJS (TypeScript)
+description: Resource server with a JWT guard (jose, cached JWKS), per-operation scope/role decorators, a problem+json exception filter, CORS and /health.
+files:
+  - template: security.ts.mustache
+    output: src/security.ts
+  - template: access.ts.mustache
+    output: src/access.ts
+  - template: api.controller.ts.mustache
+    output: src/api.controller.ts
+  - template: app.module.ts.mustache
+    output: src/app.module.ts
+  - template: main.ts.mustache
+    output: src/main.ts
+  - template: api.test.ts.mustache
+    output: test/api.test.ts
+  - template: package.json.mustache
+    output: package.json
+  - template: tsconfig.json.mustache
+    output: tsconfig.json
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example

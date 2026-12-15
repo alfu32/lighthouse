@@ -1,0 +1,56 @@
+package {{package}};
+
+import jakarta.annotation.Priority;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.Priorities;
+import jakarta.ws.rs.ForbiddenException;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.container.ContainerRequestFilter;
+import jakarta.ws.rs.container.ResourceInfo;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.ext.Provider;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import org.eclipse.microprofile.jwt.JsonWebToken;
+
+/** Checks the {@link Access} annotation of the matched method against the verified token (scope, scp and role claims). */
+@Provider
+@Priority(Priorities.AUTHORIZATION)
+public class AccessFilter implements ContainerRequestFilter {
+    @Context
+    ResourceInfo resource;
+
+    @Inject
+    JsonWebToken jwt;
+
+    @Override
+    public void filter(ContainerRequestContext ctx) {
+        Access access = resource.getResourceMethod().getAnnotation(Access.class);
+        if (access == null || jwt == null || jwt.getRawToken() == null) return;
+        if (access.scopes().length > 0 && !anyOf(scopes(), access.scopes())) throw new ForbiddenException("insufficient scope");
+        if (access.roles().length > 0 && !anyOf(roles(), access.roles())) throw new ForbiddenException("insufficient role");
+    }
+
+    private Set<String> scopes() {
+        Set<String> out = new HashSet<>();
+        Object scope = jwt.getClaim("scope");
+        if (scope instanceof String s) for (String v : s.split(" ")) { if (!v.isBlank()) out.add(v); }
+        Object scp = jwt.getClaim("scp");
+        if (scp instanceof String s) for (String v : s.split(" ")) { if (!v.isBlank()) out.add(v); }
+        else if (scp instanceof Iterable<?> it) for (Object v : it) out.add(String.valueOf(v));
+        return out;
+    }
+
+    private Set<String> roles() {
+        Set<String> out = new HashSet<>(jwt.getGroups() == null ? Set.of() : jwt.getGroups());
+        if (jwt.getClaim("realm_access") instanceof Map<?, ?> realm && realm.get("roles") instanceof Iterable<?> roles) for (Object r : roles) out.add(String.valueOf(r));
+        if (jwt.getClaim("roles") instanceof Iterable<?> roles) for (Object r : roles) out.add(String.valueOf(r));
+        return out;
+    }
+
+    private static boolean anyOf(Set<String> have, String[] want) {
+        for (String w : want) if (have.contains(w)) return true;
+        return false;
+    }
+}

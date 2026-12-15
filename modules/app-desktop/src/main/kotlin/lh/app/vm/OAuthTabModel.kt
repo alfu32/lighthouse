@@ -88,26 +88,29 @@ class OAuthTabModel(private val controller: AppController, private val tab: Requ
 
     private fun collection() = controller.oauthKey(tab.collectionRoot)
 
+    /** Trust policy of the request this tab belongs to: token and discovery calls judge certificates exactly as the request itself would. */
+    private fun policy(): lh.model.TlsPolicy? = runCatching { controller.tls.requestPolicy(tab) }.getOrNull()
+
     /** Loads the stored token (if any) without contacting the server. */
     fun load(): Job = launch("Looking up the stored token", quiet = true) { raw ->
-        val t = controller.oauth.stored(collection(), raw)
+        val t = controller.oauth.stored(collection(), raw, policy())
         _state.update { it.copy(tokens = t, views = t?.let(::views).orEmpty(), status = if (t != null) OAuthStatus.Ok("Stored token found.") else OAuthStatus.Idle) }
     }
 
     /** Uses the stored token when valid, refreshes it when expired, and otherwise runs the full flow (browser, device code, ...). */
     fun getToken(): Job = launch("Getting a token") { raw ->
         controller.oauth.newTrace()
-        val t = controller.oauth.acquire(collection(), raw)
+        val t = controller.oauth.acquire(collection(), raw, policy())
         done(t, "Token ready.")
     }
 
     /** Throws the stored token away and runs the full flow again. */
-    fun newToken(): Job = launch("Requesting a new token") { raw -> done(controller.oauth.reauthorize(collection(), raw), "New token obtained.") }
+    fun newToken(): Job = launch("Requesting a new token") { raw -> done(controller.oauth.reauthorize(collection(), raw, policy()), "New token obtained.") }
 
-    fun refresh(): Job = launch("Refreshing the token") { raw -> done(controller.oauth.refresh(collection(), raw), "Token refreshed.") }
+    fun refresh(): Job = launch("Refreshing the token") { raw -> done(controller.oauth.refresh(collection(), raw, policy()), "Token refreshed.") }
 
     fun clear(): Job = launch("Removing the stored token") { raw ->
-        controller.oauth.forget(collection(), raw)
+        controller.oauth.forget(collection(), raw, policy())
         _state.update { it.copy(tokens = null, views = emptyList(), status = OAuthStatus.Ok("Stored token removed.")) }
     }
 

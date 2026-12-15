@@ -41,13 +41,16 @@ internal class TokenHandler(private val core: IdpCore, private val auth: ClientA
     private fun scopesOrThrow(client: IdpClient, requested: String?): List<String> =
         core.resolveScopes(client, requested) ?: throw IdpError("invalid_scope", "Requested scope is not allowed for client '${client.id}'")
 
+    /** RFC 8707 `resource` parameters of a token request: they become the audience of the issued access token. */
+    private fun resources(req: Req): List<String>? = req.formList.filter { it.first == "resource" }.map { it.second }.ifEmpty { null }
+
     private fun grantErr(desc: String) = IdpError("invalid_grant", desc)
 
     private fun issueForUser(
         client: IdpClient, user: IdpUser, scopes: List<String>, authTime: Long?, nonce: String?, family: String,
-        code: String?, sid: String?, rotateFrom: RefreshRecord? = null,
+        code: String?, sid: String?, rotateFrom: RefreshRecord? = null, audience: List<String>? = null,
     ): JsonObject {
-        val m = core.mintAccess(client, user.subject, user, scopes, authTime, family)
+        val m = core.mintAccess(client, user.subject, user, scopes, authTime, family, audience)
         val rt = when {
             rotateFrom != null -> if (core.config.refreshRotation) core.mintRefresh(client, user.subject, rotateFrom.scope, authTime, family, sid) else null
             core.wantsRefresh(client, scopes) -> core.mintRefresh(client, user.subject, scopes, authTime, family, sid)
@@ -77,7 +80,7 @@ internal class TokenHandler(private val core: IdpCore, private val auth: ClientA
             if (!MessageDigest.isEqual(Pkce.challenge(verifier, method).toByteArray(), rec.challenge.toByteArray())) throw grantErr("PKCE verification failed")
         }
         val user = core.users.findBySubject(rec.sub)?.takeIf { !it.disabled } ?: throw grantErr("User no longer exists")
-        return issueForUser(client, user, rec.scope, rec.authTime, rec.nonce, rec.family, code, rec.sid)
+        return issueForUser(client, user, rec.scope, rec.authTime, rec.nonce, rec.family, code, rec.sid, audience = resources(req))
     }
 
     // ------------------------------------------------------------ client_credentials / password
@@ -115,7 +118,7 @@ internal class TokenHandler(private val core: IdpCore, private val auth: ClientA
         if (requested != null && requested.any { it !in rec.scope }) throw IdpError("invalid_scope", "Refresh cannot widen the original scope")
         val scopes = requested ?: rec.scope
         val user = core.users.findBySubject(rec.sub)?.takeIf { !it.disabled } ?: throw grantErr("User no longer exists")
-        return issueForUser(client, user, scopes, rec.authTime, null, rec.family, null, rec.sid, rotateFrom = rec)
+        return issueForUser(client, user, scopes, rec.authTime, null, rec.family, null, rec.sid, rotateFrom = rec, audience = resources(req))
     }
 
     // ------------------------------------------------------------ device_code (RFC 8628)

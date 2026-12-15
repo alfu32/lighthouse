@@ -1,0 +1,8 @@
+name: raw-http
+kind: snippet
+language: http
+title: "Raw HTTP message"
+description: "Raw HTTP message request snippet"
+files:
+  - template: snippet.mustache
+    output: request.http

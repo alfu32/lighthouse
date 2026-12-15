@@ -192,7 +192,7 @@ class ProtoVmTest {
                 runBlocking { withTimeout(30_000) { model.load().join() } }
                 assertIs<GrpcModel.SchemaState.Ready>(model.schema.value, model.schema.value.toString())
                 assertEquals(listOf("lh.e2e.Greeter"), model.services())
-                assertEquals(listOf("SayHello", "Countdown", "Fail"), model.methods("lh.e2e.Greeter").map { it.method })
+                assertEquals(listOf("SayHello", "Countdown", "Fail", "Collect", "Chat"), model.methods("lh.e2e.Greeter").map { it.method })
                 // loading fills in the first service and method
                 assertEquals("lh.e2e.Greeter", tab.draft.grpc!!.service)
                 assertEquals("SayHello", tab.draft.grpc!!.method)
@@ -398,7 +398,7 @@ class ProtoVmTest {
             UdpServer().use { udp ->
                 Fixture(mapOf("host" to "127.0.0.1")).use { f ->
                     val tab = f.open("net", "Ping") { r ->
-                        r.copy(net = r.net!!.copy(host = "{{host}}", port = tcp.port, payload = "PING {{stage}}\n", framing = "line", readUntil = "delimiter:\n",
+                        r.copy(net = r.net!!.copy(host = "{{host}}", port = tcp.port.toString(), payload = "PING {{stage}}\n", framing = "line", readUntil = "delimiter:\n",
                             assertions = listOf(NetAssertion("contains", "PONG e2e", name = "pong"), NetAssertion("frame-count", "1"), NetAssertion("equals", "nope", name = "wrong"))))
                     }
                     val d = done(f.send(tab))
@@ -417,14 +417,14 @@ class ProtoVmTest {
                     assertTrue(">> sent" in transcript && "<< received" in transcript && transcript.indexOf(">> sent") < transcript.indexOf("<< received"), transcript)
 
                     // UDP on the same tab
-                    tab.update { r -> r.copy(net = r.net!!.copy(transport = "udp", port = udp.port, payload = "68 69", payloadEncoding = "hex", framing = "none", readUntil = "frames:1", assertions = emptyList())) }
+                    tab.update { r -> r.copy(net = r.net!!.copy(transport = "udp", port = udp.port.toString(), payload = "68 69", payloadEncoding = "hex", framing = "none", readUntil = "frames:1", assertions = emptyList())) }
                     assertEquals("UDP", Protocols.badge(tab.draft))
                     done(f.send(tab))
                     assertEquals("udp:hi", String(NetViews.received(tab.live.value.map { FrameRow.of(it) })))
 
                     // nothing listening: a one-line failure
                     val dead = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
-                    tab.update { r -> r.copy(net = r.net!!.copy(transport = "tcp", port = dead)) }
+                    tab.update { r -> r.copy(net = r.net!!.copy(transport = "tcp", port = dead.toString())) }
                     val failed = assertIs<ResponseState.Failed>(f.send(tab))
                     assertFalse('\n' in ProtoRuns.oneLine(failed.message))
                 }

@@ -1,0 +1,244 @@
+##### get-simple
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request->new('GET' => 'https://api.example.com/ping');
+$req->header('X-Trace' => 'abc');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### get-query-path
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request->new('GET' => 'https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### post-json-bearer
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request->new('POST' => 'https://api.example.com/orders');
+$req->header('X-Custom' => 'v1');
+$req->header('Authorization' => 'Bearer tok-123');
+$req->header('Content-Type' => 'application/json');
+$req->content('{
+  "name": "Ada \\"Lovelace\\"",
+  "price": "$5",
+  "note": "café ✓",
+  "path": "C:\\\\tmp"
+}');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### post-form
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request->new('POST' => 'https://api.example.com/login');
+$req->header('Content-Type' => 'application/x-www-form-urlencoded');
+$req->content('a=1&b=x%20y%26z&c=%C3%A9');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### multipart
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+use HTTP::Request::Common ();
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request::Common::POST('https://api.example.com/upload', Content_Type => 'form-data', Content => [
+    'title' => 'hello',
+    'file' => ['/tmp/lh-upload.txt', 'lh-upload.txt', 'Content-Type' => 'text/plain'],
+]);
+$req->method('POST');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### put-file
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request->new('PUT' => 'https://api.example.com/blob');
+$req->header('Content-Type' => 'text/plain');
+open(my $fh, '<:raw', '/tmp/lh-upload.txt') or die "cannot open file: $!";
+my $data = do { local $/; <$fh> };
+close($fh);
+$req->content($data);
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### basic-auth
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request->new('GET' => 'https://api.example.com/secure');
+$req->header('Authorization' => 'Basic YWRhOnB3LTQ1Ng==');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### apikey-query
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request->new('GET' => 'https://api.example.com/data?api_key=key-789');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### apikey-header
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request->new('GET' => 'https://api.example.com/data');
+$req->header('X-Api-Key' => 'key-789');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### delete-no-body
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request->new('DELETE' => 'https://api.example.com/orders/7');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### patch-text
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request->new('PATCH' => 'https://api.example.com/orders/7');
+$req->header('Content-Type' => 'text/plain');
+$req->content('line1
+line2 \'quoted\' $HOME `tick`');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### flags
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+    max_redirect => 0,
+    timeout => 3,
+    ssl_opts => { verify_hostname => 0, SSL_verify_mode => 0 },
+);
+my $req = HTTP::Request->new('GET' => 'https://api.example.com/slow');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### unresolved
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request->new('GET' => 'https://api.example.com/x/{{id}}');
+$req->header('X-Env' => '{{env}}');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### secrets-hidden
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request->new('GET' => 'https://api.example.com/s');
+$req->header('X-Secret' => '<redacted>');
+$req->header('X-Ref' => '{{token}}');
+$req->header('Authorization' => 'Bearer <token>');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";
+
+##### oauth2
+use strict;
+use warnings;
+use LWP::UserAgent;
+use HTTP::Request;
+
+my $ua = LWP::UserAgent->new(
+);
+my $req = HTTP::Request->new('GET' => 'https://api.example.com/me');
+$req->header('Authorization' => 'Bearer <access_token>');
+
+my $res = $ua->request($req);
+print $res->code, "\n";
+print $res->decoded_content, "\n";

@@ -1,0 +1,347 @@
+##### get-simple
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/ping"))
+        .header("X-Trace", "abc")
+        .method("GET", HttpRequest.BodyPublishers.noBody())
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### get-query-path
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx"))
+        .method("GET", HttpRequest.BodyPublishers.noBody())
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### post-json-bearer
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val body = HttpRequest.BodyPublishers.ofString("{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"\$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}")
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/orders"))
+        .header("X-Custom", "v1")
+        .header("Authorization", "Bearer tok-123")
+        .header("Content-Type", "application/json")
+        .method("POST", body)
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### post-form
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val body = HttpRequest.BodyPublishers.ofString("a=1&b=x%20y%26z&c=%C3%A9")
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/login"))
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .method("POST", body)
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### multipart
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val boundary = "----LighthouseBoundary"
+    val out = java.io.ByteArrayOutputStream()
+    out.write("--$boundary\r\n".toByteArray())
+    out.write("Content-Disposition: form-data; name=\"title\"\r\n\r\nhello".toByteArray())
+    out.write("\r\n".toByteArray())
+    out.write("--$boundary\r\n".toByteArray())
+    out.write("Content-Disposition: form-data; name=\"file\"; filename=\"lh-upload.txt\"\r\nContent-Type: text/plain\r\n\r\n".toByteArray())
+    out.write(Files.readAllBytes(Path.of("/tmp/lh-upload.txt")))
+    out.write("\r\n".toByteArray())
+    out.write("--$boundary--\r\n".toByteArray())
+    val body = HttpRequest.BodyPublishers.ofByteArray(out.toByteArray())
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/upload"))
+        .header("Content-Type", "multipart/form-data; boundary=$boundary")
+        .method("POST", body)
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### put-file
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val body = HttpRequest.BodyPublishers.ofFile(Path.of("/tmp/lh-upload.txt"))
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/blob"))
+        .header("Content-Type", "text/plain")
+        .method("PUT", body)
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### basic-auth
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/secure"))
+        .header("Authorization", "Basic YWRhOnB3LTQ1Ng==")
+        .method("GET", HttpRequest.BodyPublishers.noBody())
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### apikey-query
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/data?api_key=key-789"))
+        .method("GET", HttpRequest.BodyPublishers.noBody())
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### apikey-header
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/data"))
+        .header("X-Api-Key", "key-789")
+        .method("GET", HttpRequest.BodyPublishers.noBody())
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### delete-no-body
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/orders/7"))
+        .method("DELETE", HttpRequest.BodyPublishers.noBody())
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### patch-text
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val body = HttpRequest.BodyPublishers.ofString("line1\nline2 'quoted' \$HOME `tick`")
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/orders/7"))
+        .header("Content-Type", "text/plain")
+        .method("PATCH", body)
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### flags
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Duration
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .build()
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/slow"))
+        .timeout(Duration.ofMillis(2500))
+        .method("GET", HttpRequest.BodyPublishers.noBody())
+        .build()
+    // TLS verification is disabled in the request: configure an SSLContext with a trust-all TrustManager on the HttpClient (not recommended).
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### unresolved
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/x/{{id}}"))
+        .header("X-Env", "{{env}}")
+        .method("GET", HttpRequest.BodyPublishers.noBody())
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### secrets-hidden
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/s"))
+        .header("X-Secret", "<redacted>")
+        .header("X-Ref", "{{token}}")
+        .header("Authorization", "Bearer <token>")
+        .method("GET", HttpRequest.BodyPublishers.noBody())
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}
+
+##### oauth2
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+
+fun main() {
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val request = HttpRequest.newBuilder()
+        .uri(URI.create("https://api.example.com/me"))
+        .header("Authorization", "Bearer <access_token>")
+        .method("GET", HttpRequest.BodyPublishers.noBody())
+        .build()
+    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+    println(response.statusCode())
+    println(response.body())
+}

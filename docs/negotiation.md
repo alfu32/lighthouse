@@ -56,7 +56,7 @@ the session starts. `${name}` is a session variable (a parameter, `set`, a captu
 | `library`, `with` | Bundled protocol and its parameters. |
 | `transport` | `tcp` (default), `tls` (TLS from the first byte) or `udp`. |
 | `host`, `port`, `tls` | Target and the usual TLS trust settings (see [tls.md](tls.md)). |
-| `framing` | How received bytes become frames: `none`, `line`, `delimiter:..`, `fixed:n`, `length:off,size,be\|le,adjust`, `tlv:..`, `stxetx`, `all`, `ber`. A state may override it. |
+| `framing` | How received bytes become frames: `none`, `line`, `delimiter:..`, `fixed:n`, `length:off,size,be\|le,adjust`, `tlv:..`, `stxetx`, `all`, `ber`, `mqtt` (type byte plus a 1 to 4 byte variable-length remaining length; also `varint`). A state may override it. |
 | `connectTimeoutMs`, `timeoutMs`, `stepTimeoutMs` | Defaults 10 s, 30 s (whole session), 5 s (one `expect`). |
 | `params`, `vars` | Typed parameters (`string`, `int`, `bool`, `secret`, `enum`) and initial variables. |
 | `states` | Named lists of `steps`. The session starts in `start` (default: the first state) and ends successfully when a state runs out of steps. `maxVisits` guards loops. |
@@ -150,21 +150,91 @@ not covered.
 | `telnet` | Telnet option negotiation | handshake | Refuses every option; no NAWS/TTYPE replies, no login dialogue |
 | `redis` | Redis RESP2 | full | RESP3, pipelining, pub/sub |
 | `memcached` | Memcached text | full | Binary and meta protocols, SASL |
-| `mqtt` | MQTT 3.1.1 CONNECT probe | handshake | Publish/subscribe (use the `mqtt` protocol), MQTT 5 |
+| `mqtt` | MQTT 3.1.1 and 5 CONNECT probe | handshake | Publish/subscribe (use the `mqtt` protocol), MQTT 5 properties (sent empty, not decoded), will message, enhanced auth |
 | `stomp` | STOMP 1.2 | full | Transactions, heart-beating |
 | `postgres` | PostgreSQL | full | Extended query protocol, GSS/SSPI, COPY, SCRAM channel binding |
-| `mysql` | MySQL greeting | handshake | No login |
+| `mysql` | MySQL greeting and login | handshake | Greeting, `mysql_native_password` login (also after an auth switch) and COM_QUIT; no `caching_sha2_password` (the MySQL 8 default), no TLS upgrade, no queries |
 | `ldap` | LDAP simple bind | full | SASL binds, search |
 | `modbus` | Modbus/TCP | full | Only function 3 (read holding registers) |
 | `websocket` | WebSocket opening handshake | handshake | Data messages (use the `websocket` protocol) |
 | `iso8583` | Custom length-prefixed binary example | example | Primary bitmap and three fields only |
+| `ssh` | SSH banner and KEXINIT | handshake | Identification exchange and the server's KEXINIT lists (kex, host key, cipher, MAC, compression) and software version; no key exchange, no authentication |
+| `amqp` | AMQP 0-9-1 | handshake | Protocol header, Start/Start-Ok (PLAIN), Tune, Open, Close; no channels, queues or publishing; server properties read by pattern |
+| `rtsp` | RTSP OPTIONS/DESCRIBE | full | Authentication (401 is reported), SETUP/PLAY/TEARDOWN, interleaved RTP |
+| `sip` | SIP OPTIONS over UDP or TCP | full | REGISTER, INVITE, digest challenges; UDP retransmits three times |
+| `whois` | WHOIS | full | Following referrals (reported in `whois.referral`), rate limits, RDAP |
+| `mongodb` | MongoDB hello (OP_MSG) | handshake | One unauthenticated `hello`; no SCRAM, no other commands; the reply is read by field name |
+| `nats` | NATS core | full | INFO, CONNECT (none, user/password or token), PING/PONG, SUB, PUB and the message back; no TLS upgrade after INFO, NKeys/JWT, queue groups, headers, JetStream |
+| `kafka` | Kafka ApiVersions | handshake | ApiVersions v0 only: every API key with its version range; no SASL, metadata, produce or fetch |
 
-Not in the library: SSH (banner and KEXINIT inspection), CRAM-MD5/SCRAM for mail, NTLM, record-to-session capture, server-role
-mock sessions beyond the in-process test peer, fault injection and a state-graph view.
+Not in the library: NTLM, CRAM-MD5/SCRAM for mail, Gopher.
+
+## Server role: sessions as mocks
+
+The same definition runs as a listener with `role: server`: every step is mirrored (`expect` what the client sends, `send` the
+replies, `branch` on it), one session per accepted connection (TCP, concurrent) or per conversation (UDP, one at a time).
+A session mock is a request file or a `*.mock.yaml`:
+
+```yaml
+format: 1
+name: Greeter
+protocol: session
+session:
+  role: server
+  host: 127.0.0.1        # bind address (default 127.0.0.1)
+  port: "0"              # 0 = a free port
+  framing: line
+  states:
+    - name: talk
+      steps:
+        - {op: send, payload: 'HELLO\r\n'}
+        - {op: expect, regex: '^SAY (.*)$', captures: [{var: said, group: "1"}]}
+        - {op: send, payload: 'YOU SAID ${said}\r\n'}
+```
+
+```
+lh mock run greeter.req.yaml        # foreground; one log line per client: SESSION 127.0.0.1:50210 -> - talk 12ms
+lh mock start greeter.req.yaml      # background; lh mock status | logs | stop manage it like any other mock
+```
+
+The same file works in the desktop Mocks view when it is named `*.mock.yaml` (the designer's **Save as mock...** writes one, with
+the definition under a `session:` key). Session mocks share the registry, hot reload (the port is kept), the request log (one
+entry per client: its address, the state the session ended in, the transcript) and the generated certificate for `transport: tls`
+or an `upgrade-tls` step. `upgrade-tls` in the server role performs the server side of STARTTLS.
+
+### Fault injection
+
+Steps for testing how a client copes with a misbehaving peer (usable in either role, written for the server role):
+
+| op | Effect |
+|---|---|
+| `delay` | Pause `ms` milliseconds (same as `wait`). |
+| `drop` | Reset the connection (TCP RST) and end the session. |
+| `garbage` | Send `payload` (any encoding) or, without one, `value` (default 16) pseudo-random bytes. |
+| `truncate` | Send the first `value` bytes of `payload` (default: half), close, end the session. |
+| `slow-write` | Send `payload` at `value` bytes per second. |
+
+## Record to session
+
+```
+lh net record --listen 127.0.0.1:9000 --to mail.example.test:25 -o recorded.req.yaml
+```
+
+runs a plain TCP relay: point the client at the listen address and use it as usual. The first connection is recorded in both
+directions and written as a session request: the client's messages become `send` steps (text when printable, otherwise hex), what
+the server answered becomes `expect` steps that match the start of each reply (whole lines with `framing: line` when every reply
+is text, otherwise a hex prefix of up to 16 bytes). It stops when the first connection closes (`--max-connections` and Ctrl+C
+change that). A TLS connection is passed through unparsed and reported: nothing is recorded for it, so record against a
+plain-text port. Generalise the draft afterwards (variables for ids and nonces, looser `expect` steps). The designer has the same
+as **Record...**: it asks for the server, shows the relay address and replaces the states with the recording when you press Finish.
 
 ## The desktop designer
 
-A request with `protocol: session` opens the designer instead of the plain editor. It has a state and step table, a YAML mode
-that edits the same definition (switching keeps both in sync), a library picker that fills in a protocol's parameters, and a
-Run button. A run shows the live transcript (sent and received bytes with the state and step that produced them), the
+A request with `protocol: session` opens the designer instead of the plain editor. It has a state and step table, a **Graph**
+tab, a YAML mode that edits the same definition (switching keeps both in sync), a library picker that fills in a protocol's
+parameters, and a Run button. The graph draws the states as boxes and every `goto`, branch case, "no match" and timeout jump as a
+labelled arrow (read only; click a state to select it); during a run the current state is highlighted and the states already
+visited are tinted. A run shows the live transcript (sent and received bytes with the state and step that produced them), the
 captured variables and the `assert` results; steps can be paused and stepped through. Secret parameters are masked.
+
+![The state graph during a step-through run](../modules/app-desktop/docs/session-graph.png)

@@ -20,7 +20,8 @@ import javax.net.ssl.SSLSession
 import javax.net.ssl.SSLSocket
 
 /** A [Connection] over an accepted (server side) socket. `upgrade-tls` performs the SERVER side of the handshake with [serverTls]. */
-class AcceptedConnection(private var socket: Socket, private val serverTls: SSLContext?) : Connection {
+class AcceptedConnection(private var socket: Socket, private val serverTls: SSLContext?) : Connection, Resettable {
+    override fun reset() { runCatching { socket.setSoLinger(true, 0) }; runCatching { socket.close() } }
     override val transport: String get() = if (socket is SSLSocket) "tls" else "tcp"
     override val remote: String = socket.remoteSocketAddress.toString()
     override val datagram: Boolean = false
@@ -75,6 +76,10 @@ class ScriptedPeer(
     private val tls: SSLContext? = null,
     port: Int = 0,
     bind: String = "127.0.0.1",
+    /** Called (on the session's thread) with the client's address and the outcome of every finished session. */
+    private val onFinished: ((String, SessionResult) -> Unit)? = null,
+    /** Called when a client connects, before its session starts (the mock request log shows it as in progress). */
+    private val onConnect: ((String) -> Unit)? = null,
 ) : Closeable {
     private val udp = spec.transport.equals("udp", true)
     private val server: ServerSocket? = if (udp) null else ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(InetAddress.getByName(bind), port)) }
@@ -94,7 +99,7 @@ class ScriptedPeer(
             if (udp) {
                 val conn = DatagramPeerConnection(datagrams!!)
                 // implicit TLS makes no sense here; each loop turn is one scripted conversation
-                while (!closed) SessionInterpreter(spec, listener).runOn(conn).also { if (it.framesIn > 0) results += it }
+                while (!closed) SessionInterpreter(spec, listener).runOn(conn).also { if (it.framesIn > 0) { results += it; onFinished?.invoke(conn.remote, it) } }
             } else {
                 while (!closed) {
                     val s = try { server!!.accept() } catch (e: Exception) { break }
@@ -102,8 +107,11 @@ class ScriptedPeer(
                     thread("lh-peer-${this.port}") {
                         try {
                             val conn = AcceptedConnection(s, tls)
+                            onConnect?.invoke(conn.remote)
                             if (spec.transport.equals("tls", true)) conn.upgradeTls(spec.tls, "")
-                            results += SessionInterpreter(spec, listener).runOn(conn)
+                            val result = SessionInterpreter(spec, listener).runOn(conn)
+                            results += result
+                            onFinished?.invoke(conn.remote, result)
                         } catch (e: Exception) { // a client that fails the implicit TLS handshake is not a session
                         } finally { runCatching { s.close() }; open -= s }
                     }

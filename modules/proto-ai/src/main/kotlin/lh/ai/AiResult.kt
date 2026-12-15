@@ -143,6 +143,7 @@ internal object Normalizer {
         val o = runCatching { aiJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
         return when {
             o == null -> AiMessageResult(null, null, text, "", emptyList(), null, null, AiUsage())
+            o["candidates"] is JsonArray -> gemini(o)
             o["choices"] is JsonArray -> openAiChat(o)
             o["output"] is JsonArray -> openAiResponses(o)
             o["content"] is JsonArray -> anthropic(o)

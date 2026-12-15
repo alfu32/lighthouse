@@ -44,6 +44,8 @@ class MockIdp private constructor(
     val config: IdpConfig,
     private val core: IdpCore,
     private val server: MockHttpServer,
+    /** The certificate served when [IdpConfig.tls] is on; clients must trust it (verify on) or skip verification. */
+    val tlsMaterial: lh.mock.MockTlsMaterial? = null,
 ) : AutoCloseable {
 
     private val log = ConcurrentLinkedDeque<IdpRequest>()
@@ -55,7 +57,7 @@ class MockIdp private constructor(
     val issuer: String get() = core.issuer
     val port: Int get() = server.port
     /** `http://127.0.0.1:<port>`: where the server actually listens (differs from [issuer] when the issuer is overridden). */
-    val baseUrl: String get() = "http://${urlHost(config.host)}:${server.port}"
+    val baseUrl: String get() = "${scheme(tlsMaterial)}://${urlHost(config.host)}:${server.port}"
     val users: UserDirectory get() = core.users
 
     val endpoints: IdpEndpoints
@@ -281,6 +283,7 @@ class MockIdp private constructor(
 
     companion object {
         private fun urlHost(h: String) = if (h == "0.0.0.0" || h == "::") "127.0.0.1" else h
+        private fun scheme(tls: lh.mock.MockTlsMaterial?) = if (tls != null) "https" else "http"
 
         /**
          * Starts the IdP. [users] overrides the directory built from [IdpConfig.users] / [IdpConfig.usersFile] (a custom
@@ -291,18 +294,23 @@ class MockIdp private constructor(
             clock: Clock = Clock.systemUTC(),
             serverFactory: MockHttpServerFactory = RawHttpServerFactory,
             users: UserDirectory? = null,
+            /** Where relative `tls.cert` / `tls.key` paths start. */
+            baseDir: Path = Path.of("").toAbsolutePath(),
         ): MockIdp {
             val directory = users ?: CompositeUserDirectory(
                 listOfNotNull(InMemoryUserDirectory(config.users), config.usersFile?.let { YamlUserDirectory(Path.of(it)) }),
             )
             val core = IdpCore(config, clock, directory, IdpKeys.from(config.signing))
             // Provisional issuer until the port is known; replaced right after the bind and before the first request is served.
-            core.issuer = config.issuer ?: "http://${urlHost(config.host)}:0"
+            val material = config.tls?.takeIf { it.enabled }?.let { lh.mock.MockTls.material(it, config.host, baseDir) }
+            val scheme = scheme(material)
+            core.issuer = config.issuer ?: "$scheme://${urlHost(config.host)}:0"
             lateinit var idp: MockIdp
-            val server = serverFactory.create(config.host, config.port, WireHandler { idp.handle(it) })
-            idp = MockIdp(config, core, server)
+            val factory = if (material != null && serverFactory === RawHttpServerFactory) lh.mock.TlsHttpServerFactory(material.context) else serverFactory
+            val server = factory.create(config.host, config.port, WireHandler { idp.handle(it) })
+            idp = MockIdp(config, core, server, material)
             server.start()
-            if (config.issuer == null) core.issuer = "http://${urlHost(config.host)}:${server.port}"
+            if (config.issuer == null) core.issuer = "$scheme://${urlHost(config.host)}:${server.port}"
             else require(runCatching { URI(config.issuer).scheme }.getOrNull() != null) { "issuer must be an absolute URL" }
             idp.ready = true
             return idp

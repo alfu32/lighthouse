@@ -1,0 +1,42 @@
+{{#hasCurlNote}}
+# {{{curlNote}}}
+{{/hasCurlNote}}
+{{#curlAuth}}
+# Authentication: use the matching HTTPie option (--auth-type digest|ntlm, or the AWS plugin) with the credentials from the request.
+{{/curlAuth}}
+http{{#isMultipart}} --multipart{{/isMultipart}}{{#isForm}} --form{{/isForm}}{{^noRedirects}} --follow{{/noRedirects}}{{#insecure}} --verify=no{{/insecure}}{{#hasTimeout}} --timeout={{timeoutSec}}{{/hasTimeout}} {{method}} '{{#sh}}{{url}}{{/sh}}' \
+{{#headers}}
+  '{{#sh}}{{name}}:{{value}}{{/sh}}' \
+{{/headers}}
+{{#contentType}}
+{{#isText}}
+  'Content-Type:{{#sh}}{{contentType}}{{/sh}}' \
+{{/isText}}
+{{#isFile}}
+  'Content-Type:{{#sh}}{{contentType}}{{/sh}}' \
+{{/isFile}}
+{{/contentType}}
+{{#isText}}
+  --raw '{{#sh}}{{body}}{{/sh}}' \
+{{/isText}}
+{{#isForm}}
+{{#form}}
+  '{{#sh}}{{name}}={{value}}{{/sh}}' \
+{{/form}}
+{{/isForm}}
+{{#isMultipart}}
+{{#parts}}
+{{#isFile}}
+  '{{#sh}}{{name}}@{{filePath}}{{#hasContentType}};type={{contentType}}{{/hasContentType}}{{/sh}}' \
+{{/isFile}}
+{{^isFile}}
+  '{{#sh}}{{name}}={{value}}{{/sh}}' \
+{{/isFile}}
+{{/parts}}
+{{/isMultipart}}
+{{#isFile}}
+  < '{{#sh}}{{filePath}}{{/sh}}'
+{{/isFile}}
+{{^isFile}}
+  --ignore-stdin
+{{/isFile}}

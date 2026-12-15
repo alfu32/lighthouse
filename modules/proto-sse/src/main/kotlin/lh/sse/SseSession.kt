@@ -65,7 +65,7 @@ class SseSession(
                         }
                         is SseSignal.Reconnecting -> _state.value = SseState.Reconnecting(s.attempt, s.delayMs)
                         is SseSignal.Closed -> _state.value = SseState.Closed(s.reason, s.detail)
-                        is SseSignal.Failed -> _state.value = SseState.Failed(s.error)
+                        is SseSignal.Failed -> _state.value = SseState.Failed(s.error, s.tls)
                         else -> Unit
                     }
                     _signals.emit(s)

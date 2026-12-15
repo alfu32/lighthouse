@@ -148,21 +148,21 @@ internal class TcpConnection private constructor(private var socket: Socket, ove
                         s.bind(InetSocketAddress(spec.localHost?.let { InetAddress.getByName(it) }, spec.localPort))
                     }
                     when {
-                        proxy == null -> s.connect(InetSocketAddress(addr, spec.port), spec.connectTimeoutMs.toInt())
-                        proxy.type() == Proxy.Type.SOCKS -> s.connect(InetSocketAddress.createUnresolved(spec.host, spec.port), spec.connectTimeoutMs.toInt())
+                        proxy == null -> s.connect(InetSocketAddress(addr, spec.portNumber), spec.connectTimeoutMs.toInt())
+                        proxy.type() == Proxy.Type.SOCKS -> s.connect(InetSocketAddress.createUnresolved(spec.host, spec.portNumber), spec.connectTimeoutMs.toInt())
                         else -> {
                             s.connect(proxy.address(), spec.connectTimeoutMs.toInt())
-                            httpConnect(s, spec.host, spec.port, spec.connectTimeoutMs.toInt())
+                            httpConnect(s, spec.host, spec.portNumber, spec.connectTimeoutMs.toInt())
                         }
                     }
-                    val remote = if (proxy == null) "${addr.hostAddress}:${spec.port}" else "${spec.host}:${spec.port} via ${spec.proxy}"
+                    val remote = if (proxy == null) "${addr.hostAddress}:${spec.portNumber}" else "${spec.host}:${spec.portNumber} via ${spec.proxy}"
                     return TcpConnection(s, remote)
                 } catch (e: IOException) {
                     runCatching { s.close() }
                     last = e
                 }
             }
-            throw NetException("connect to ${spec.host}:${spec.port} failed: ${last?.message}", last)
+            throw NetException("connect to ${spec.host}:${spec.portNumber} failed: ${last?.message}", last)
         }
 
         private fun parseProxy(p: String): Proxy {
@@ -260,10 +260,10 @@ internal class UdpConnection(
                     val ms = MulticastSocket(null)
                     ms.reuseAddress = true
                     // Default to the group's port so datagrams sent to the group are received.
-                    ms.bind(InetSocketAddress(localAddr, if (spec.localPort != 0) spec.localPort else spec.port))
+                    ms.bind(InetSocketAddress(localAddr, if (spec.localPort != 0) spec.localPort else spec.portNumber))
                     u.ttl?.let { ms.timeToLive = it }
                     iface?.let { ms.networkInterface = it }
-                    ms.joinGroup(InetSocketAddress(group, spec.port), iface)
+                    ms.joinGroup(InetSocketAddress(group, spec.portNumber), iface)
                     sock = ms
                 } else {
                     sock = DatagramSocket(null)
@@ -273,7 +273,7 @@ internal class UdpConnection(
                 }
                 spec.receiveBufferSize?.let { sock.receiveBufferSize = it }
                 spec.sendBufferSize?.let { sock.sendBufferSize = it }
-                val target = InetSocketAddress(group ?: addr, spec.port)
+                val target = InetSocketAddress(group ?: addr, spec.portNumber)
                 // Connected UDP sockets filter the source for us and surface ICMP port-unreachable; not for multicast/broadcast.
                 if (group == null && !u.broadcast && !addr.isAnyLocalAddress) {
                     sock.connect(target)
