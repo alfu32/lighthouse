@@ -65,7 +65,7 @@ private class Workbench(val model: RequestTabModel, val request: RequestPanel, v
     }
 }
 
-class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions {
+class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.windowTitle()), UiActions {
     private val sidebarTabs = JTabbedPane()
     private val tabPane = JTabbedPane()
     private val center = JPanel(CardLayout())
@@ -292,7 +292,7 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
         })
         add(JMenu("Help").apply {
             add(item("About Lighthouse") {
-                JOptionPane.showMessageDialog(this@MainFrame, "Lighthouse\nAPI client IDE: files, Git, scripts, mocks.\nDesktop shell (preview).", "About", JOptionPane.INFORMATION_MESSAGE)
+                JOptionPane.showMessageDialog(this@MainFrame, "Lighthouse ${lh.app.AppVersion.current()}\nAPI client IDE: files, Git, scripts, mocks.\nDesktop shell (preview).", "About", JOptionPane.INFORMATION_MESSAGE)
             })
         })
     }

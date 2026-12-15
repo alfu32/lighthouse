@@ -18,6 +18,10 @@ dependencies {
     implementation("com.formdev:flatlaf:3.7.2")
 }
 
+// Shown in the window title and About box; the release workflow passes -Plh.version=<tag without the leading v>.
+val lhVersion = providers.gradleProperty("lh.version").orElse("0.1.0-dev")
+tasks.jar { manifest { attributes("Implementation-Version" to lhVersion.get()) } }
+
 application {
     mainClass.set("lh.app.MainKt")
     applicationDefaultJvmArgs = listOf("--enable-native-access=ALL-UNNAMED")
