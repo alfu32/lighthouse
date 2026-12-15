@@ -1,0 +1,404 @@
+{
+  "format": "insomnia",
+  "collection": {
+    "name": "Orders Service",
+    "root": {
+      "name": "Orders Service",
+      "description": "Order management API",
+      "seq": null,
+      "items": [
+        {
+          "type": "folder",
+          "name": "Orders",
+          "description": "All order calls",
+          "seq": null,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "List orders",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/orders",
+                  "headers": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "open",
+                      "enabled": true,
+                      "secret": false
+                    },
+                    {
+                      "key": "page",
+                      "value": "1",
+                      "enabled": true,
+                      "secret": false
+                    },
+                    {
+                      "key": "debug",
+                      "value": "true",
+                      "enabled": false,
+                      "secret": false
+                    }
+                  ],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": false,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "inherit"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": "List open orders"
+              },
+              "examples": [],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Create order",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{baseUrl}}/orders",
+                  "headers": [
+                    {
+                      "key": "X-Idempotency",
+                      "value": "{% uuid 'v4' %}",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "text",
+                    "contentType": "application/json",
+                    "content": "{\n  \"sku\": \"{{sku}}\",\n  \"qty\": 2\n}"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "apikey",
+                  "name": "Authorization",
+                  "value": "Token {{token}}",
+                  "location": "header"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Upload invoice",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{baseUrl}}/invoices",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "multipart",
+                    "parts": [
+                      {
+                        "name": "note",
+                        "value": "March",
+                        "filePath": null,
+                        "contentType": null,
+                        "enabled": true
+                      },
+                      {
+                        "name": "pdf",
+                        "value": null,
+                        "filePath": "/tmp/invoice.pdf",
+                        "contentType": null,
+                        "enabled": true
+                      }
+                    ]
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "basic",
+                  "username": "{{auth.user}}",
+                  "password": "{{auth.pass}}"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": null
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "bearer",
+            "token": "{{token}}"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": [
+            {
+              "key": "region",
+              "value": "eu",
+              "enabled": true,
+              "secret": false
+            }
+          ]
+        },
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "Token",
+            "protocol": "http",
+            "http": {
+              "method": "POST",
+              "url": "https://auth.example.com/oauth/token",
+              "headers": [],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "form",
+                "fields": [
+                  {
+                    "key": "grant_type",
+                    "value": "client_credentials",
+                    "enabled": true,
+                    "secret": false
+                  },
+                  {
+                    "key": "scope",
+                    "value": "orders",
+                    "enabled": true,
+                    "secret": false
+                  }
+                ]
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "oauth2",
+              "config": {
+                "grant_type": "client_credentials",
+                "access_token_url": "https://auth.example.com/oauth/token",
+                "client_id": "orders-app",
+                "client_secret": "{{clientSecret}}",
+                "scope": "orders"
+              }
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": null
+        },
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "Gql",
+            "protocol": "http",
+            "http": {
+              "method": "POST",
+              "url": "{{baseUrl}}/graphql",
+              "headers": [],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "text",
+                "contentType": "application/json",
+                "content": "{\"query\":\"{ orders { id } }\"}"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "inherit"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": null
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": [
+        {
+          "key": "baseUrl",
+          "value": "https://orders.example.com",
+          "enabled": true,
+          "secret": false
+        },
+        {
+          "key": "auth.user",
+          "value": "svc",
+          "enabled": true,
+          "secret": false
+        },
+        {
+          "key": "auth.pass",
+          "value": "pw",
+          "enabled": true,
+          "secret": false
+        },
+        {
+          "key": "retries",
+          "value": "3",
+          "enabled": true,
+          "secret": false
+        }
+      ]
+    }
+  },
+  "environments": [
+    {
+      "name": "Development",
+      "vars": [
+        {
+          "key": "baseUrl",
+          "value": "http://localhost:9000",
+          "enabled": true,
+          "secret": false
+        }
+      ]
+    },
+    {
+      "name": "Production",
+      "vars": [
+        {
+          "key": "baseUrl",
+          "value": "https://orders.example.com",
+          "enabled": true,
+          "secret": false
+        }
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "severity": "WARNING",
+      "where": "input.json",
+      "message": "1 'grpc_request' resource(s) are not supported and were not imported"
+    },
+    {
+      "severity": "WARNING",
+      "where": "input.json",
+      "message": "1 'api_spec' resource(s) are not supported and were not imported"
+    },
+    {
+      "severity": "WARNING",
+      "where": "input.json",
+      "message": "cookie jar with 1 cookie(s) was not imported"
+    },
+    {
+      "severity": "WARNING",
+      "where": "Orders Service/Orders/Create order",
+      "message": "Insomnia template tag {% uuid 'v4' %} is not supported and was kept verbatim"
+    },
+    {
+      "severity": "INFO",
+      "where": "Orders Service/Gql",
+      "message": "GraphQL body converted to a JSON request body (dedicated GraphQL requests arrive in R2)"
+    },
+    {
+      "severity": "WARNING",
+      "where": "Orders Service/Gql",
+      "message": "auth type 'hawk' is not supported; the request will inherit auth instead"
+    },
+    {
+      "severity": "INFO",
+      "where": "input.json",
+      "message": "base environment variables became collection variables; sub-environments overlay them"
+    }
+  ]
+}

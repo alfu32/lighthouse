@@ -1,0 +1,26 @@
+meta {
+  name: Form login
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/login
+  body: formUrlEncoded
+  auth: digest
+}
+
+body:form-urlencoded {
+  username: ada
+  password: {{pass}}
+  ~remember: true
+}
+
+auth:digest {
+  username: ada
+  password: x
+}
+
+timeline {
+  something: unknown
+}

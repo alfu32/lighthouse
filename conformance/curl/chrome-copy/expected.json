@@ -1,0 +1,102 @@
+{
+  "format": "curl",
+  "collection": {
+    "name": "cURL import",
+    "root": {
+      "name": "cURL import",
+      "description": null,
+      "seq": null,
+      "items": [
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "POST /api/cart/items",
+            "protocol": "http",
+            "http": {
+              "method": "POST",
+              "url": "https://shop.example.com/api/cart/items",
+              "headers": [
+                {
+                  "key": "authority",
+                  "value": "shop.example.com",
+                  "enabled": true,
+                  "secret": false
+                },
+                {
+                  "key": "accept",
+                  "value": "application/json, text/plain, */*",
+                  "enabled": true,
+                  "secret": false
+                },
+                {
+                  "key": "x-note",
+                  "value": "line1\nline2",
+                  "enabled": true,
+                  "secret": false
+                },
+                {
+                  "key": "Cookie",
+                  "value": "session=abc123; theme=dark",
+                  "enabled": true,
+                  "secret": false
+                },
+                {
+                  "key": "user-agent",
+                  "value": "Mozilla/5.0 (X11; Linux x86_64)",
+                  "enabled": true,
+                  "secret": false
+                }
+              ],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "text",
+                "contentType": "application/json;charset=UTF-8",
+                "content": "{\"sku\":\"A-1\",\"qty\":1}"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "inherit"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": null
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": []
+    }
+  },
+  "environments": [],
+  "diagnostics": [
+    {
+      "severity": "INFO",
+      "where": "input.txt",
+      "message": "curl options not modeled as request data: --compressed (compression is negotiated by the engine)"
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+type: collection.insomnia.rest/5.0
+name: Billing API
+meta:
+  id: wrk_billing
+  created: 1735689600000
+  modified: 1735689600000
+collection:
+  - name: Invoices
+    meta:
+      id: fld_invoices
+      sortKey: -1000
+    description: Invoice endpoints
+    headers:
+      - name: X-Tenant
+        value: "{{ _.tenant }}"
+    children:
+      - url: "{{ _.baseUrl }}/invoices"
+        name: List invoices
+        meta:
+          id: req_list
+          sortKey: -900
+        method: GET
+        parameters:
+          - name: limit
+            value: "50"
+          - name: cursor
+            value: ""
+            disabled: true
+        headers:
+          - name: Accept
+            value: application/json
+        authentication:
+          type: bearer
+          token: "{{ _.token }}"
+        settings:
+          renderRequestBody: true
+          encodeUrl: true
+          followRedirects: "on"
+          rebuildPath: false
+          cookies:
+            send: true
+            store: false
+      - url: "{{ _.baseUrl }}/invoices"
+        name: Create invoice
+        meta:
+          id: req_create
+          sortKey: -800
+        method: POST
+        body:
+          mimeType: application/json
+          text: |-
+            {
+              "customer": "{{ _.customerId }}",
+              "amount": 1200
+            }
+        headers:
+          - name: Content-Type
+            value: application/json
+        scripts:
+          preRequest: |-
+            insomnia.variables.set("now", Date.now());
+          afterResponse: |-
+            insomnia.test("created", () => insomnia.expect(insomnia.response.code).to.eql(201));
+  - url: "{{ _.baseUrl }}/health"
+    name: Health
+    meta:
+      id: req_health
+      sortKey: -700
+    method: GET
+    authentication:
+      type: apikey
+      key: X-Api-Key
+      value: "{{ _.apiKey }}"
+      addTo: header
+cookieJar:
+  name: Default Jar
+  meta:
+    id: jar_1
+  cookies: []
+environments:
+  name: Base Environment
+  meta:
+    id: env_base
+    isPrivate: false
+  data:
+    baseUrl: https://billing.example.com
+    tenant: acme
+  subEnvironments:
+    - name: Staging
+      meta:
+        id: env_stg
+      data:
+        baseUrl: https://staging.billing.example.com

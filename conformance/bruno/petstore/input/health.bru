@@ -1,0 +1,42 @@
+meta {
+  name: Health check
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/health
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  ~X-Debug: 1
+}
+
+vars:post-response {
+  uptime: res.body.uptime
+  ~skipped: res.body.skipped
+}
+
+assert {
+  res.status: eq 200
+  res.body.status: eq UP
+  res.headers.content-type: contains json
+  res.responseTime: lt 500
+  ~res.body.extra: isDefined
+}
+
+tests {
+  test("service is up", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+settings {
+  encodeUrl: true
+  followRedirects: false
+  maxRedirects: 3
+  timeout: 2500
+}

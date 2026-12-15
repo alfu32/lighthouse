@@ -1,0 +1,27 @@
+meta {
+  name: Upload avatar
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{baseUrl}}/users/:id/avatar
+  body: multipartForm
+  auth: apikey
+}
+
+params:path {
+  id: 42
+}
+
+auth:apikey {
+  key: X-API-Key
+  value: {{apiKey}}
+  placement: header
+}
+
+body:multipart-form {
+  caption: Profile photo
+  file: @file(/tmp/avatar.png) @contentType(image/png)
+  ~skipMe: 1
+}

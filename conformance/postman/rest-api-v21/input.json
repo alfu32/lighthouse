@@ -1,0 +1,174 @@
+{
+  "info": {
+    "_postman_id": "0a1b2c3d-1111-4222-8333-444455556666",
+    "name": "Petstore API",
+    "description": "Sample pet store collection",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [ { "key": "token", "value": "{{token}}", "type": "string" } ]
+  },
+  "event": [
+    { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [ "pm.request.headers.add({ key: 'X-Trace', value: pm.variables.replaceIn('{{$guid}}') });" ] } }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "https://petstore.example.com/v2", "type": "string" },
+    { "key": "token", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "Pets",
+      "description": "Pet endpoints",
+      "item": [
+        {
+          "name": "List pets",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [ "pm.test('status is 200', function () {", "  pm.response.to.have.status(200);", "});" ] } }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json", "description": "wanted media type" },
+              { "key": "X-Debug", "value": "1", "disabled": true }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pets?limit=10&status=available",
+              "host": [ "{{baseUrl}}" ],
+              "path": [ "pets" ],
+              "query": [
+                { "key": "limit", "value": "10" },
+                { "key": "status", "value": "available" },
+                { "key": "sort", "value": "name", "disabled": true, "description": "sort order" }
+              ]
+            },
+            "description": "Returns all pets"
+          },
+          "response": [
+            {
+              "name": "Two pets",
+              "originalRequest": { "method": "GET", "url": "{{baseUrl}}/pets" },
+              "status": "OK",
+              "code": 200,
+              "header": [ { "key": "Content-Type", "value": "application/json" } ],
+              "body": "[{\"id\":1,\"name\":\"Rex\"},{\"id\":2,\"name\":\"Tom\"}]"
+            }
+          ]
+        },
+        {
+          "name": "Create pet",
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [ "pm.variables.set('petName', 'Rex-' + Date.now());" ] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [ "const json = pm.response.json();", "pm.collectionVariables.set('petId', json.id);" ] } }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{petName}}\",\n  \"tag\": \"dog\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/pets", "host": [ "{{baseUrl}}" ], "path": [ "pets" ] }
+          },
+          "response": []
+        },
+        {
+          "name": "Get pet",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/pets/:petId",
+              "host": [ "{{baseUrl}}" ],
+              "path": [ "pets", ":petId" ],
+              "variable": [ { "key": "petId", "value": "42", "description": "pet identifier" } ]
+            }
+          }
+        },
+        {
+          "name": "Upload photo",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "caption", "value": "Good boy", "type": "text" },
+                { "key": "file", "type": "file", "src": "/tmp/rex.png", "contentType": "image/png" },
+                { "key": "unused", "value": "x", "type": "text", "disabled": true }
+              ]
+            },
+            "url": "{{baseUrl}}/pets/42/photo"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "auth": { "type": "basic", "basic": [ { "key": "username", "value": "admin", "type": "string" }, { "key": "password", "value": "s3cret", "type": "string" } ] },
+      "item": [
+        {
+          "name": "Login (form)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "password" },
+                { "key": "username", "value": "{{user}}" },
+                { "key": "password", "value": "{{pass}}", "description": "secret" }
+              ]
+            },
+            "url": { "raw": "{{baseUrl}}/login", "host": [ "{{baseUrl}}" ], "path": [ "login" ] }
+          }
+        },
+        {
+          "name": "OAuth2 client credentials",
+          "request": {
+            "auth": {
+              "type": "oauth2",
+              "oauth2": [
+                { "key": "grant_type", "value": "client_credentials", "type": "string" },
+                { "key": "accessTokenUrl", "value": "https://auth.example.com/oauth/token", "type": "string" },
+                { "key": "clientId", "value": "my-client", "type": "string" },
+                { "key": "clientSecret", "value": "{{clientSecret}}", "type": "string" },
+                { "key": "scope", "value": "pets.read pets.write", "type": "string" },
+                { "key": "addTokenTo", "value": "header", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/me"
+          }
+        },
+        {
+          "name": "API key",
+          "request": {
+            "auth": { "type": "apikey", "apikey": [ { "key": "key", "value": "X-API-Key" }, { "key": "value", "value": "{{apiKey}}" }, { "key": "in", "value": "query" } ] },
+            "method": "GET",
+            "url": "{{baseUrl}}/status"
+          }
+        },
+        {
+          "name": "Digest (unsupported)",
+          "request": {
+            "auth": { "type": "digest", "digest": [ { "key": "username", "value": "u" } ] },
+            "method": "GET",
+            "url": "{{baseUrl}}/legacy"
+          }
+        }
+      ]
+    },
+    {
+      "name": "GraphQL query",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": { "mode": "graphql", "graphql": { "query": "query { pets { id name } }", "variables": "{\"limit\": 5}" } },
+        "url": "{{baseUrl}}/graphql"
+      }
+    }
+  ]
+}

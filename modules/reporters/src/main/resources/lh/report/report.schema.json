@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lighthouse.dev/schemas/run-report-1.json",
+  "title": "Lighthouse run report",
+  "type": "object",
+  "required": ["schemaVersion", "name", "startedAt", "passed", "summary", "items"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "name": { "type": "string" },
+    "startedAt": { "type": "integer", "description": "epoch milliseconds" },
+    "environment": { "type": ["string", "null"] },
+    "passed": { "type": "boolean" },
+    "summary": {
+      "type": "object",
+      "required": ["requests", "tests", "failedTests", "erroredRequests", "durationMs"],
+      "properties": {
+        "requests": { "type": "integer" }, "tests": { "type": "integer" }, "failedTests": { "type": "integer" },
+        "erroredRequests": { "type": "integer" }, "durationMs": { "type": "integer" }
+      }
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "iteration", "passed", "durationMs", "tests", "logs"],
+        "properties": {
+          "name": { "type": "string" }, "folder": { "type": ["string", "null"] }, "iteration": { "type": "integer", "minimum": 1 },
+          "passed": { "type": "boolean" }, "status": { "type": ["integer", "null"] }, "statusText": { "type": ["string", "null"] },
+          "durationMs": { "type": "integer" }, "sizeBytes": { "type": ["integer", "null"] }, "error": { "type": ["string", "null"] },
+          "tests": {
+            "type": "array",
+            "items": { "type": "object", "required": ["name", "passed"], "properties": { "name": { "type": "string" }, "passed": { "type": "boolean" }, "message": { "type": ["string", "null"] } } }
+          },
+          "logs": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

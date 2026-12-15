@@ -1,0 +1,39 @@
+meta {
+  name: Create user
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/users
+  body: json
+  auth: basic
+}
+
+headers {
+  Content-Type: application/json
+}
+
+auth:basic {
+  username: admin
+  password: {{adminPassword}}
+}
+
+body:json {
+  {
+    "name": "Ada",
+    "email": "ada@example.com"
+  }
+}
+
+body:text {
+  unselected text body
+}
+
+script:pre-request {
+  bru.setVar("ts", Date.now());
+}
+
+script:post-response {
+  bru.setVar("userId", res.body.id);
+}

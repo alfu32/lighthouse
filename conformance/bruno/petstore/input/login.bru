@@ -1,0 +1,33 @@
+meta {
+  name: Login
+  type: graphql
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/graphql
+  body: graphql
+  auth: oauth2
+}
+
+auth:oauth2 {
+  grant_type: client_credentials
+  access_token_url: https://auth.example.com/token
+  client_id: my-client
+  client_secret: {{clientSecret}}
+  scope: users.read
+}
+
+body:graphql {
+  mutation Login($u: String!) {
+    login(user: $u) { token }
+  }
+}
+
+body:graphql:vars {
+  { "u": "ada" }
+}
+
+settings {
+  encodeUrl: true
+}

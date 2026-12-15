@@ -1,0 +1,41 @@
+plugins { id("lighthouse.kotlin-library"); application }
+
+dependencies {
+    implementation(projects.coreModel)
+    implementation(projects.coreVars)
+    implementation(projects.storage)
+    implementation(projects.httpEngine)
+    implementation(projects.lhEditor)
+    implementation(projects.importers)
+    implementation("com.formdev:flatlaf:3.7.2")
+}
+
+application {
+    mainClass.set("lh.app.MainKt")
+    applicationDefaultJvmArgs = listOf("--enable-native-access=ALL-UNNAMED")
+}
+
+val testRuntime = the<SourceSetContainer>()["test"].runtimeClasspath
+
+// Renders the app against a local echo server and writes a PNG. Run under a virtual display:
+//   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:screenshot -Pshot.theme=dark
+tasks.register<JavaExec>("screenshot") {
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = testRuntime
+    mainClass.set("lh.app.ScreenshotDemoKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    val out = providers.gradleProperty("shot.out").orElse(layout.projectDirectory.file("docs/screenshot.png").asFile.absolutePath)
+    val theme = providers.gradleProperty("shot.theme").orElse("light")
+    args(out.get(), theme.get())
+}
+
+// Swing smoke tests. They open real windows, so they only run when asked (use xvfb-run on servers).
+tasks.register<Test>("guiTest") {
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    systemProperty("lh.gui.test", "true")
+    filter { includeTestsMatching("lh.app.MainFrameSmokeTest") }
+    useJUnitPlatform()
+}

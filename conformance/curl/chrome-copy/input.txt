@@ -1,0 +1,9 @@
+curl 'https://shop.example.com/api/cart/items' \
+  -H 'authority: shop.example.com' \
+  -H 'accept: application/json, text/plain, */*' \
+  -H 'content-type: application/json;charset=UTF-8' \
+  -H $'x-note: line1\nline2' \
+  -b 'session=abc123; theme=dark' \
+  -H 'user-agent: Mozilla/5.0 (X11; Linux x86_64)' \
+  --data-raw '{"sku":"A-1","qty":1}' \
+  --compressed

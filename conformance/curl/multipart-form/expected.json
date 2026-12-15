@@ -1,0 +1,93 @@
+{
+  "format": "curl",
+  "collection": {
+    "name": "cURL import",
+    "root": {
+      "name": "cURL import",
+      "description": null,
+      "seq": null,
+      "items": [
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "POST /upload",
+            "protocol": "http",
+            "http": {
+              "method": "POST",
+              "url": "https://api.example.com/upload",
+              "headers": [
+                {
+                  "key": "X-Request",
+                  "value": "1",
+                  "enabled": true,
+                  "secret": false
+                }
+              ],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "multipart",
+                "parts": [
+                  {
+                    "name": "title",
+                    "value": "\"Quarterly report\"",
+                    "filePath": null,
+                    "contentType": null,
+                    "enabled": true
+                  },
+                  {
+                    "name": "file",
+                    "value": null,
+                    "filePath": "\"/home/me/report.pdf\"",
+                    "contentType": "application/pdf",
+                    "enabled": true
+                  },
+                  {
+                    "name": "notes",
+                    "value": null,
+                    "filePath": "/home/me/notes.txt",
+                    "contentType": null,
+                    "enabled": true
+                  }
+                ]
+              },
+              "options": {
+                "followRedirects": true,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "inherit"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": null
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": []
+    }
+  },
+  "environments": [],
+  "diagnostics": []
+}

@@ -1,0 +1,3 @@
+curl -L --max-redirs 5 -k -m 2.5 -x http://proxy.local:3128 \
+  --connect-timeout 3 --retry 2 \
+  https://api.example.com/slow

@@ -1,0 +1,122 @@
+{
+  "format": "postman-collection",
+  "collection": {
+    "name": "Legacy v2.0",
+    "root": {
+      "name": "Legacy v2.0",
+      "description": null,
+      "seq": null,
+      "items": [
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "Ping",
+            "protocol": "http",
+            "http": {
+              "method": "GET",
+              "url": "https://example.com/ping",
+              "headers": [
+                {
+                  "key": "Accept",
+                  "value": "text/plain",
+                  "enabled": true,
+                  "secret": false
+                }
+              ],
+              "query": [
+                {
+                  "key": "verbose",
+                  "value": "true",
+                  "enabled": true,
+                  "secret": false
+                }
+              ],
+              "pathParams": [],
+              "body": {
+                "type": "none"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "token": "abc123"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": "tests['ok'] = responseCode.code === 200;"
+            },
+            "assertions": [],
+            "docs": "Health check"
+          },
+          "examples": [],
+          "seq": null
+        },
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "String request",
+            "protocol": "http",
+            "http": {
+              "method": "GET",
+              "url": "https://example.com/plain",
+              "headers": [],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "none"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "inherit"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": null
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": []
+    }
+  },
+  "environments": [],
+  "diagnostics": [
+    {
+      "severity": "INFO",
+      "where": "Legacy v2.0/Ping",
+      "message": "URL fragment '#section' dropped (never sent on the wire)"
+    }
+  ]
+}

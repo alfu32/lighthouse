@@ -1,0 +1,80 @@
+{
+  "format": "curl",
+  "collection": {
+    "name": "cURL import",
+    "root": {
+      "name": "cURL import",
+      "description": null,
+      "seq": null,
+      "items": [
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "POST /v1/users",
+            "protocol": "http",
+            "http": {
+              "method": "POST",
+              "url": "https://api.example.com/v1/users",
+              "headers": [
+                {
+                  "key": "Authorization",
+                  "value": "Bearer abc.def.ghi",
+                  "enabled": true,
+                  "secret": false
+                }
+              ],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "text",
+                "contentType": "application/json",
+                "content": "{\"name\":\"O'Brien\",\"tags\":[\"a\",\"b\"]}"
+              },
+              "options": {
+                "followRedirects": true,
+                "maxRedirects": null,
+                "timeoutMs": 30000,
+                "verifyTls": false,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "username": "admin",
+              "password": "p@ss"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": null
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": []
+    }
+  },
+  "environments": [],
+  "diagnostics": [
+    {
+      "severity": "INFO",
+      "where": "input.txt",
+      "message": "curl options not modeled as request data: --compressed (compression is negotiated by the engine), -s"
+    }
+  ]
+}

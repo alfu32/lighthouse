@@ -1,0 +1,17 @@
+{
+  "info": { "name": "Legacy v2.0", "schema": "https://schema.getpostman.com/json/collection/v2.0.0/collection.json" },
+  "item": [
+    {
+      "name": "Ping",
+      "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": "tests['ok'] = responseCode.code === 200;" } } ],
+      "request": {
+        "url": "https://example.com/ping?verbose=true#section",
+        "method": "get",
+        "header": [ { "key": "Accept", "value": "text/plain" } ],
+        "auth": { "type": "bearer", "bearer": { "token": "abc123" } },
+        "description": { "content": "Health check", "type": "text/plain" }
+      }
+    },
+    { "name": "String request", "request": "https://example.com/plain" }
+  ]
+}

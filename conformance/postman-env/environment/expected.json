@@ -1,0 +1,36 @@
+{
+  "format": "postman-environment",
+  "collection": null,
+  "environments": [
+    {
+      "name": "Staging",
+      "vars": [
+        {
+          "key": "baseUrl",
+          "value": "https://staging.example.com",
+          "enabled": true,
+          "secret": false
+        },
+        {
+          "key": "token",
+          "value": "",
+          "enabled": true,
+          "secret": true
+        },
+        {
+          "key": "legacy",
+          "value": "old",
+          "enabled": false,
+          "secret": false
+        }
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "severity": "INFO",
+      "where": "Staging",
+      "message": "secret variable 'token' imported with its stored value; keep it out of Git (FR-ENV-03)"
+    }
+  ]
+}

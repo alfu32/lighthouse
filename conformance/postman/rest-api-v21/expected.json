@@ -1,0 +1,562 @@
+{
+  "format": "postman-collection",
+  "collection": {
+    "name": "Petstore API",
+    "root": {
+      "name": "Petstore API",
+      "description": "Sample pet store collection",
+      "seq": null,
+      "items": [
+        {
+          "type": "folder",
+          "name": "Pets",
+          "description": "Pet endpoints",
+          "seq": null,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "List pets",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/pets",
+                  "headers": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    },
+                    {
+                      "key": "X-Debug",
+                      "value": "1",
+                      "enabled": false,
+                      "secret": false
+                    }
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "10",
+                      "enabled": true,
+                      "secret": false
+                    },
+                    {
+                      "key": "status",
+                      "value": "available",
+                      "enabled": true,
+                      "secret": false
+                    },
+                    {
+                      "key": "sort",
+                      "value": "name",
+                      "enabled": false,
+                      "secret": false
+                    }
+                  ],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "inherit"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": "pm.test('status is 200', function () {\n  pm.response.to.have.status(200);\n});"
+                },
+                "assertions": [],
+                "docs": "Returns all pets"
+              },
+              "examples": [
+                {
+                  "name": "Two pets",
+                  "status": 200,
+                  "statusText": "OK",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": "[{\"id\":1,\"name\":\"Rex\"},{\"id\":2,\"name\":\"Tom\"}]"
+                }
+              ],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Create pet",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{baseUrl}}/pets",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "text",
+                    "contentType": "application/json",
+                    "content": "{\n  \"name\": \"{{petName}}\",\n  \"tag\": \"dog\"\n}"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "inherit"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": "pm.variables.set('petName', 'Rex-' + Date.now());",
+                  "post": null,
+                  "tests": "const json = pm.response.json();\npm.collectionVariables.set('petId', json.id);"
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Get pet",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/pets/:petId",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [
+                    {
+                      "key": "petId",
+                      "value": "42",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "inherit"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Upload photo",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{baseUrl}}/pets/42/photo",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "multipart",
+                    "parts": [
+                      {
+                        "name": "caption",
+                        "value": "Good boy",
+                        "filePath": null,
+                        "contentType": null,
+                        "enabled": true
+                      },
+                      {
+                        "name": "file",
+                        "value": null,
+                        "filePath": "/tmp/rex.png",
+                        "contentType": "image/png",
+                        "enabled": true
+                      },
+                      {
+                        "name": "unused",
+                        "value": "x",
+                        "filePath": null,
+                        "contentType": null,
+                        "enabled": false
+                      }
+                    ]
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "inherit"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": null
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": []
+        },
+        {
+          "type": "folder",
+          "name": "Auth",
+          "description": null,
+          "seq": null,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Login (form)",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{baseUrl}}/login",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "form",
+                    "fields": [
+                      {
+                        "key": "grant_type",
+                        "value": "password",
+                        "enabled": true,
+                        "secret": false
+                      },
+                      {
+                        "key": "username",
+                        "value": "{{user}}",
+                        "enabled": true,
+                        "secret": false
+                      },
+                      {
+                        "key": "password",
+                        "value": "{{pass}}",
+                        "enabled": true,
+                        "secret": false
+                      }
+                    ]
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "none"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "OAuth2 client credentials",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/me",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "oauth2",
+                  "config": {
+                    "grant_type": "client_credentials",
+                    "access_token_url": "https://auth.example.com/oauth/token",
+                    "client_id": "my-client",
+                    "client_secret": "{{clientSecret}}",
+                    "scope": "pets.read pets.write",
+                    "token_placement": "header"
+                  }
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "API key",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/status",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "apikey",
+                  "name": "X-API-Key",
+                  "value": "{{apiKey}}",
+                  "location": "query"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Digest (unsupported)",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/legacy",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "inherit"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": null
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "basic",
+            "username": "admin",
+            "password": "s3cret"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": []
+        },
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "GraphQL query",
+            "protocol": "http",
+            "http": {
+              "method": "POST",
+              "url": "{{baseUrl}}/graphql",
+              "headers": [],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "text",
+                "contentType": "application/json",
+                "content": "{\"query\":\"query { pets { id name } }\",\"variables\":{\"limit\":5}}"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "inherit"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": null
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "bearer",
+        "token": "{{token}}"
+      },
+      "scripts": {
+        "pre": "pm.request.headers.add({ key: 'X-Trace', value: pm.variables.replaceIn('{{$guid}}') });",
+        "post": null,
+        "tests": null
+      },
+      "vars": [
+        {
+          "key": "baseUrl",
+          "value": "https://petstore.example.com/v2",
+          "enabled": true,
+          "secret": false
+        },
+        {
+          "key": "token",
+          "value": "",
+          "enabled": true,
+          "secret": false
+        }
+      ]
+    }
+  },
+  "environments": [],
+  "diagnostics": [
+    {
+      "severity": "INFO",
+      "where": "Petstore API/Pets/List pets",
+      "message": "2 header/parameter descriptions were not imported"
+    },
+    {
+      "severity": "INFO",
+      "where": "Petstore API/Pets/List pets#example1",
+      "message": "originalRequest of the saved example was not imported"
+    },
+    {
+      "severity": "INFO",
+      "where": "Petstore API/Pets/Get pet",
+      "message": "1 header/parameter descriptions were not imported"
+    },
+    {
+      "severity": "INFO",
+      "where": "Petstore API/Auth/Login (form)",
+      "message": "1 form field descriptions were not imported"
+    },
+    {
+      "severity": "WARNING",
+      "where": "Petstore API/Auth/Digest (unsupported)",
+      "message": "auth type 'digest' is not supported; the request will inherit auth instead"
+    },
+    {
+      "severity": "INFO",
+      "where": "Petstore API/GraphQL query",
+      "message": "GraphQL body converted to a JSON request body (dedicated GraphQL requests arrive in R2)"
+    }
+  ]
+}

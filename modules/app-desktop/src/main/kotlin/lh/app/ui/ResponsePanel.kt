@@ -1,0 +1,188 @@
+package lh.app.ui
+
+import lh.app.vm.AppController
+import lh.app.vm.RequestTabModel
+import lh.app.vm.ResponseState
+import lh.app.vm.ResponseView
+import lh.exec.Timings
+import java.awt.BorderLayout
+import java.awt.CardLayout
+import java.awt.Color
+import java.awt.Dimension
+import java.awt.FlowLayout
+import java.awt.Font
+import java.awt.Graphics
+import java.awt.Graphics2D
+import java.awt.RenderingHints
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
+import java.nio.file.Files
+import java.nio.file.Path
+import javax.swing.BorderFactory
+import javax.swing.ButtonGroup
+import javax.swing.JButton
+import javax.swing.JFileChooser
+import javax.swing.JLabel
+import javax.swing.JPanel
+import javax.swing.JProgressBar
+import javax.swing.JScrollPane
+import javax.swing.JTabbedPane
+import javax.swing.JTable
+import javax.swing.JTextArea
+import javax.swing.JToggleButton
+import javax.swing.table.DefaultTableModel
+
+/** Response viewer for one tab (FR-HTTP-08, FR-HTTP-09). */
+class ResponsePanel(private val controller: AppController, private val tab: RequestTabModel) : JPanel(BorderLayout()) {
+
+    private val cards = JPanel(CardLayout())
+    private val statusLabel = JLabel(" ").apply { font = font.deriveFont(Font.BOLD) }
+    private val metaLabel = JLabel(" ")
+    private val truncatedLabel = JLabel(" ").apply { foreground = Color(0x9a6700) }
+    private val prettyBtn = JToggleButton("Pretty", true)
+    private val rawBtn = JToggleButton("Raw")
+    private val bodyEditor = Themes.newEditor("plain", readOnly = true)
+    private val headersModel = DefaultTableModel(arrayOf("Header", "Value"), 0)
+    private val cookiesModel = DefaultTableModel(arrayOf("Cookie", "Value", "Attributes"), 0)
+    private val timingBars = TimingBars()
+    private val consoleArea = JTextArea().apply { isEditable = false; font = Themes.monospace(12) }
+    private val errorArea = JTextArea().apply { isEditable = false; lineWrap = true; wrapStyleWord = true; font = Themes.monospace(12); foreground = Color(0xcf222e) }
+    private val noticeLabel = JLabel(" ").apply { foreground = Color(0x9a6700) }
+    private val tabs = JTabbedPane()
+    private var current: ResponseView? = null
+
+    init {
+        border = BorderFactory.createEmptyBorder(0, 8, 4, 8)
+        val idle = JLabel("<html><div style='text-align:center'>Send the request to see the response here.<br><br>Ctrl+Enter sends, Ctrl+K opens the command palette.</div></html>", JLabel.CENTER)
+        cards.add(idle, "idle")
+        cards.add(JPanel(BorderLayout()).apply {
+            add(JProgressBar().apply { isIndeterminate = true; preferredSize = Dimension(240, 8) }, BorderLayout.NORTH)
+            add(JLabel("Sending…", JLabel.CENTER), BorderLayout.CENTER)
+        }, "sending")
+        cards.add(JPanel(BorderLayout()).apply {
+            add(noticeLabel, BorderLayout.NORTH)
+            add(JScrollPane(errorArea), BorderLayout.CENTER)
+        }, "failed")
+        cards.add(buildDone(), "done")
+
+        add(JPanel(FlowLayout(FlowLayout.LEFT, 12, 4)).apply {
+            add(JLabel("Response").apply { font = font.deriveFont(Font.BOLD) }); add(statusLabel); add(metaLabel); add(truncatedLabel)
+        }, BorderLayout.NORTH)
+        add(cards, BorderLayout.CENTER)
+        tab.response.collectOnEdt(controller.scope) { render(it) }
+    }
+
+    private fun buildDone(): JPanel {
+        val group = ButtonGroup().also { it.add(prettyBtn); it.add(rawBtn) }
+        prettyBtn.addActionListener { showBody() }; rawBtn.addActionListener { showBody() }
+        val body = JPanel(BorderLayout()).apply {
+            add(JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply {
+                add(prettyBtn); add(rawBtn)
+                add(JButton("Copy").apply { addActionListener { current?.let { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(bodyText(it)), null) } } })
+                add(JButton("Save as…").apply { addActionListener { saveBody() } })
+            }, BorderLayout.NORTH)
+            add(bodyEditor, BorderLayout.CENTER)
+        }
+        tabs.addTab("Body", body)
+        tabs.addTab("Headers", JScrollPane(JTable(headersModel).apply { isEnabled = false; rowHeight = 22; preferredScrollableViewportSize = Dimension(400, 80) }))
+        tabs.addTab("Cookies", JScrollPane(JTable(cookiesModel).apply { isEnabled = false; rowHeight = 22 }))
+        tabs.addTab("Timings", timingBars)
+        tabs.addTab("Console", JScrollPane(consoleArea))
+        return JPanel(BorderLayout()).apply { add(tabs, BorderLayout.CENTER) }
+    }
+
+    private fun show(card: String) { (cards.layout as CardLayout).show(cards, card) }
+
+    private fun bodyText(v: ResponseView) = if (prettyBtn.isSelected) v.pretty else v.raw
+
+    private fun showBody() {
+        val v = current ?: return
+        bodyEditor.setLanguage(v.language)
+        val text = bodyText(v)
+        if (bodyEditor.getText() != text) bodyEditor.setText(text)
+    }
+
+    private fun render(state: ResponseState) {
+        when (state) {
+            ResponseState.Idle -> { statusLabel.text = " "; metaLabel.text = " "; truncatedLabel.text = " "; current = null; show("idle") }
+            is ResponseState.Sending -> { statusLabel.text = "Sending…"; statusLabel.foreground = Themes.muted(); metaLabel.text = " "; truncatedLabel.text = " "; show("sending") }
+            is ResponseState.Failed -> {
+                statusLabel.text = "Error"; statusLabel.foreground = Themes.statusColor(500); metaLabel.text = " "; truncatedLabel.text = " "
+                errorArea.text = state.message
+                noticeLabel.text = state.prepared?.let { p -> (p.unresolved.takeIf { it.isNotEmpty() }?.let { "Unresolved variables: ${it.joinToString()}   " } ?: "") + p.warnings.joinToString("   ") } ?: " "
+                show("failed")
+            }
+            is ResponseState.Done -> {
+                val v = state.view
+                current = v
+                statusLabel.text = "${v.status} ${v.statusText}".trim()
+                statusLabel.foreground = Themes.statusColor(v.status)
+                metaLabel.text = "${v.durationLabel}   ${v.sizeLabel}"
+                truncatedLabel.text = when {
+                    v.bodyFile != null -> "Large body: showing a preview. Full body saved at ${v.bodyFile}"
+                    v.truncated -> "Display truncated"
+                    else -> " "
+                }
+                headersModel.setDataVector(v.headers.map { arrayOf<Any>(it.first, it.second) }.toTypedArray(), arrayOf<Any>("Header", "Value"))
+                cookiesModel.setDataVector(v.cookies.map { arrayOf<Any>(it.name, it.value, it.attributes) }.toTypedArray(), arrayOf<Any>("Cookie", "Value", "Attributes"))
+                timingBars.set(v.timings)
+                val notes = buildList {
+                    addAll(v.logs)
+                    if (v.redirects.isNotEmpty()) add("Redirect chain: " + v.redirects.joinToString("  →  "))
+                    state.prepared.unresolved.takeIf { it.isNotEmpty() }?.let { add("Unresolved variables: ${it.joinToString()}") }
+                    addAll(state.prepared.warnings)
+                }
+                consoleArea.text = notes.joinToString("\n")
+                tabs.setTitleAt(1, "Headers (${v.headers.size})")
+                tabs.setTitleAt(2, "Cookies (${v.cookies.size})")
+                showBody()
+                show("done")
+            }
+        }
+    }
+
+    private fun saveBody() {
+        val v = current ?: return
+        val fc = JFileChooser().apply { selectedFile = java.io.File("response." + when (v.language) { "json" -> "json"; "xml" -> "xml"; "html" -> "html"; else -> "txt" }) }
+        if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return
+        val target = fc.selectedFile.toPath()
+        runCatching {
+            val file = v.bodyFile
+            if (file != null) Files.copy(Path.of(file), target, java.nio.file.StandardCopyOption.REPLACE_EXISTING) else Files.writeString(target, v.raw)
+        }.onFailure { javax.swing.JOptionPane.showMessageDialog(this, "Could not save: ${it.message}", "Save failed", javax.swing.JOptionPane.ERROR_MESSAGE) }
+    }
+}
+
+/** Horizontal bars for the request timing phases (FR-HTTP-08). */
+class TimingBars : JPanel() {
+    private var t: Timings = Timings()
+    init { preferredSize = Dimension(400, 180); border = BorderFactory.createEmptyBorder(10, 12, 10, 12) }
+
+    fun set(timings: Timings) { t = timings; repaint() }
+
+    override fun paintComponent(g: Graphics) {
+        super.paintComponent(g)
+        val g2 = g.create() as Graphics2D
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        val phases = listOf(
+            "DNS lookup" to t.dnsMs, "TCP connect" to t.connectMs, "TLS handshake" to t.tlsMs,
+            "Waiting (TTFB)" to t.ttfbMs, "Download" to (t.totalMs - t.ttfbMs.coerceAtLeast(0)).coerceAtLeast(0), "Total" to t.totalMs,
+        )
+        val max = phases.maxOf { it.second }.coerceAtLeast(1)
+        val left = 130; val right = 70; val barH = 16; val gap = 12
+        var y = 14
+        g2.font = font
+        val fm = g2.fontMetrics
+        for ((i, p) in phases.withIndex()) {
+            g2.color = foreground
+            g2.drawString(p.first, 12, y + barH - 3)
+            val w = ((width - left - right - 24) * (p.second.toDouble() / max)).toInt().coerceAtLeast(if (p.second > 0) 2 else 0)
+            g2.color = if (i == phases.lastIndex) Themes.statusColor(200) else Color(0x4b8bf5)
+            g2.fillRoundRect(left, y, w, barH, 6, 6)
+            g2.color = foreground
+            g2.drawString("${p.second} ms", left + w + 8, y + barH - 3 + (fm.ascent - fm.ascent))
+            y += barH + gap
+        }
+        g2.dispose()
+    }
+}

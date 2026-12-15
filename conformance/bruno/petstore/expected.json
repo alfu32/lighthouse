@@ -1,0 +1,520 @@
+{
+  "format": "bruno",
+  "collection": {
+    "name": "Petstore (Bruno)",
+    "root": {
+      "name": "Petstore (Bruno)",
+      "description": "# Petstore\nCollection level docs.",
+      "seq": null,
+      "items": [
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "Health check",
+            "protocol": "http",
+            "http": {
+              "method": "GET",
+              "url": "{{baseUrl}}/health",
+              "headers": [
+                {
+                  "key": "Accept",
+                  "value": "application/json",
+                  "enabled": true,
+                  "secret": false
+                },
+                {
+                  "key": "X-Debug",
+                  "value": "1",
+                  "enabled": false,
+                  "secret": false
+                }
+              ],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "none"
+              },
+              "options": {
+                "followRedirects": false,
+                "maxRedirects": 3,
+                "timeoutMs": 2500,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "none"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": "bru.setVar(\"uptime\", res.body.uptime);",
+              "tests": "test(\"service is up\", function() {\n  expect(res.getStatus()).to.equal(200);\n});"
+            },
+            "assertions": [
+              {
+                "type": "status",
+                "path": null,
+                "op": "eq",
+                "value": "200",
+                "enabled": true
+              },
+              {
+                "type": "jsonpath",
+                "path": "$.status",
+                "op": "eq",
+                "value": "UP",
+                "enabled": true
+              },
+              {
+                "type": "header",
+                "path": "content-type",
+                "op": "contains",
+                "value": "json",
+                "enabled": true
+              },
+              {
+                "type": "time",
+                "path": null,
+                "op": "lt",
+                "value": "500",
+                "enabled": true
+              },
+              {
+                "type": "jsonpath",
+                "path": "$.extra",
+                "op": "isDefined",
+                "value": null,
+                "enabled": false
+              }
+            ],
+            "docs": null
+          },
+          "examples": [],
+          "seq": 1
+        },
+        {
+          "type": "folder",
+          "name": "Users",
+          "description": null,
+          "seq": 2,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "List users",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/users",
+                  "headers": [],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1",
+                      "enabled": true,
+                      "secret": false
+                    },
+                    {
+                      "key": "size",
+                      "value": "20",
+                      "enabled": true,
+                      "secret": false
+                    },
+                    {
+                      "key": "sort",
+                      "value": "name",
+                      "enabled": false,
+                      "secret": false
+                    }
+                  ],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "inherit"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": "Lists users, paginated."
+              },
+              "examples": [],
+              "seq": 1
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Create user",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{baseUrl}}/users",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "text",
+                    "contentType": "application/json",
+                    "content": "{\n  \"name\": \"Ada\",\n  \"email\": \"ada@example.com\"\n}"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "basic",
+                  "username": "admin",
+                  "password": "{{adminPassword}}"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": "bru.setVar(\"ts\", Date.now());",
+                  "post": "bru.setVar(\"userId\", res.body.id);",
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": 2
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Upload avatar",
+                "protocol": "http",
+                "http": {
+                  "method": "PUT",
+                  "url": "{{baseUrl}}/users/:id/avatar",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [
+                    {
+                      "key": "id",
+                      "value": "42",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "body": {
+                    "type": "multipart",
+                    "parts": [
+                      {
+                        "name": "caption",
+                        "value": "Profile photo",
+                        "filePath": null,
+                        "contentType": null,
+                        "enabled": true
+                      },
+                      {
+                        "name": "file",
+                        "value": null,
+                        "filePath": "/tmp/avatar.png",
+                        "contentType": "image/png",
+                        "enabled": true
+                      },
+                      {
+                        "name": "skipMe",
+                        "value": "1",
+                        "filePath": null,
+                        "contentType": null,
+                        "enabled": false
+                      }
+                    ]
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "apikey",
+                  "name": "X-API-Key",
+                  "value": "{{apiKey}}",
+                  "location": "header"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": 3
+            }
+          ],
+          "headers": [
+            {
+              "key": "X-Folder",
+              "value": "users",
+              "enabled": true,
+              "secret": false
+            }
+          ],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": []
+        },
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "Login",
+            "protocol": "http",
+            "http": {
+              "method": "POST",
+              "url": "{{baseUrl}}/graphql",
+              "headers": [],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "text",
+                "contentType": "application/json",
+                "content": "{\"query\":\"mutation Login($u: String!) {\\n  login(user: $u) { token }\\n}\",\"variables\":{\"u\":\"ada\"}}"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "oauth2",
+              "config": {
+                "grant_type": "client_credentials",
+                "access_token_url": "https://auth.example.com/token",
+                "client_id": "my-client",
+                "client_secret": "{{clientSecret}}",
+                "scope": "users.read"
+              }
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": 3
+        },
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "Form login",
+            "protocol": "http",
+            "http": {
+              "method": "POST",
+              "url": "{{baseUrl}}/login",
+              "headers": [],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "form",
+                "fields": [
+                  {
+                    "key": "username",
+                    "value": "ada",
+                    "enabled": true,
+                    "secret": false
+                  },
+                  {
+                    "key": "password",
+                    "value": "{{pass}}",
+                    "enabled": true,
+                    "secret": false
+                  },
+                  {
+                    "key": "remember",
+                    "value": "true",
+                    "enabled": false,
+                    "secret": false
+                  }
+                ]
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "inherit"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": 4
+        }
+      ],
+      "headers": [
+        {
+          "key": "X-Client",
+          "value": "lighthouse-tests",
+          "enabled": true,
+          "secret": false
+        },
+        {
+          "key": "X-Disabled",
+          "value": "nope",
+          "enabled": false,
+          "secret": false
+        }
+      ],
+      "auth": {
+        "type": "bearer",
+        "token": "{{token}}"
+      },
+      "scripts": {
+        "pre": "req.setHeader(\"X-Request-Id\", require(\"uuid\").v4());",
+        "post": null,
+        "tests": null
+      },
+      "vars": [
+        {
+          "key": "apiVersion",
+          "value": "v2",
+          "enabled": true,
+          "secret": false
+        }
+      ]
+    }
+  },
+  "environments": [
+    {
+      "name": "local",
+      "vars": [
+        {
+          "key": "baseUrl",
+          "value": "http://localhost:8080",
+          "enabled": true,
+          "secret": false
+        },
+        {
+          "key": "disabledVar",
+          "value": "x",
+          "enabled": false,
+          "secret": false
+        },
+        {
+          "key": "token",
+          "value": "",
+          "enabled": true,
+          "secret": true
+        },
+        {
+          "key": "clientSecret",
+          "value": "",
+          "enabled": true,
+          "secret": true
+        }
+      ]
+    },
+    {
+      "name": "prod",
+      "vars": [
+        {
+          "key": "baseUrl",
+          "value": "https://petstore.example.com",
+          "enabled": true,
+          "secret": false
+        }
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "severity": "ERROR",
+      "where": "broken.bru",
+      "message": "line 1: block 'meta' is not closed with '}'"
+    },
+    {
+      "severity": "WARNING",
+      "where": "form-login.bru",
+      "message": "unsupported block 'timeline' ignored"
+    },
+    {
+      "severity": "WARNING",
+      "where": "form-login.bru",
+      "message": "auth mode 'digest' is not supported; the request will inherit auth instead"
+    },
+    {
+      "severity": "WARNING",
+      "where": "health.bru",
+      "message": "disabled post-response var 'skipped' dropped"
+    },
+    {
+      "severity": "INFO",
+      "where": "health.bru",
+      "message": "vars:post-response converted into 'bru.setVar(...)' calls at the start of the post-response script"
+    },
+    {
+      "severity": "INFO",
+      "where": "health.bru",
+      "message": "request settings [encodeUrl] are not modeled and were not imported"
+    },
+    {
+      "severity": "INFO",
+      "where": "login.bru",
+      "message": "GraphQL body converted to a JSON request body (dedicated GraphQL requests arrive in R2)"
+    },
+    {
+      "severity": "INFO",
+      "where": "login.bru",
+      "message": "request settings [encodeUrl] are not modeled and were not imported"
+    },
+    {
+      "severity": "INFO",
+      "where": "users/create-user.bru",
+      "message": "unselected body block 'body:text' not imported"
+    }
+  ]
+}

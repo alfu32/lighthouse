@@ -1,0 +1,12 @@
+plugins { id("lighthouse.kotlin-library") }
+
+dependencies {
+    api(projects.coreModel)
+    api(projects.coreVars)
+    api(libs.okhttp)
+    api(libs.kotlinx.coroutines.core)
+    implementation(libs.brotli.dec)
+
+    testImplementation(libs.okhttp.mockwebserver3)
+    testImplementation(libs.okhttp.tls)
+}

@@ -1,0 +1,4 @@
+curl -G https://api.example.com/search \
+  --data-urlencode 'q=hello world' \
+  -d 'page=2' \
+  -I

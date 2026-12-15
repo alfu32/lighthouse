@@ -1,0 +1,126 @@
+{
+  "format": "curl",
+  "collection": {
+    "name": "cURL import",
+    "root": {
+      "name": "cURL import",
+      "description": null,
+      "seq": null,
+      "items": [
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "GET /{{RESOURCE}}/1",
+            "protocol": "http",
+            "http": {
+              "method": "GET",
+              "url": "https://api.example.com/{{RESOURCE}}/1",
+              "headers": [
+                {
+                  "key": "Authorization",
+                  "value": "Bearer {{TOKEN}}",
+                  "enabled": true,
+                  "secret": false
+                }
+              ],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "none"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "inherit"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": null
+        },
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "DELETE /items/9",
+            "protocol": "http",
+            "http": {
+              "method": "DELETE",
+              "url": "https://api.example.com/items/9",
+              "headers": [
+                {
+                  "key": "Authorization",
+                  "value": "Bearer {{TOKEN}}",
+                  "enabled": true,
+                  "secret": false
+                }
+              ],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "none"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "inherit"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": null
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": []
+    }
+  },
+  "environments": [],
+  "diagnostics": [
+    {
+      "severity": "INFO",
+      "where": "input.txt",
+      "message": "shell variable $TOKEN mapped to the template variable {{TOKEN}}"
+    },
+    {
+      "severity": "INFO",
+      "where": "input.txt",
+      "message": "shell variable $RESOURCE mapped to the template variable {{RESOURCE}}"
+    }
+  ]
+}

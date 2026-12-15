@@ -1,0 +1,24 @@
+{
+  "format": "postman-environment",
+  "collection": null,
+  "environments": [
+    {
+      "name": "Workspace Globals",
+      "vars": [
+        {
+          "key": "region",
+          "value": "eu-west-1",
+          "enabled": true,
+          "secret": false
+        }
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "severity": "INFO",
+      "where": "Workspace Globals",
+      "message": "Postman globals imported as an environment named 'Workspace Globals'"
+    }
+  ]
+}

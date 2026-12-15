@@ -1,0 +1,76 @@
+{
+  "format": "curl",
+  "collection": {
+    "name": "cURL import",
+    "root": {
+      "name": "cURL import",
+      "description": null,
+      "seq": null,
+      "items": [
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "HEAD /search",
+            "protocol": "http",
+            "http": {
+              "method": "HEAD",
+              "url": "https://api.example.com/search",
+              "headers": [],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "hello%20world",
+                  "enabled": true,
+                  "secret": false
+                },
+                {
+                  "key": "page",
+                  "value": "2",
+                  "enabled": true,
+                  "secret": false
+                }
+              ],
+              "pathParams": [],
+              "body": {
+                "type": "none"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "inherit"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": null
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": []
+    }
+  },
+  "environments": [],
+  "diagnostics": []
+}

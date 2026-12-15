@@ -1,0 +1,489 @@
+package lh.app.ui
+
+import kotlinx.coroutines.Job
+import lh.app.vm.AppController
+import lh.app.vm.Command
+import lh.app.vm.CommandPaletteModel
+import lh.app.vm.RequestTabModel
+import lh.app.vm.ResponseState
+import lh.app.vm.SampleCollection
+import lh.app.vm.ThemeMode
+import lh.storage.CollectionNotFoundException
+import java.awt.BorderLayout
+import java.awt.CardLayout
+import java.awt.Component
+import java.awt.Dimension
+import java.awt.FlowLayout
+import java.awt.Font
+import java.awt.KeyboardFocusManager
+import java.awt.event.KeyEvent
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
+import java.nio.file.Files
+import java.nio.file.Path
+import javax.swing.BorderFactory
+import javax.swing.ButtonGroup
+import javax.swing.JButton
+import javax.swing.JComboBox
+import javax.swing.JFileChooser
+import javax.swing.JFrame
+import javax.swing.JLabel
+import javax.swing.JMenu
+import javax.swing.JMenuBar
+import javax.swing.JMenuItem
+import javax.swing.JOptionPane
+import javax.swing.JPanel
+import javax.swing.JRadioButtonMenuItem
+import javax.swing.JSplitPane
+import javax.swing.JTabbedPane
+import javax.swing.KeyStroke
+import javax.swing.SwingUtilities
+import javax.swing.Timer
+import javax.swing.WindowConstants
+
+/** One tab's content: request editor above (or beside) the response viewer. */
+private class Workbench(val model: RequestTabModel, val request: RequestPanel, val response: ResponsePanel, below: Boolean) : JPanel(BorderLayout()) {
+    val split = JSplitPane(if (below) JSplitPane.VERTICAL_SPLIT else JSplitPane.HORIZONTAL_SPLIT, request, response).apply {
+        resizeWeight = 0.5; border = null; isOneTouchExpandable = true
+    }
+    private var placed = false
+    init {
+        add(split, BorderLayout.CENTER)
+        // give the request editor 55% on first show instead of its preferred size
+        addHierarchyListener { e ->
+            if ((e.changeFlags and java.awt.event.HierarchyEvent.SHOWING_CHANGED.toLong()) != 0L && isShowing && !placed) {
+                placed = true
+                SwingUtilities.invokeLater { split.setDividerLocation(0.55) }
+            }
+        }
+    }
+    fun setBelow(below: Boolean) {
+        split.orientation = if (below) JSplitPane.VERTICAL_SPLIT else JSplitPane.HORIZONTAL_SPLIT
+        SwingUtilities.invokeLater { split.setDividerLocation(0.55) }
+    }
+}
+
+class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions {
+    private val sidebarTabs = JTabbedPane()
+    private val tabPane = JTabbedPane()
+    private val center = JPanel(CardLayout())
+    private val welcome = JPanel(BorderLayout())
+    private val statusLeft = JLabel(" ")
+    private val statusRight = JLabel(" ")
+    private val envBox = JComboBox<String>()
+    private val workbenches = LinkedHashMap<RequestTabModel, Workbench>()
+    private var syncing = false
+    private var statusTimer: Timer? = null
+    private var activeResponseJob: Job? = null
+    private val collectionsPanel = CollectionsPanel(controller, this)
+    private val mainSplit: JSplitPane
+
+    init {
+        defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
+        val s = controller.settings.value
+        size = Dimension(s.windowWidth, s.windowHeight)
+        setLocationRelativeTo(null)
+        iconImages = listOf(AppIcon.image(32), AppIcon.image(64))
+
+        sidebarTabs.addTab("Collections", collectionsPanel)
+        sidebarTabs.addTab("Environments", EnvironmentsPanel(controller, this))
+        sidebarTabs.addTab("History", HistoryPanel(controller))
+        sidebarTabs.minimumSize = Dimension(180, 100)
+
+        buildWelcome()
+        center.add(welcome, "welcome")
+        center.add(tabPane, "tabs")
+        tabPane.tabLayoutPolicy = JTabbedPane.SCROLL_TAB_LAYOUT
+        tabPane.putClientProperty("JTabbedPane.tabClosable", false)
+
+        mainSplit = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebarTabs, center).apply { dividerLocation = s.sidebarWidth; border = null }
+        contentPane.add(topBar(), BorderLayout.NORTH)
+        contentPane.add(mainSplit, BorderLayout.CENTER)
+        contentPane.add(JPanel(BorderLayout()).apply {
+            border = BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Themes.muted()), BorderFactory.createEmptyBorder(3, 8, 3, 8))
+            add(statusLeft, BorderLayout.WEST); add(statusRight, BorderLayout.EAST)
+        }, BorderLayout.SOUTH)
+        jMenuBar = buildMenu()
+
+        tabPane.addChangeListener {
+            if (syncing) return@addChangeListener
+            (tabPane.selectedComponent as? Workbench)?.let { controller.activate(it.model) }
+        }
+        controller.tabs.collectOnEdt(controller.scope) { syncTabs(it) }
+        controller.activeTab.collectOnEdt(controller.scope) { onActiveChanged(it) }
+        controller.workspace.activeRoot.collectOnEdt(controller.scope) { refreshEnvBox(); refreshStatusRight() }
+        controller.workspace.collections.collectOnEdt(controller.scope) { refreshEnvBox(); refreshStatusRight() }
+        controller.workspace.activeEnvironments.collectOnEdt(controller.scope) { refreshEnvBox(); refreshStatusRight() }
+        envBox.addActionListener {
+            if (syncing) return@addActionListener
+            val root = controller.workspace.activeRoot.value ?: return@addActionListener
+            val sel = envBox.selectedItem as? String
+            controller.workspace.setActiveEnvironment(root, if (sel == null || envBox.selectedIndex == 0) null else sel)
+            controller.persistSession()
+        }
+
+        addWindowListener(object : WindowAdapter() { override fun windowClosing(e: WindowEvent) { exit() } })
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher { e -> handleKey(e) }
+    }
+
+    // ---- layout pieces --------------------------------------------------------------------
+
+    private fun topBar() = JPanel(BorderLayout()).apply {
+        border = BorderFactory.createEmptyBorder(4, 8, 4, 8)
+        add(JLabel("Lighthouse").apply { font = font.deriveFont(Font.BOLD, 15f) }, BorderLayout.WEST)
+        add(JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply {
+            add(JLabel("Environment:"))
+            envBox.prototypeDisplayValue = "a long environment name"
+            add(envBox)
+            add(JButton("Manage…").apply { addActionListener { manageEnvironments() } })
+            add(JButton("Ctrl+K").apply { toolTipText = "Command palette"; addActionListener { palette() } })
+        }, BorderLayout.EAST)
+    }
+
+    private fun buildWelcome() {
+        val box = JPanel().apply {
+            layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+            border = BorderFactory.createEmptyBorder(40, 60, 40, 60)
+            add(JLabel("Lighthouse").apply { font = font.deriveFont(Font.BOLD, 28f); alignmentX = 0f })
+            add(JLabel("API client for files and Git. Open a folder of requests, import from Postman, Insomnia or Bruno, or start with a sample.").apply { alignmentX = 0f; foreground = Themes.muted(); border = BorderFactory.createEmptyBorder(6, 0, 18, 0) })
+            fun btn(text: String, f: () -> Unit) = JButton(text).apply { alignmentX = 0f; addActionListener { f() } }
+            add(JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply {
+                alignmentX = 0f
+                add(btn("Open collection…") { openCollectionDialog() }); add(btn("New collection…") { newCollectionDialog() })
+                add(btn("Import…") { importDialog() }); add(btn("Create sample collection") { createSample() })
+            })
+            add(JLabel("Recent").apply { font = font.deriveFont(Font.BOLD); alignmentX = 0f; border = BorderFactory.createEmptyBorder(24, 0, 6, 0) })
+            val recents = JPanel().apply { layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS); alignmentX = 0f }
+            add(recents)
+            val refresh = {
+                recents.removeAll()
+                controller.recents.existing().take(8).forEach { e ->
+                    recents.add(JButton(e.path).apply {
+                        putClientProperty("JButton.buttonType", "borderless"); horizontalAlignment = JButton.LEFT
+                        addActionListener { openCollection(Path.of(e.path)) }
+                    })
+                }
+                if (recents.componentCount == 0) recents.add(JLabel("No recent collections.").apply { foreground = Themes.muted() })
+                recents.revalidate(); recents.repaint()
+            }
+            refresh()
+            controller.workspace.collections.collectOnEdt(controller.scope) { refresh() }
+        }
+        welcome.add(box, BorderLayout.NORTH)
+    }
+
+    private fun buildMenu(): JMenuBar = JMenuBar().apply {
+        fun item(text: String, key: String? = null, f: () -> Unit) = JMenuItem(text).apply {
+            key?.let { accelerator = KeyStroke.getKeyStroke(it) }
+            addActionListener { f() }
+        }
+        add(JMenu("File").apply {
+            add(item("New request", "ctrl N") { newRequest() })
+            add(item("New collection…") { newCollectionDialog() })
+            add(item("Open collection…", "ctrl O") { openCollectionDialog() })
+            add(JMenu("Open recent").apply {
+                addMenuListener(object : javax.swing.event.MenuListener {
+                    override fun menuSelected(e: javax.swing.event.MenuEvent) {
+                        removeAll()
+                        controller.recents.existing().take(10).forEach { r -> add(item(r.path) { openCollection(Path.of(r.path)) }) }
+                        if (itemCount == 0) add(JMenuItem("(none)").apply { isEnabled = false })
+                    }
+                    override fun menuDeselected(e: javax.swing.event.MenuEvent) {}
+                    override fun menuCanceled(e: javax.swing.event.MenuEvent) {}
+                })
+            })
+            add(item("Import…", "ctrl shift I") { importDialog() })
+            addSeparator()
+            add(item("Save", "ctrl S") { saveActive() })
+            add(item("Close tab", "ctrl W") { controller.activeTab.value?.let(::closeTab) })
+            addSeparator()
+            add(item("Exit") { exit() })
+        })
+        add(JMenu("Request").apply {
+            add(item("Send", "ctrl ENTER") { sendActive() })
+            add(item("Manage environments…") { manageEnvironments() })
+        })
+        add(JMenu("View").apply {
+            add(JMenu("Theme").apply {
+                val g = ButtonGroup()
+                ThemeMode.entries.forEach { m ->
+                    add(JRadioButtonMenuItem(m.label, controller.theme() == m).apply { g.add(this); addActionListener { setTheme(m) } })
+                }
+            })
+            add(JMenu("Response position").apply {
+                val g = ButtonGroup()
+                add(JRadioButtonMenuItem("Below the request", controller.settings.value.responseBelow).apply { g.add(this); addActionListener { setResponseBelow(true) } })
+                add(JRadioButtonMenuItem("Beside the request", !controller.settings.value.responseBelow).apply { g.add(this); addActionListener { setResponseBelow(false) } })
+            })
+            add(item("Larger editor text") { zoom(1) }); add(item("Smaller editor text") { zoom(-1) })
+            addSeparator()
+            add(item("Command palette…", "ctrl K") { palette() })
+        })
+        add(JMenu("Help").apply {
+            add(item("About Lighthouse") {
+                JOptionPane.showMessageDialog(this@MainFrame, "Lighthouse\nAPI client IDE: files, Git, scripts, mocks.\nDesktop shell (preview).", "About", JOptionPane.INFORMATION_MESSAGE)
+            })
+        })
+    }
+
+    // ---- tab synchronisation --------------------------------------------------------------
+
+    private fun syncTabs(list: List<RequestTabModel>) {
+        syncing = true
+        try {
+            for (i in tabPane.tabCount - 1 downTo 0) {
+                val wb = tabPane.getComponentAt(i) as Workbench
+                if (wb.model !in list) { tabPane.removeTabAt(i); workbenches.remove(wb.model) }
+            }
+            list.forEachIndexed { idx, m ->
+                var wb = workbenches[m]
+                if (wb == null) {
+                    wb = Workbench(m, RequestPanel(controller, m) { saveTab(m) }, ResponsePanel(controller, m), controller.settings.value.responseBelow)
+                    workbenches[m] = wb
+                    tabPane.insertTab(m.state.value.title, null, wb, null, idx.coerceAtMost(tabPane.tabCount))
+                    tabPane.setTabComponentAt(tabPane.indexOfComponent(wb), TabHeader(m))
+                }
+            }
+            (center.layout as CardLayout).show(center, if (list.isEmpty()) "welcome" else "tabs")
+            controller.activeTab.value?.let { a -> workbenches[a]?.let { tabPane.selectedComponent = it } }
+        } finally { syncing = false }
+        refreshStatusRight()
+    }
+
+    private fun onActiveChanged(tab: RequestTabModel?) {
+        syncing = true
+        try { tab?.let { workbenches[it] }?.let { tabPane.selectedComponent = it } } finally { syncing = false }
+        activeResponseJob?.cancel()
+        activeResponseJob = tab?.response?.collectOnEdt(controller.scope) { r ->
+            when (r) {
+                is ResponseState.Done -> status("${r.view.status} ${r.view.statusText} · ${r.view.durationLabel} · ${r.view.sizeLabel}")
+                is ResponseState.Failed -> status("Request failed: ${r.message}")
+                is ResponseState.Sending -> status("Sending…")
+                ResponseState.Idle -> Unit
+            }
+        }
+        refreshStatusRight()
+    }
+
+    /** Tab title with a dirty marker; italic while the tab is still a preview. */
+    private inner class TabHeader(private val tabModel: RequestTabModel) : JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)) {
+        private val label = JLabel(" ")
+        init {
+            isOpaque = false
+            add(label)
+            add(JButton("×").apply {
+                putClientProperty("JButton.buttonType", "borderless"); isFocusable = false; toolTipText = "Close (Ctrl+W)"
+                margin = java.awt.Insets(0, 2, 0, 2)
+                addActionListener { closeTab(tabModel) }
+            })
+            tabModel.state.collectOnEdt(controller.scope) { s ->
+                val method = s.draft.http?.method.orEmpty()
+                label.text = "<html><b style='color:${"#%06x".format(Themes.methodColor(method).rgb and 0xffffff)}'>${method.take(4)}</b> " +
+                    (if (s.preview) "<i>" else "") + s.title.replace("<", "&lt;") + (if (s.preview) "</i>" else "") + (if (s.dirty) " ●" else "") + "</html>"
+                val i = tabPane.indexOfComponent(workbenches[tabModel])
+                if (i >= 0) tabPane.setToolTipTextAt(i, s.path ?: "unsaved")
+            }
+            addMouseListener(object : java.awt.event.MouseAdapter() {
+                override fun mousePressed(e: java.awt.event.MouseEvent) {
+                    val i = tabPane.indexOfComponent(workbenches[tabModel]); if (i >= 0) tabPane.selectedIndex = i
+                    if (e.clickCount == 2) tabModel.pin()
+                }
+            })
+        }
+    }
+
+    // ---- actions --------------------------------------------------------------------------
+
+    private fun handleKey(e: KeyEvent): Boolean {
+        if (e.id != KeyEvent.KEY_PRESSED || !e.isControlDown && !e.isMetaDown) return false
+        if (KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow !== this) return false
+        when (e.keyCode) {
+            KeyEvent.VK_K -> palette()
+            KeyEvent.VK_ENTER -> sendActive()
+            KeyEvent.VK_S -> saveActive()
+            KeyEvent.VK_N -> newRequest()
+            KeyEvent.VK_W -> controller.activeTab.value?.let(::closeTab)
+            KeyEvent.VK_O -> openCollectionDialog()
+            KeyEvent.VK_I -> if (e.isShiftDown) importDialog() else return false
+            else -> return false
+        }
+        e.consume()
+        return true
+    }
+
+    override fun status(message: String) {
+        statusLeft.text = message
+        statusTimer?.stop()
+        statusTimer = Timer(8000) { statusLeft.text = " " }.apply { isRepeats = false; start() }
+    }
+
+    override fun showError(title: String, message: String) { JOptionPane.showMessageDialog(this, message, title, JOptionPane.ERROR_MESSAGE) }
+
+    private fun sendActive() { controller.activeTab.value?.let { workbenches[it]?.request?.sendOrCancel() } }
+
+    override fun saveActive() { controller.activeTab.value?.let(::saveTab) }
+
+    private fun saveTab(tab: RequestTabModel): Boolean {
+        try {
+            if (tab.path != null) { controller.save(tab); status("Saved ${tab.state.value.title}"); return true }
+            val cols = controller.workspace.collections.value
+            if (cols.isEmpty()) { showError("No collection", "Open or create a collection before saving this request."); return false }
+            val preferred = tab.collectionRoot ?: controller.workspace.activeRoot.value ?: cols.first().root
+            val colBox = JComboBox(cols.map { it.name }.toTypedArray()).apply { selectedIndex = cols.indexOfFirst { it.root == preferred }.coerceAtLeast(0) }
+            val folderBox = JComboBox<String>()
+            fun fill() {
+                folderBox.removeAllItems(); folderBox.addItem("(collection root)")
+                controller.workspace.folders(cols[colBox.selectedIndex].root).forEach(folderBox::addItem)
+            }
+            fill(); colBox.addActionListener { fill() }
+            val panel = JPanel(java.awt.GridLayout(0, 1, 0, 4)).apply { add(JLabel("Collection:")); add(colBox); add(JLabel("Folder:")); add(folderBox) }
+            if (JOptionPane.showConfirmDialog(this, panel, "Save request", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return false
+            val folder = if (folderBox.selectedIndex <= 0) "" else folderBox.selectedItem as String
+            controller.save(tab, cols[colBox.selectedIndex].root, folder)
+            status("Saved ${tab.state.value.title}")
+            controller.persistSession()
+            return true
+        } catch (e: Exception) { showError("Save failed", e.message ?: e.toString()); return false }
+    }
+
+    private fun closeTab(tab: RequestTabModel) {
+        if (tab.state.value.dirty && (tab.path != null || hasContent(tab))) {
+            val choice = JOptionPane.showOptionDialog(this, "'${tab.state.value.title}' has unsaved changes.", "Unsaved changes", JOptionPane.YES_NO_CANCEL_OPTION,
+                JOptionPane.WARNING_MESSAGE, null, arrayOf("Save", "Discard", "Cancel"), "Save")
+            when (choice) { 0 -> if (!saveTab(tab)) return; 1 -> Unit; else -> return }
+        }
+        controller.closeTab(tab)
+        controller.persistSession()
+    }
+
+    private fun hasContent(tab: RequestTabModel) = tab.draft.http?.url?.isNotBlank() == true || tab.draft.http?.body != lh.model.Body.None
+
+    private fun newRequest() { controller.newRequest().also { workbenches[it]?.request?.focusUrl() } }
+
+    override fun openCollectionDialog() {
+        val fc = JFileChooser().apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = "Open collection folder" }
+        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) openCollection(fc.selectedFile.toPath())
+    }
+
+    private fun openCollection(dir: Path) {
+        try {
+            controller.workspace.open(dir)
+            controller.persistSession()
+            status("Opened ${dir.fileName}")
+        } catch (e: CollectionNotFoundException) {
+            if (JOptionPane.showConfirmDialog(this, "'$dir' is not a Lighthouse collection.\nCreate one here?", "Open collection", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+                createCollectionAt(dir, dir.fileName?.toString() ?: "Collection")
+            }
+        } catch (e: Exception) { showError("Cannot open collection", e.message ?: e.toString()) }
+    }
+
+    override fun newCollectionDialog() {
+        val fc = JFileChooser().apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = "Choose or create a folder for the collection" }
+        if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return
+        val dir = fc.selectedFile.toPath()
+        val name = (JOptionPane.showInputDialog(this, "Collection name:", dir.fileName?.toString() ?: "My collection") as? String)?.trim() ?: return
+        if (name.isNotEmpty()) createCollectionAt(dir, name)
+    }
+
+    private fun createCollectionAt(dir: Path, name: String) {
+        try {
+            controller.workspace.createCollection(dir, name); controller.persistSession(); status("Created collection $name")
+        } catch (e: Exception) { showError("Cannot create collection", e.message ?: e.toString()) }
+    }
+
+    private fun createSample() {
+        try {
+            val dir = lh.app.vm.AppDirs.home.resolve("samples").resolve("getting-started")
+            if (Files.exists(dir.resolve("lighthouse.yaml"))) { openCollection(dir); return }
+            SampleCollection.create(controller, dir)
+            controller.persistSession()
+            controller.workspace.request(dir, "ping.req.yaml")?.let { controller.openRequest(dir, it.path, preview = false) }
+        } catch (e: Exception) { showError("Cannot create the sample", e.message ?: e.toString()) }
+    }
+
+    override fun importDialog(targetRoot: Path?) { ImportDialog(this, controller, targetRoot).isVisible = true }
+
+    override fun manageEnvironments(root: Path?) {
+        val r = root ?: controller.workspace.activeRoot.value
+        if (r == null) { showError("No collection", "Open a collection first."); return }
+        EnvironmentsDialog(this, controller, r).isVisible = true
+    }
+
+    private fun palette() {
+        val model = CommandPaletteModel { commands() }
+        CommandPaletteDialog(this, model).isVisible = true
+    }
+
+    private fun commands(): List<Command> = buildList {
+        add(Command("send", "Send request", "Request", "Ctrl+Enter") { sendActive() })
+        add(Command("save", "Save request", "File", "Ctrl+S") { saveActive() })
+        add(Command("new", "New request", "File", "Ctrl+N") { newRequest() })
+        add(Command("close", "Close tab", "File", "Ctrl+W") { controller.activeTab.value?.let(::closeTab) })
+        add(Command("open", "Open collection…", "File", "Ctrl+O") { openCollectionDialog() })
+        add(Command("newcol", "New collection…", "File") { newCollectionDialog() })
+        add(Command("import", "Import…", "File", "Ctrl+Shift+I") { importDialog() })
+        add(Command("sample", "Create sample collection", "File") { createSample() })
+        add(Command("envs", "Manage environments…", "Environment") { manageEnvironments() })
+        ThemeMode.entries.forEach { m -> add(Command("theme-${m.id}", "Theme: ${m.label}", "View") { setTheme(m) }) }
+        add(Command("below", "Response below the request", "View") { setResponseBelow(true) })
+        add(Command("beside", "Response beside the request", "View") { setResponseBelow(false) })
+        add(Command("zoom+", "Larger editor text", "View") { zoom(1) })
+        add(Command("zoom-", "Smaller editor text", "View") { zoom(-1) })
+        controller.workspace.activeRoot.value?.let { root ->
+            controller.workspace.collection(root)?.environments?.forEach { env ->
+                add(Command("env-$env", "Use environment: $env", "Environment") { controller.workspace.setActiveEnvironment(root, env); controller.persistSession() })
+            }
+            add(Command("env-none", "Use no environment", "Environment") { controller.workspace.setActiveEnvironment(root, null); controller.persistSession() })
+        }
+        controller.workspace.collections.value.forEach { oc ->
+            oc.loaded.requests().forEach { r ->
+                add(Command("req-${oc.root}-${r.path}", "${r.request.http?.method.orEmpty()} ${r.name}", "Open request") { controller.openRequest(oc.root, r.path, preview = false) })
+            }
+        }
+    }
+
+    private fun setTheme(m: ThemeMode) {
+        controller.updateSettings { it.copy(theme = m.id) }
+        Themes.apply(m)
+    }
+
+    private fun setResponseBelow(below: Boolean) {
+        controller.updateSettings { it.copy(responseBelow = below) }
+        workbenches.values.forEach { it.setBelow(below) }
+    }
+
+    private fun zoom(delta: Int) {
+        Themes.setFontSize(Themes.fontSize + delta)
+        controller.updateSettings { it.copy(editorFontSize = Themes.fontSize) }
+    }
+
+    private fun refreshEnvBox() {
+        syncing = true
+        try {
+            val root = controller.workspace.activeRoot.value
+            val oc = root?.let(controller.workspace::collection)
+            envBox.removeAllItems()
+            envBox.addItem("No environment")
+            oc?.environments?.forEach(envBox::addItem)
+            val active = root?.let(controller.workspace::activeEnvironmentName)
+            envBox.selectedItem = active ?: "No environment"
+            envBox.isEnabled = oc != null
+        } finally { syncing = false }
+    }
+
+    private fun refreshStatusRight() {
+        val root = controller.workspace.activeRoot.value
+        val oc = root?.let(controller.workspace::collection)
+        val env = root?.let(controller.workspace::activeEnvironmentName)
+        statusRight.text = if (oc == null) "No collection open" else "${oc.name}  ·  env: ${env ?: "none"}  ·  ${controller.tabs.value.size} tab(s)"
+    }
+
+    private fun exit() {
+        val dirty = controller.tabs.value.filter { it.state.value.dirty && (it.path != null || hasContent(it)) }
+        if (dirty.isNotEmpty() && JOptionPane.showConfirmDialog(this, "${dirty.size} tab(s) have unsaved changes. Quit and discard them?", "Quit", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return
+        controller.updateSettings { it.copy(windowWidth = width, windowHeight = height, sidebarWidth = mainSplit.dividerLocation) }
+        controller.close()
+        dispose()
+        System.exit(0)
+    }
+}

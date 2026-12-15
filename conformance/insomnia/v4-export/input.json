@@ -1,0 +1,50 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2025-03-01T10:00:00.000Z",
+  "__export_source": "insomnia.desktop.app:v10.0.0",
+  "resources": [
+    { "_id": "wrk_1", "_type": "workspace", "parentId": null, "name": "Orders Service", "description": "Order management API", "scope": "collection" },
+    { "_id": "env_base", "_type": "environment", "parentId": "wrk_1", "name": "Base Environment", "data": { "baseUrl": "https://orders.example.com", "auth": { "user": "svc", "pass": "pw" }, "retries": 3 }, "metaSortKey": 1 },
+    { "_id": "env_dev", "_type": "environment", "parentId": "env_base", "name": "Development", "data": { "baseUrl": "http://localhost:9000" }, "metaSortKey": 2 },
+    { "_id": "env_prod", "_type": "environment", "parentId": "env_base", "name": "Production", "data": { "baseUrl": "https://orders.example.com" }, "metaSortKey": 3 },
+    { "_id": "jar_1", "_type": "cookie_jar", "parentId": "wrk_1", "name": "Default Jar", "cookies": [ { "key": "sid", "value": "abc", "domain": "example.com", "path": "/" } ] },
+    { "_id": "fld_1", "_type": "request_group", "parentId": "wrk_1", "name": "Orders", "description": "All order calls", "metaSortKey": -100, "environment": { "region": "eu" }, "authentication": { "type": "bearer", "token": "{{ _.token }}" } },
+    {
+      "_id": "req_1", "_type": "request", "parentId": "fld_1", "name": "List orders", "method": "GET",
+      "url": "{{ _.baseUrl }}/orders?status=open",
+      "parameters": [ { "name": "page", "value": "1" }, { "name": "debug", "value": "true", "disabled": true } ],
+      "headers": [ { "name": "Accept", "value": "application/json" } ],
+      "authentication": {}, "body": {}, "metaSortKey": -50, "description": "List open orders",
+      "settingStoreCookies": true, "settingSendCookies": true, "settingFollowRedirects": "off"
+    },
+    {
+      "_id": "req_2", "_type": "request", "parentId": "fld_1", "name": "Create order", "method": "POST",
+      "url": "{{ _.baseUrl }}/orders",
+      "body": { "mimeType": "application/json", "text": "{\n  \"sku\": \"{{ _.sku }}\",\n  \"qty\": 2\n}" },
+      "headers": [ { "name": "Content-Type", "value": "application/json" }, { "name": "X-Idempotency", "value": "{% uuid 'v4' %}" } ],
+      "authentication": { "type": "bearer", "token": "{{ _.token }}", "prefix": "Token" },
+      "metaSortKey": -40
+    },
+    {
+      "_id": "req_3", "_type": "request", "parentId": "fld_1", "name": "Upload invoice", "method": "POST", "url": "{{ _.baseUrl }}/invoices",
+      "body": { "mimeType": "multipart/form-data", "params": [ { "name": "note", "value": "March", "type": "text" }, { "name": "pdf", "type": "file", "fileName": "/tmp/invoice.pdf", "value": "" } ] },
+      "headers": [], "authentication": { "type": "basic", "username": "{{ _.auth.user }}", "password": "{{ _.auth.pass }}" }, "metaSortKey": -30
+    },
+    {
+      "_id": "req_4", "_type": "request", "parentId": "wrk_1", "name": "Token", "method": "POST", "url": "https://auth.example.com/oauth/token",
+      "body": { "mimeType": "application/x-www-form-urlencoded", "params": [ { "name": "grant_type", "value": "client_credentials" }, { "name": "scope", "value": "orders" } ] },
+      "headers": [ { "name": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+      "authentication": { "type": "oauth2", "grantType": "client_credentials", "accessTokenUrl": "https://auth.example.com/oauth/token", "clientId": "orders-app", "clientSecret": "{{ _.clientSecret }}", "scope": "orders" },
+      "metaSortKey": -10
+    },
+    {
+      "_id": "req_5", "_type": "request", "parentId": "wrk_1", "name": "Gql", "method": "POST", "url": "{{ _.baseUrl }}/graphql",
+      "body": { "mimeType": "application/graphql", "text": "{\"query\":\"{ orders { id } }\"}" },
+      "headers": [ { "name": "Content-Type", "value": "application/json" } ],
+      "authentication": { "type": "hawk", "id": "x", "key": "y" }, "metaSortKey": -5
+    },
+    { "_id": "greq_1", "_type": "grpc_request", "parentId": "wrk_1", "name": "gRPC call", "url": "grpc://localhost:50051" },
+    { "_id": "spec_1", "_type": "api_spec", "parentId": "wrk_1", "fileName": "orders.yaml", "contents": "openapi: 3.0.0" }
+  ]
+}

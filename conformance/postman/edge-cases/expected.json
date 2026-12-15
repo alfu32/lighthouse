@@ -1,0 +1,221 @@
+{
+  "format": "postman-collection",
+  "collection": {
+    "name": "Edge cases",
+    "root": {
+      "name": "Edge cases",
+      "description": null,
+      "seq": null,
+      "items": [
+        {
+          "type": "folder",
+          "name": "Outer",
+          "description": null,
+          "seq": null,
+          "items": [
+            {
+              "type": "folder",
+              "name": "Inner",
+              "description": null,
+              "seq": null,
+              "items": [
+                {
+                  "type": "request",
+                  "request": {
+                    "format": 1,
+                    "name": "Deep request",
+                    "protocol": "http",
+                    "http": {
+                      "method": "PUT",
+                      "url": "https://api.example.com:8443/v1/things",
+                      "headers": [],
+                      "query": [
+                        {
+                          "key": "q",
+                          "value": "",
+                          "enabled": true,
+                          "secret": false
+                        }
+                      ],
+                      "pathParams": [],
+                      "body": {
+                        "type": "text",
+                        "contentType": "application/xml",
+                        "content": "<a/>"
+                      },
+                      "options": {
+                        "followRedirects": false,
+                        "maxRedirects": 3,
+                        "timeoutMs": null,
+                        "verifyTls": false,
+                        "proxy": null
+                      }
+                    },
+                    "auth": {
+                      "type": "inherit"
+                    },
+                    "vars": [],
+                    "scripts": {
+                      "pre": "// external",
+                      "post": null,
+                      "tests": null
+                    },
+                    "assertions": [],
+                    "docs": null
+                  },
+                  "examples": [],
+                  "seq": null
+                }
+              ],
+              "headers": [],
+              "auth": {
+                "type": "inherit"
+              },
+              "scripts": {
+                "pre": null,
+                "post": null,
+                "tests": null
+              },
+              "vars": []
+            }
+          ],
+          "headers": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": []
+        },
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "Binary upload",
+            "protocol": "http",
+            "http": {
+              "method": "POST",
+              "url": "https://example.com/blob",
+              "headers": [],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "file",
+                "path": "/data/blob.bin"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "inherit"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": null
+        },
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "Unknown body",
+            "protocol": "http",
+            "http": {
+              "method": "POST",
+              "url": "https://example.com/x",
+              "headers": [],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "none"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "inherit"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": null
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": []
+    }
+  },
+  "environments": [],
+  "diagnostics": [
+    {
+      "severity": "INFO",
+      "where": "Edge cases/Outer/Inner/Deep request",
+      "message": "URL fragment '#frag' dropped (never sent on the wire)"
+    },
+    {
+      "severity": "WARNING",
+      "where": "Edge cases/Outer/Inner/Deep request",
+      "message": "request property 'certificate' is not supported and was ignored"
+    },
+    {
+      "severity": "WARNING",
+      "where": "Edge cases/Outer/Inner/Deep request",
+      "message": "protocolProfileBehavior settings [disableBodyPruning] are not supported and were ignored"
+    },
+    {
+      "severity": "WARNING",
+      "where": "Edge cases/Outer/Inner/Deep request",
+      "message": "disabled 'prerequest' script dropped"
+    },
+    {
+      "severity": "WARNING",
+      "where": "Edge cases/Outer/Inner/Deep request",
+      "message": "'prerequest' script references an external source; not imported"
+    },
+    {
+      "severity": "WARNING",
+      "where": "Edge cases/Neither folder nor request",
+      "message": "item has neither 'item' nor 'request'; skipped"
+    },
+    {
+      "severity": "WARNING",
+      "where": "Edge cases/Unknown body",
+      "message": "body mode 'mystery' is not supported; body ignored"
+    }
+  ]
+}

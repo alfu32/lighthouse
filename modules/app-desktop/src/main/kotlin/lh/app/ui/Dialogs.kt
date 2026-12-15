@@ -1,0 +1,279 @@
+package lh.app.ui
+
+import lh.app.vm.AppController
+import lh.app.vm.CommandPaletteModel
+import lh.app.vm.ImportTarget
+import lh.model.Environment
+import lh.model.KeyValue
+import java.awt.BorderLayout
+import java.awt.Dimension
+import java.awt.FlowLayout
+import java.awt.GridBagConstraints
+import java.awt.GridBagLayout
+import java.awt.Insets
+import java.awt.Window
+import java.awt.event.KeyAdapter
+import java.awt.event.KeyEvent
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
+import java.nio.file.Path
+import javax.swing.BorderFactory
+import javax.swing.ButtonGroup
+import javax.swing.DefaultListCellRenderer
+import javax.swing.DefaultListModel
+import javax.swing.JButton
+import javax.swing.JComboBox
+import javax.swing.JDialog
+import javax.swing.JFileChooser
+import javax.swing.JLabel
+import javax.swing.JList
+import javax.swing.JOptionPane
+import javax.swing.JPanel
+import javax.swing.JRadioButton
+import javax.swing.JScrollPane
+import javax.swing.JSplitPane
+import javax.swing.JTextArea
+import javax.swing.JTextField
+import javax.swing.ListSelectionModel
+import javax.swing.SwingUtilities
+import javax.swing.event.DocumentEvent
+import javax.swing.event.DocumentListener
+
+/** Environment manager (FR-ENV-02/03): list on the left, variables with a secret flag on the right. */
+class EnvironmentsDialog(owner: Window?, private val controller: AppController, private val root: Path) : JDialog(owner, "Environments", ModalityType.APPLICATION_MODAL) {
+    private val names = DefaultListModel<String>()
+    private val list = JList(names).apply { selectionMode = ListSelectionModel.SINGLE_SELECTION }
+    private val table = KeyValueTable(showSecret = true, keyHeader = "Variable")
+    private val note = JLabel(" ")
+    private val pending = LinkedHashMap<String, List<KeyValue>>()
+    private var loading = false
+    private var selected: String? = null
+
+    init {
+        val ws = controller.workspace
+        (ws.collection(root)?.environments.orEmpty() + pending.keys).distinct().forEach(names::addElement)
+        table.onChange = { rows -> if (!loading) selected?.let { pending[it] = rows } }
+        list.addListSelectionListener { if (!it.valueIsAdjusting) select(list.selectedValue) }
+
+        val left = JPanel(BorderLayout()).apply {
+            add(JScrollPane(list), BorderLayout.CENTER)
+            add(JPanel(FlowLayout(FlowLayout.LEFT, 4, 4)).apply {
+                add(JButton("New").apply { addActionListener { create() } })
+                add(JButton("Delete").apply { addActionListener { delete() } })
+            }, BorderLayout.SOUTH)
+            preferredSize = Dimension(200, 300)
+        }
+        val right = JPanel(BorderLayout()).apply { add(note, BorderLayout.NORTH); add(table, BorderLayout.CENTER) }
+        contentPane.add(JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, right).apply { dividerLocation = 200 }, BorderLayout.CENTER)
+        contentPane.add(JPanel(FlowLayout(FlowLayout.RIGHT)).apply {
+            add(JButton("Save").apply { addActionListener { save() } })
+            add(JButton("Close").apply { addActionListener { dispose() } })
+        }, BorderLayout.SOUTH)
+        size = Dimension(820, 460)
+        setLocationRelativeTo(owner)
+        val active = controller.workspace.activeEnvironmentName(root)
+        if (active != null) list.setSelectedValue(active, true) else if (names.size() > 0) list.selectedIndex = 0
+    }
+
+    private fun select(name: String?) {
+        selected = name
+        loading = true
+        try {
+            if (name == null) { table.setRows(emptyList()); note.text = " "; return }
+            val rows = pending[name] ?: runCatching {
+                val loaded = controller.workspace.envRepo.load(root, name)
+                note.text = when {
+                    loaded.secretsLocked -> "Secret values are locked: no master key available (set LH_MASTER_KEY)."
+                    loaded.plaintextSecrets.isNotEmpty() -> "Secrets stored in plain text in the file: ${loaded.plaintextSecrets.joinToString()} (saving moves them to the encrypted file)."
+                    else -> " "
+                }
+                loaded.environment.vars
+            }.getOrDefault(emptyList())
+            if (pending[name] == null) note.text = note.text.ifBlank { " " }
+            table.setRows(rows)
+        } finally { loading = false }
+    }
+
+    private fun create() {
+        val name = (JOptionPane.showInputDialog(this, "Environment name:", "New environment", JOptionPane.PLAIN_MESSAGE) as? String)?.trim().orEmpty()
+        if (name.isEmpty() || names.contains(name)) return
+        pending[name] = emptyList()
+        names.addElement(name)
+        list.setSelectedValue(name, true)
+    }
+
+    private fun delete() {
+        val name = list.selectedValue ?: return
+        if (JOptionPane.showConfirmDialog(this, "Delete environment '$name'?", "Delete", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return
+        runCatching { controller.workspace.envRepo.delete(root, name) }
+        pending.remove(name)
+        names.removeElement(name)
+        controller.workspace.refreshEnvironments(root)
+        controller.persistSession()
+    }
+
+    private fun save() {
+        val errors = mutableListOf<String>()
+        for ((name, vars) in pending.toMap()) {
+            try {
+                controller.workspace.envRepo.save(root, Environment(name, vars))
+                pending.remove(name)
+            } catch (e: Exception) { errors += "$name: ${e.message}" }
+        }
+        controller.workspace.refreshEnvironments(root)
+        controller.persistSession()
+        if (errors.isNotEmpty()) JOptionPane.showMessageDialog(this, errors.joinToString("\n"), "Could not save", JOptionPane.ERROR_MESSAGE)
+        else note.text = "Saved."
+    }
+}
+
+/** Import wizard (FR-WS-09, FR-WS-11): pick a file or folder, choose the target, read the diagnostics. */
+class ImportDialog(owner: Window?, private val controller: AppController, defaultRoot: Path?) : JDialog(owner, "Import", ModalityType.APPLICATION_MODAL) {
+    private val source = JTextField(46)
+    private val detected = JLabel(" ")
+    private val newRadio = JRadioButton("New collection in folder:", defaultRoot == null)
+    private val existingRadio = JRadioButton("Into an open collection:", defaultRoot != null)
+    private val newDir = JTextField(36)
+    private val existing = JComboBox<Path>().apply {
+        controller.workspace.collections.value.forEach { addItem(it.root) }
+        defaultRoot?.let { selectedItem = it.toAbsolutePath().normalize() }
+        renderer = object : DefaultListCellRenderer() {
+            override fun getListCellRendererComponent(l: JList<*>, v: Any?, i: Int, sel: Boolean, foc: Boolean) =
+                super.getListCellRendererComponent(l, (v as? Path)?.let { controller.workspace.collection(it)?.name ?: it.toString() }, i, sel, foc)
+        }
+    }
+    private val report = JTextArea(10, 60).apply { isEditable = false; font = Themes.monospace(12) }
+    private val importButton = JButton("Import")
+
+    init {
+        ButtonGroup().also { it.add(newRadio); it.add(existingRadio) }
+        val form = JPanel(GridBagLayout()).apply { border = BorderFactory.createEmptyBorder(10, 10, 4, 10) }
+        fun row(y: Int, left: java.awt.Component?, mid: java.awt.Component, right: java.awt.Component? = null) {
+            left?.let { form.add(it, GridBagConstraints().apply { gridx = 0; gridy = y; anchor = GridBagConstraints.WEST; insets = Insets(3, 3, 3, 8) }) }
+            form.add(mid, GridBagConstraints().apply { gridx = 1; gridy = y; weightx = 1.0; fill = GridBagConstraints.HORIZONTAL; insets = Insets(3, 3, 3, 3) })
+            right?.let { form.add(it, GridBagConstraints().apply { gridx = 2; gridy = y; insets = Insets(3, 3, 3, 3) }) }
+        }
+        row(0, JLabel("File or folder:"), source, JButton("Browse…").apply { addActionListener { browseSource() } })
+        row(1, null, detected)
+        row(2, newRadio, newDir, JButton("Browse…").apply { addActionListener { browseDir() } })
+        row(3, existingRadio, existing)
+        contentPane.add(form, BorderLayout.NORTH)
+        contentPane.add(JScrollPane(report).apply { border = BorderFactory.createTitledBorder("Report") }, BorderLayout.CENTER)
+        contentPane.add(JPanel(FlowLayout(FlowLayout.RIGHT)).apply {
+            add(JLabel("Supports Postman, Insomnia, Bruno and cURL.").apply { foreground = Themes.muted() })
+            add(importButton.apply { addActionListener { runImport() } })
+            add(JButton("Close").apply { addActionListener { dispose() } })
+        }, BorderLayout.SOUTH)
+        source.document.addDocumentListener(object : DocumentListener {
+            override fun insertUpdate(e: DocumentEvent) = detect()
+            override fun removeUpdate(e: DocumentEvent) = detect()
+            override fun changedUpdate(e: DocumentEvent) = detect()
+        })
+        pack(); setLocationRelativeTo(owner)
+    }
+
+    private fun detect() {
+        val p = runCatching { Path.of(source.text.trim()) }.getOrNull()
+        val name = p?.takeIf { java.nio.file.Files.exists(it) }?.let { controller.detectImport(it) }
+        detected.text = if (source.text.isBlank()) " " else name?.let { "Detected: $it" } ?: "Format not recognised"
+        if (name != null && newDir.text.isBlank() && p != null) newDir.text = (p.parent ?: p).resolve(p.fileName.toString().substringBeforeLast('.') + "-lighthouse").toString()
+    }
+
+    private fun browseSource() {
+        val fc = JFileChooser().apply { fileSelectionMode = JFileChooser.FILES_AND_DIRECTORIES }
+        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) source.text = fc.selectedFile.absolutePath
+    }
+
+    private fun browseDir() {
+        val fc = JFileChooser().apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY }
+        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) newDir.text = fc.selectedFile.absolutePath
+    }
+
+    private fun runImport() {
+        val src = runCatching { Path.of(source.text.trim()) }.getOrNull()
+        if (src == null || !java.nio.file.Files.exists(src)) { report.text = "Choose an existing file or folder."; return }
+        val target = if (newRadio.isSelected) {
+            if (newDir.text.isBlank()) { report.text = "Choose the folder for the new collection."; return }
+            ImportTarget.NewCollection(Path.of(newDir.text.trim()))
+        } else {
+            val root = existing.selectedItem as? Path ?: run { report.text = "No collection is open."; return }
+            ImportTarget.IntoExisting(root)
+        }
+        importButton.isEnabled = false
+        report.text = "Importing…"
+        Thread {
+            val text = try {
+                val out = controller.importFrom(src, target)
+                buildString {
+                    appendLine(if (out.root == null) "Nothing was imported." else "Imported ${out.requests} requests, ${out.folders} folders, ${out.environments} environments into ${out.root}.")
+                    out.messages.forEach { appendLine(it) }
+                }
+            } catch (e: Exception) { "Import failed: ${e.message}" }
+            SwingUtilities.invokeLater { report.text = text; report.caretPosition = 0; importButton.isEnabled = true }
+        }.apply { isDaemon = true; name = "lh-import" }.start()
+    }
+}
+
+/** Ctrl+K palette (FR-UI-02): type to filter, arrows to move, Enter to run, Esc to close. */
+class CommandPaletteDialog(owner: Window?, private val model: CommandPaletteModel) : JDialog(owner, "Command palette", ModalityType.APPLICATION_MODAL) {
+    private val input = JTextField().apply { putClientProperty("JTextField.placeholderText", "Type a command or request name…") }
+    private val items = DefaultListModel<lh.app.vm.Command>()
+    private val list = JList(items).apply { selectionMode = ListSelectionModel.SINGLE_SELECTION; visibleRowCount = 10 }
+
+    init {
+        isUndecorated = true
+        rootPane.border = BorderFactory.createLineBorder(Themes.muted())
+        list.cellRenderer = object : DefaultListCellRenderer() {
+            override fun getListCellRendererComponent(l: JList<*>, v: Any?, i: Int, sel: Boolean, foc: Boolean): java.awt.Component {
+                val c = super.getListCellRendererComponent(l, v, i, sel, foc) as JLabel
+                (v as? lh.app.vm.Command)?.let { cmd ->
+                    val cat = if (cmd.category.isNotEmpty()) "<span style='color:gray'>${cmd.category}: </span>" else ""
+                    val key = cmd.shortcut?.let { "&nbsp;&nbsp;<span style='color:gray'>$it</span>" } ?: ""
+                    c.text = "<html>$cat${cmd.title.replace("<", "&lt;")}$key</html>"
+                }
+                c.border = BorderFactory.createEmptyBorder(3, 8, 3, 8)
+                return c
+            }
+        }
+        contentPane.add(input.apply { border = BorderFactory.createEmptyBorder(8, 10, 8, 10) }, BorderLayout.NORTH)
+        contentPane.add(JScrollPane(list), BorderLayout.CENTER)
+        input.document.addDocumentListener(object : DocumentListener {
+            override fun insertUpdate(e: DocumentEvent) = refresh()
+            override fun removeUpdate(e: DocumentEvent) = refresh()
+            override fun changedUpdate(e: DocumentEvent) = refresh()
+        })
+        input.addKeyListener(object : KeyAdapter() {
+            override fun keyPressed(e: KeyEvent) {
+                when (e.keyCode) {
+                    KeyEvent.VK_DOWN -> move(1)
+                    KeyEvent.VK_UP -> move(-1)
+                    KeyEvent.VK_ENTER -> run()
+                    KeyEvent.VK_ESCAPE -> dispose()
+                }
+            }
+        })
+        list.addMouseListener(object : MouseAdapter() { override fun mouseClicked(e: MouseEvent) { if (e.clickCount >= 1) run() } })
+        refresh()
+        size = Dimension(620, 340)
+        setLocationRelativeTo(owner)
+        owner?.let { setLocation(it.x + (it.width - width) / 2, it.y + 80) }
+    }
+
+    private fun refresh() {
+        items.clear()
+        model.filter(input.text).forEach(items::addElement)
+        if (items.size() > 0) list.selectedIndex = 0
+    }
+
+    private fun move(d: Int) {
+        if (items.isEmpty) return
+        list.selectedIndex = (list.selectedIndex + d).coerceIn(0, items.size() - 1)
+        list.ensureIndexIsVisible(list.selectedIndex)
+    }
+
+    private fun run() {
+        val c = list.selectedValue ?: return
+        dispose()
+        SwingUtilities.invokeLater { c.action() }
+    }
+}

@@ -1,0 +1,226 @@
+{
+  "format": "insomnia",
+  "collection": {
+    "name": "Billing API",
+    "root": {
+      "name": "Billing API",
+      "description": null,
+      "seq": null,
+      "items": [
+        {
+          "type": "folder",
+          "name": "Invoices",
+          "description": "Invoice endpoints",
+          "seq": null,
+          "items": [
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "List invoices",
+                "protocol": "http",
+                "http": {
+                  "method": "GET",
+                  "url": "{{baseUrl}}/invoices",
+                  "headers": [
+                    {
+                      "key": "Accept",
+                      "value": "application/json",
+                      "enabled": true,
+                      "secret": false
+                    }
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "50",
+                      "enabled": true,
+                      "secret": false
+                    },
+                    {
+                      "key": "cursor",
+                      "value": "",
+                      "enabled": false,
+                      "secret": false
+                    }
+                  ],
+                  "pathParams": [],
+                  "body": {
+                    "type": "none"
+                  },
+                  "options": {
+                    "followRedirects": true,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "bearer",
+                  "token": "{{token}}"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": null,
+                  "post": null,
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": null
+            },
+            {
+              "type": "request",
+              "request": {
+                "format": 1,
+                "name": "Create invoice",
+                "protocol": "http",
+                "http": {
+                  "method": "POST",
+                  "url": "{{baseUrl}}/invoices",
+                  "headers": [],
+                  "query": [],
+                  "pathParams": [],
+                  "body": {
+                    "type": "text",
+                    "contentType": "application/json",
+                    "content": "{\n  \"customer\": \"{{customerId}}\",\n  \"amount\": 1200\n}"
+                  },
+                  "options": {
+                    "followRedirects": null,
+                    "maxRedirects": null,
+                    "timeoutMs": null,
+                    "verifyTls": null,
+                    "proxy": null
+                  }
+                },
+                "auth": {
+                  "type": "inherit"
+                },
+                "vars": [],
+                "scripts": {
+                  "pre": "insomnia.variables.set(\"now\", Date.now());",
+                  "post": "insomnia.test(\"created\", () => insomnia.expect(insomnia.response.code).to.eql(201));",
+                  "tests": null
+                },
+                "assertions": [],
+                "docs": null
+              },
+              "examples": [],
+              "seq": null
+            }
+          ],
+          "headers": [
+            {
+              "key": "X-Tenant",
+              "value": "{{tenant}}",
+              "enabled": true,
+              "secret": false
+            }
+          ],
+          "auth": {
+            "type": "inherit"
+          },
+          "scripts": {
+            "pre": null,
+            "post": null,
+            "tests": null
+          },
+          "vars": []
+        },
+        {
+          "type": "request",
+          "request": {
+            "format": 1,
+            "name": "Health",
+            "protocol": "http",
+            "http": {
+              "method": "GET",
+              "url": "{{baseUrl}}/health",
+              "headers": [],
+              "query": [],
+              "pathParams": [],
+              "body": {
+                "type": "none"
+              },
+              "options": {
+                "followRedirects": null,
+                "maxRedirects": null,
+                "timeoutMs": null,
+                "verifyTls": null,
+                "proxy": null
+              }
+            },
+            "auth": {
+              "type": "apikey",
+              "name": "X-Api-Key",
+              "value": "{{apiKey}}",
+              "location": "header"
+            },
+            "vars": [],
+            "scripts": {
+              "pre": null,
+              "post": null,
+              "tests": null
+            },
+            "assertions": [],
+            "docs": null
+          },
+          "examples": [],
+          "seq": null
+        }
+      ],
+      "headers": [],
+      "auth": {
+        "type": "inherit"
+      },
+      "scripts": {
+        "pre": null,
+        "post": null,
+        "tests": null
+      },
+      "vars": [
+        {
+          "key": "baseUrl",
+          "value": "https://billing.example.com",
+          "enabled": true,
+          "secret": false
+        },
+        {
+          "key": "tenant",
+          "value": "acme",
+          "enabled": true,
+          "secret": false
+        }
+      ]
+    }
+  },
+  "environments": [
+    {
+      "name": "Staging",
+      "vars": [
+        {
+          "key": "baseUrl",
+          "value": "https://staging.billing.example.com",
+          "enabled": true,
+          "secret": false
+        }
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "severity": "INFO",
+      "where": "Billing API/Invoices/List invoices",
+      "message": "request settings rebuildPath=false, cookies.store=false are not modeled and were not imported"
+    },
+    {
+      "severity": "INFO",
+      "where": "Billing API",
+      "message": "base environment variables became collection variables; sub-environments overlay them"
+    }
+  ]
+}

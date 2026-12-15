@@ -1,0 +1,17 @@
+pluginManagement {
+    includeBuild("build-logic")
+    repositories { gradlePluginPortal(); mavenCentral() }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories { mavenCentral() }
+}
+rootProject.name = "lighthouse"
+enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
+
+val modules = listOf(
+    "core-model", "core-vars", "storage", "native-bridge", "script-quickjs",
+    "http-engine", "runner", "importers", "mock-engine", "cli",
+    "core-auth", "reporters", "lh-editor", "app-desktop", "secrets-keepass",
+)
+modules.forEach { include(it); project(":$it").projectDir = file("modules/$it") }

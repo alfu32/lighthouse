@@ -1,0 +1,329 @@
+# 02 — Functional Specification
+
+Priority: **P0** must ship in the stated release, **P1** should, **P2** nice-to-have.
+Release: R1 / R2 / R3 (see 01 §7). Every requirement is testable; acceptance criteria (AC) are given for the critical ones.
+
+## 1. Workspace, collections, file format (FR-WS)
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-WS-01 | A **workspace** is a folder. A **collection** is a sub-folder containing `lighthouse.yaml` (collection config) and request files. Nested folders are supported. | P0 | R1 |
+| FR-WS-02 | One request = one human-readable YAML file (`*.req.yaml`), stable key order, no volatile fields (timestamps, ids) so Git diffs are minimal. | P0 | R1 |
+| FR-WS-03 | Saves are atomic (write temp + rename); the app never leaves a half-written file. File watcher reloads external changes (e.g. after `git pull`) and prompts on conflict with unsaved edits. | P0 | R1 |
+| FR-WS-04 | Ordering of requests/folders is stored in folder metadata (`_folder.yaml`) with explicit `seq`, tolerant to merge conflicts. | P1 | R1 |
+| FR-WS-05 | Folder-level and collection-level inheritance of: auth, headers, variables, scripts, base URL. | P0 | R1 |
+| FR-WS-06 | Request **examples** (saved responses) stored beside the request; used by mocks and docs. | P1 | R1 |
+| FR-WS-07 | Format is versioned (`format: 1`); migrations are automatic and one-way with backup. | P0 | R1 |
+| FR-WS-08 | Multiple collections open at once; recent list; workspace search (name, URL, body text). | P0 | R1 |
+| FR-WS-09 | Import: Postman v2.0/2.1, Postman environments, Insomnia v4/v5 (+ env), Bruno (`.bru` folders), cURL, plain text URL list. Export: Postman v2.1, Bruno, OpenAPI (best effort), cURL. | P0 | R1 |
+| FR-WS-10 | Import: OpenAPI 3.x/Swagger 2, HAR, WSDL, `.proto`, GraphQL SDL. | P1 | R2 |
+| FR-WS-11 | Import produces a report listing unsupported constructs; nothing is silently dropped. | P0 | R1 |
+
+AC (FR-WS-09): importing the conformance corpus yields collections where each request, when sent against the recorded echo server, produces byte-identical request payloads to the originals.
+
+## 2. HTTP request editing and execution (FR-HTTP)
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-HTTP-01 | Methods: standard + custom. URL with path params (`:id`, `{{var}}`), query table with enable/disable per row. | P0 | R1 |
+| FR-HTTP-02 | Headers table with autocompletion, enable/disable, inherited headers shown read-only, computed headers preview. | P0 | R1 |
+| FR-HTTP-03 | Body types: none, JSON, XML, text, form-urlencoded, multipart (files), binary file, GraphQL, raw with content-type. | P0 | R1 |
+| FR-HTTP-04 | HTTP/1.1 and HTTP/2; redirects (follow, max, preserve method), timeouts (connect/read/total), keep-alive, gzip/br/deflate decoding. | P0 | R1 |
+| FR-HTTP-05 | TLS: verify toggle, custom CA bundle, client certificates (PEM/PKCS12) per host, TLS version/cipher options. | P0 | R1 |
+| FR-HTTP-06 | Proxy: system, manual (HTTP/SOCKS), per-collection, no-proxy list, proxy auth. | P0 | R1 |
+| FR-HTTP-07 | Cookie jar per workspace with UI, domain/path rules, import/export, scripts access. | P0 | R1 |
+| FR-HTTP-08 | Response viewer: pretty/raw/preview (HTML, image, PDF text), JSON/XML tree with fold, search, JSONPath/XPath/JMESPath filter, size/time/timing breakdown (DNS, connect, TLS, TTFB, download), headers, cookies, redirect chain. | P0 | R1 |
+| FR-HTTP-09 | Large bodies: stream to disk above a threshold (default 10 MB), virtualized viewer, "save as". | P1 | R1 |
+| FR-HTTP-10 | History of sent requests (SQLite), searchable, restorable, size-capped with retention policy. | P1 | R1 |
+| FR-HTTP-11 | Cancel in-flight requests; concurrent requests across tabs. | P0 | R1 |
+| FR-HTTP-12 | Request chaining via variables or `lh.sendRequest(...)` in scripts. | P0 | R1 |
+| FR-HTTP-13 | HTTP/3 (QUIC) as an option when the engine supports it. | P2 | R3 |
+| FR-HTTP-14 | Request diff: compare two responses or a response against a saved example. | P2 | R2 |
+
+## 3. Variables, environments, secrets (FR-ENV)
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-ENV-01 | Scopes (low→high precedence): global, collection, environment, folder, request, runtime (script-set), iteration data. `{{var}}` interpolation everywhere (URL, headers, body, auth, scripts via API). | P0 | R1 |
+| FR-ENV-02 | Environments are files in the collection (`environments/*.env.yaml`); switching is instant; a "no environment" state is valid. | P0 | R1 |
+| FR-ENV-03 | **Secret variables**: values are never written to tracked files; stored in a local, git-ignored `*.secrets` file encrypted with a key held in the OS keystore (fallback: passphrase). Placeholder entries (names only) are committed. | P0 | R1 |
+| FR-ENV-04 | Dynamic variables (`{{$guid}}`, `{{$timestamp}}`, `{{$randomInt}}`, faker-style set), compatible with Postman names. | P0 | R1 |
+| FR-ENV-05 | Variable hover shows resolved value and source scope; unresolved variables highlighted. | P1 | R1 |
+| FR-ENV-06 | Environment variables from OS env (`{{process.env.NAME}}`) and `.env` files, opt-in per collection. | P1 | R1 |
+| FR-ENV-07 | External secret providers (Vault, AWS/GCP/Azure secrets managers, 1Password CLI). Pluggable provider SPI. | P2 | R3 |
+| FR-ENV-08 | **KeePass (KDBX 3.1 and 4.x) as a native secret source.** A collection/environment can bind a `.kdbx` file (path relative to the workspace or absolute; never copied into the repo by the app). Variables resolve from entries via references such as `{{kp:Group/Sub/Entry}}` (password), `{{kp:Group/Entry#UserName}}`, `{{kp:Group/Entry#URL}}`, `{{kp:Group/Entry#CustomField}}`, or by entry UUID. Secrets resolved this way are marked secret (masked, redacted, never written to tracked files, reports or history). | P0 | R1 |
+| FR-ENV-09 | Unlock: master password and/or key file (and Windows-account key is out of scope). GUI prompts once per session and holds the key in memory only, with idle auto-lock; CLI/CI reads password from `LH_KEEPASS_PASSWORD` or `--keepass-password-stdin`/file, key file from `--keepass-keyfile`. Never persist the master password; never write decrypted data to disk. | P0 | R1 |
+| FR-ENV-10 | **Direct editing**: browse groups/entries in a KeePass panel, create/update/delete entries and custom fields, save back to the `.kdbx` (atomic write with `.bak`, preserves unknown XML/attachments/history/icons, KDBX 4 ciphers: AES, ChaCha20, Twofish; KDFs: AES-KDF, Argon2d/2id). Detect external modification (file changed since open) and refuse blind overwrite. | P1 | R1 |
+| FR-ENV-11 | Write-back from flows: OAuth tokens/refresh tokens (FR-OAUTH-05) and script-set secrets can optionally be stored into a chosen KeePass entry instead of the app token store. | P1 | R2 |
+| FR-ENV-12 | Import `.kdbx` entries into a collection's environment as secret placeholders (names only committed); CSV/XML KeePass export import. KeePassXC browser/auto-type features are out of scope. | P2 | R2 |
+
+## 4. Authentication (FR-AUTH)
+
+Types: None, Inherit, Basic, Bearer, API key (header/query/cookie), Digest, OAuth 1.0a, **OAuth 2.0**, **OpenID Connect**, AWS Signature v4, NTLM, Hawk, JWT bearer (sign with HS/RS/ES key), mTLS (via FR-HTTP-05), custom (script).
+
+### 4.1 OAuth 2.0 / OIDC (FR-OAUTH)
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-OAUTH-01 | Grants: authorization code (+PKCE S256/plain), client credentials, resource owner password (flagged deprecated), implicit (flagged deprecated), device authorization (RFC 8628), refresh token, token exchange (RFC 8693), JWT bearer assertion (RFC 7523). | P0 (all but token exchange P1) | R1 |
+| FR-OAUTH-02 | **OIDC discovery**: given an issuer URL fetch `/.well-known/openid-configuration` (and OAuth AS metadata RFC 8414 fallback); auto-fill endpoints, supported scopes/grants/algs; refresh cached metadata on demand. | P0 | R1 |
+| FR-OAUTH-03 | Authorization code flow opens the **system browser**; redirect captured by a loopback listener (`http://127.0.0.1:{port}/callback`, random or fixed port) or a manual "paste redirected URL" fallback (for headless/CI use). | P0 | R1 |
+| FR-OAUTH-04 | Client authentication: `client_secret_basic`, `client_secret_post`, `private_key_jwt`, `client_secret_jwt`, `none`, mTLS (RFC 8705). | P0 (jwt variants P1) | R1 |
+| FR-OAUTH-05 | Token manager: store access/refresh/id tokens per (collection, config, user); auto-refresh before expiry (skew configurable); manual refresh/clear; secrets stored per FR-ENV-03. | P0 | R1 |
+| FR-OAUTH-06 | **Token inspector**: decode JWT header/claims, show exp/nbf/iat as human time, validate signature via JWKS (discovered), validate `iss`, `aud`, `nonce`, `at_hash`/`c_hash` for ID tokens. | P0 | R1 |
+| FR-OAUTH-07 | OIDC: nonce/state handling, `userinfo` call, `end_session` logout, `prompt`/`login_hint`/`acr_values`/`max_age` params, request objects (JAR) optional. | P1 | R1 |
+| FR-OAUTH-08 | Extra token/authorize params (audience, resource, custom), custom headers, scope picker from discovery. | P0 | R1 |
+| FR-OAUTH-09 | DPoP (RFC 9449) and PAR (RFC 9126). | P2 | R3 |
+| FR-OAUTH-10 | **Headless OAuth**: in CLI, client-credentials/refresh/device flows work unattended; auth-code flow supports pre-seeded refresh token, `--oauth-callback-url` paste, or loopback if a browser is available. | P0 | R1 |
+| FR-OAUTH-11 | Flow trace view: every HTTP exchange of the flow (authorize URL, token request/response) visible and redacted-copyable. | P1 | R1 |
+| FR-OAUTH-12 | Mock IdP (see FR-MOCK-IDP) to test flows without an external provider. | P0 | R2 |
+
+AC (FR-OAUTH-03): with PKCE enabled, the authorize URL contains `code_challenge` and `code_challenge_method=S256`; the token request contains the matching `code_verifier`; the flow completes against the mock IdP in an automated test with a scripted browser client.
+
+## 5. Scripting and tests (FR-JS)
+
+Engine: **QuickJS** (ES2023, modules, promises, async/await) via embedded native library. JavaScriptCore is not used (ADR-003).
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-JS-01 | Script hooks at collection, folder and request level: **pre-request**, **post-response**, **tests**; plus collection `before-all`/`after-all` in runner. Execution order is inherited outer→inner for pre, inner→outer for post. | P0 | R1 |
+| FR-JS-02 | Native API `lh.*`: `lh.request`, `lh.response`, `lh.variables/environment/collectionVariables/globals`, `lh.test(name, fn)`, `lh.expect`, `lh.sendRequest`, `lh.setNextRequest`, `lh.cookies`, `lh.info`, `lh.execution.skipRequest()`. | P0 | R1 |
+| FR-JS-03 | **Compatibility shims** loaded on demand per collection setting: `pm.*` (Postman) and `bru.*`/`req`/`res`/`test`/`expect` (Bruno), and an `insomnia.*` subset. | P0 (pm, bru) / P1 (insomnia) | R1 |
+| FR-JS-04 | Assertion library: Chai `expect/assert/should` bundled; BDD helpers; JSON schema assertion (Ajv); XML assertion. | P0 | R1 |
+| FR-JS-05 | Bundled `require()` modules (offline, pinned): `lodash`, `crypto-js`, `dayjs`, `uuid`, `ajv`, `chai`, `xml2js`-equivalent, `csv-parse`, `cheerio`-like HTML parse (P1), `buffer`, `url`, `querystring`, `atob/btoa`, `TextEncoder/Decoder`, WebCrypto subset (digest, HMAC, RSA/EC sign, AES). User-provided local JS files via `require('./lib.js')` inside the collection folder. | P0 | R1 |
+| FR-JS-06 | Async support: `await lh.sendRequest(...)`, `setTimeout`, `setInterval` (bounded), `fetch`-compatible global backed by the HTTP engine (honors proxy/TLS/cookie settings). | P0 | R1 |
+| FR-JS-07 | Sandbox: no filesystem, process, or raw network access except through explicit APIs; per-script limits (default 30 s CPU/wall, 128 MB heap, 1 MB stack) configurable; infinite loops interrupted and reported with line number. | P0 | R1 |
+| FR-JS-08 | Script console: `console.log/warn/error/table`, shown in a Console pane (GUI) and stdout/JSON (CLI), with source file/line. | P0 | R1 |
+| FR-JS-09 | Script editor: syntax highlight, completion for `lh/pm/bru` APIs, lint errors, "run script only" against last response. | P0 | R1 |
+| FR-JS-10 | Debugging: breakpoints/step is **not** required; `console` + exceptions with stack traces mapped to source. Optional DAP bridge. | P2 | R3 |
+| FR-JS-11 | **Declarative tests**: assertion table (status, header, JSONPath, body contains, response time, schema) usable without writing code. | P0 | R1 |
+| FR-JS-12 | **Automations**: standalone `*.lhs.js` workflow scripts that orchestrate requests/runs (`lh.run(collection, opts)`) runnable via `lh script file.js`. | P1 | R2 |
+| FR-JS-13 | Conformance suite: ≥90% pass vs curated Postman and Bruno script samples (see 01 §4). | P0 | R1 |
+
+## 6. Collection runner and offscreen execution (FR-RUN)
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-RUN-01 | GUI runner: select collection/folder/requests, environment, iterations, delay, stop on failure, persist cookies toggle; live results table, per-request details, re-run failed. | P0 | R1 |
+| FR-RUN-02 | **CLI** `lh run <path> [--env --iterations --data file.csv|json --delay --bail --timeout --reporter --out --var k=v --folder --request --parallel N]`. Exit code 0 pass, 1 test failures, 2 runtime/usage error, 3 config error. | P0 | R1 |
+| FR-RUN-03 | Data-driven: CSV and JSON files map columns to iteration variables; per-iteration environment overrides. | P0 | R1 |
+| FR-RUN-04 | Flow control: `lh.setNextRequest(name|null)`, conditional skip, repeat/loop until condition, ordering by `seq`. | P0 | R1 |
+| FR-RUN-05 | Reporters: console (human), JSON, **JUnit XML**, HTML (self-contained), TAP, GitHub Actions annotations; multiple reporters at once. | P0 (console/JSON/JUnit/HTML) | R1 |
+| FR-RUN-06 | **Offscreen mode**: the whole engine (HTTP, scripts, OAuth, protocols, mocks) runs with no display server (`java.awt.headless=true`; GUI classes never loaded). Same results as GUI. | P0 | R1 |
+| FR-RUN-07 | Secrets in CI: variables from env vars (`LH_SECRET_*`, `--secrets-file`), masked in logs and reports. | P0 | R1 |
+| FR-RUN-08 | Parallel run of independent folders/collections with isolated cookie jars and variable scopes. | P1 | R2 |
+| FR-RUN-09 | Scheduled runs (cron-like) via `lh schedule` daemon or in-app (tray) with notifications and run history. | P2 | R3 |
+| FR-RUN-10 | Performance smoke mode: N virtual users/iterations with latency percentiles (not a load tester). | P2 | R3 |
+| FR-RUN-11 | `lh doctor`: prints JVM, OS/arch, native-library load status and extract path, proxy, cert store; non-zero exit if natives cannot load. | P0 | R1 |
+| FR-RUN-12 | Docker image / `Dockerfile` example and GitHub Actions example documented. | P1 | R1 |
+
+## 7. Mock servers (FR-MOCK)
+
+Run **on-screen** (managed in a Mock panel with live request log) or **offscreen** (`lh mock start|stop|status|logs`, or `lh mock run` foreground).
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-MOCK-01 | A mock is defined in `*.mock.yaml`: port(s), host binding (default `127.0.0.1`), TLS optional, routes. | P0 | R1 |
+| FR-MOCK-02 | Route matching: method, path pattern (`/users/{id}`), query, header, body (JSONPath/regex/schema) conditions, priority ordering. | P0 | R1 |
+| FR-MOCK-03 | Responses: static (status, headers, body), from saved request **examples**, templated (`{{request.path.id}}`, faker, JS expressions), sequence/stateful scenarios, delays (fixed/random), faults (reset, empty, timeout, malformed). | P0 (faults P1) | R1 |
+| FR-MOCK-04 | **JS handlers**: a route may run a QuickJS handler `(req, ctx) => response` with access to a per-mock key-value state and a shared-memory store. | P0 | R1 |
+| FR-MOCK-05 | Generate a mock from an OpenAPI spec (examples/schemas → data) and from a collection's examples. | P1 | R2 |
+| FR-MOCK-06 | **Record & replay / proxy mode**: forward unmatched requests to a real upstream; record to examples; replay offline. | P1 | R2 |
+| FR-MOCK-07 | Live request log with filters, matched/unmatched flag, "create route from this request". | P0 | R1 |
+| FR-MOCK-08 | Hot reload of mock files; port conflict diagnostics. | P0 | R1 |
+| FR-MOCK-09 | Protocol mocks: HTTP/1.1+2 (R1), WebSocket/SSE (R2), gRPC from `.proto` (R2), TCP/UDP scripted (R3), MQTT broker-lite (R3). | P1 | per protocol |
+| FR-MOCK-10 | Control API (`/__lh/…`) for tests: reset state, verify calls, set scenario, inject fault. CLI mirrors it. | P1 | R2 |
+| FR-MOCK-11 | Mock lifecycle usable from the runner: `lh run --with-mock api.mock.yaml` starts it before and stops it after. | P0 | R1 |
+| FR-MOCK-IDP | **Mock IdP**: OIDC discovery, JWKS, `authorize` (simple login page or auto-approve), `token` (all FR-OAUTH-01 grants), `userinfo`, `introspect`, `revoke`, `end_session`. Users from YAML or the Excel Users sheet. Configurable claims, token lifetimes, algs (RS256/ES256/HS256). | P0 | R2 |
+
+### 7.1 Excel-backed mock (FR-XLS) — R2 differentiator
+
+Input: an `.xlsx` workbook used as both **data store and identity/permission model**.
+
+**Required worksheets** (names configurable in `*.mock.yaml`, defaults shown, matched case-insensitively):
+
+| Sheet | Purpose | Columns (row 1 = headers) |
+|---|---|---|
+| `Users` | Identity directory for the mock IdP and API authorization | `id` (unique), `username` (unique), `password` (plain or `{bcrypt}`/`{sha256}` hash), `email`, `roles` (comma list), `enabled` (bool), any extra columns → custom claims |
+| `Access` | N:N mapping of users to worksheets | **Matrix form (canonical):** first column `username`; each further column header is a worksheet name; cell value is a permission string (`R`, `RW`, `RWD`, `*`, blank = none). **Long form (also accepted):** columns `username`, `worksheet`, `permissions`. Format auto-detected. |
+| *every other sheet* | A resource collection ("table") | Row 1 = field names, one row per record; sheet name = resource name |
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-XLS-01 | Worksheets are resolved **by name**, never by position. Missing required sheet or duplicate column ⇒ startup fails with an actionable error listing sheet/column/row. | P0 |
+| FR-XLS-02 | Each data sheet is exposed as REST resource `/{sheet}`: `GET` list (filter `?field=value`, `?q=`, sort `?sort=-field`, paging `?page&size` or `limit/offset`), `GET /{id}`, `POST`, `PUT`, `PATCH`, `DELETE`, bulk `POST /{sheet}:bulk`. ID column = `id` (configurable); auto-generated if blank. | P0 |
+| FR-XLS-03 | Type mapping: number→JSON number, boolean, date/datetime→ISO-8601, text; cells starting with `{`/`[` parsed as JSON when column flagged `json`; formulas are evaluated read-only (cached value); empty→null. Writes preserve column types. | P0 |
+| FR-XLS-04 | **Persistence**: every mutating call is written back to the `.xlsx` (write-through with ≤250 ms debounce, atomic replace, rolling backup `.bak`). In-memory mode available (`persist: false`). | P0 |
+| FR-XLS-05 | External edits to the file (user saves in Excel) hot-reload; if the file is locked by Excel, the mock continues in memory and reconciles on release, with a warning. | P1 |
+| FR-XLS-06 | **Authentication**: requests carry a bearer token (from mock IdP backed by the `Users` sheet), Basic auth against `Users`, or API-key-per-user column. | P0 |
+| FR-XLS-07 | **Authorization**: user may access `/{sheet}` only if `Access` grants it: `R` ⇒ GET, `W` ⇒ POST/PUT/PATCH, `D` ⇒ DELETE. Violations: 401 (no/invalid token), 403 (no permission), 404 (unknown sheet, not leaked for unauthorized users when `hideUnauthorized: true`). Users with `enabled=false` rejected. | P0 |
+| FR-XLS-08 | Row-level scoping (optional): `ownerColumn: owner` restricts rows to those whose column equals the user id/username unless user has role `admin`. | P2 |
+| FR-XLS-09 | Auto-generated OpenAPI 3.1 doc (`/__lh/openapi.json`) and Swagger-style viewer, one path set per accessible sheet; schema inferred from headers and cell types. | P1 |
+| FR-XLS-10 | Offscreen and on-screen: `lh mock run data.xlsx` (zero-config) and GUI wizard with sheet preview and permission matrix viewer. | P0 |
+| FR-XLS-11 | Limits: documented defaults (≤ 50 sheets, ≤ 100k rows/sheet, ≤ 50 MB); streaming read for large files. | P1 |
+| FR-XLS-12 | Concurrency: single writer queue per workbook; reads are snapshot-consistent. | P0 |
+
+AC (FR-XLS-07): given Users `alice, bob`, Access matrix `alice: orders=RW, invoices=R; bob: orders=R`, then `bob` gets 403 on `POST /orders`, 200 on `GET /orders`, 403 (or 404 if hidden) on `GET /invoices`; `alice` gets 403 on `DELETE /orders/1`; mutations by `alice` appear in the `.xlsx` within 1 s.
+
+## 8. Protocols (FR-PROTO)
+
+Common model: a **request** has a `protocol` field; each protocol provides editor, connection/session lifecycle, message log, scripting hooks, and CLI runner support (where meaningful).
+
+| ID | Protocol | Requirements | Pri | Rel |
+|---|---|---|---|---|
+| FR-GQL | **GraphQL** | Query/mutation/subscription editor with variables; introspection or SDL-file schema; schema explorer/docs panel; autocompletion, validation, field hints; operation picker; headers/auth reuse; subscriptions over WS (graphql-transport-ws and legacy) and SSE; file upload spec. | P0 | R2 |
+| FR-GRPC | **gRPC** | Load `.proto` (with import paths) or **server reflection**; service/method tree; unary, server-stream, client-stream, bidi; message JSON editor with schema-based completion; metadata, deadlines, TLS/mTLS; message log with timings; status/trailers; scripts on each message. | P0 | R2 |
+| FR-WS | **WebSocket** | Connect with headers/subprotocols, send text/binary (hex/base64), saved messages, auto-reconnect option, ping/pong, timeline log with filters, compression. | P0 | R2 |
+| FR-SIO | **Socket.IO** | v2/v3/v4 protocols, namespaces, events with ack, auth payload, listeners table, log. | P1 | R3 |
+| FR-SSE | **Server-Sent Events** | Connect (GET/POST), event stream with id/event/data/retry fields, Last-Event-ID resume, filtering, auto-reconnect. | P0 | R2 |
+| FR-SOAP | **SOAP/XML** | WSDL 1.1/2.0 import (operations → requests), envelope builder from XSD with sample generation, WS-Security UsernameToken, MTOM optional, XML pretty/validate, XPath assertions. | P1 | R3 |
+| FR-MQTT | **MQTT** 3.1.1/5 | Connect (TCP/TLS/WS), subscribe with QoS/topics/wildcards, publish with retain/QoS/properties, will, session persistence, message log, payload decoders (JSON/hex/Protobuf). | P1 | R3 |
+| FR-MCP | **MCP** | Connect to MCP servers (stdio **not** spawned unless user opts in explicitly; Streamable HTTP/SSE transports by default); list/call tools, read resources, get prompts; schema-driven argument forms; session log. | P1 | R3 |
+| FR-AI | **LLM APIs** | Provider templates (Anthropic, OpenAI-compatible, Gemini, Ollama), streaming display, message/system/tool editors, token/latency stats, variable-driven prompts, assertion on output; works in runner. | P1 | R3 |
+| FR-NET | **TCP/UDP** | Raw and structured socket requests, multistep negotiation designer, well-known protocol library. Full requirements in §8.1. | P1 | R2 (raw) / R3 (designer, library) |
+
+### 8.1 TCP/UDP: raw, custom and negotiated protocols (FR-NET)
+
+A **socket request** (`*.net.yaml`) is either a **single exchange** or a **session** (multistep negotiation). Collections can mix them, so a binary or text protocol is testable like any REST collection (variables, scripts, assertions, runner, reports, mocks).
+
+**Transports:** TCP, TLS (incl. mTLS, ALPN, SNI, custom CA), STARTTLS upgrade mid-session, UDP unicast/broadcast/multicast, DTLS (P2), Unix domain sockets on Linux/macOS (P2), serial-over-TCP via raw TCP.
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-NET-01 | Single exchange: connect, send payload, read until a **termination rule** (delimiter, byte count, length-prefix, idle timeout, close, regex match, script predicate), close or keep open. | P0 | R2 |
+| FR-NET-02 | Payload editor with views: text, hex dump, base64, structured (see codec). Templating with variables and helper functions: `len()`, `crc16/crc32/adler`, `xor`, `lrc`, `md5/sha*`, `hmac`, `base64`, `hex`, integer packers (u8..u64, BE/LE), varint, ASCII/UTF-16, timestamps, random bytes. | P0 | R2 |
+| FR-NET-03 | **Framing rules** (reusable, per request or per session): delimiter-based, fixed length, length field (offset, size, endianness, adjustment), TLV, STX/ETX with LRC, line-based, "read all until close". Applied to both send and receive for streaming connections. | P0 | R2 |
+| FR-NET-04 | **Codec definitions** (`*.codec.yaml`): declarative binary message layouts (fields: int types, bit flags, enums, strings with encoding/length, arrays, repeated TLVs, conditional fields, checksums, padding, nested structs) with encode (from JSON/YAML) and decode (to JSON) support, plus JS hooks for non-declarative parts. Codec preview shows byte-annotated hex. | P0 | R3 |
+| FR-NET-05 | UDP: send/receive datagrams, response wait window, multiple replies, source-address filter, broadcast/multicast join, TTL, listen mode with datagram log. | P0 | R2 |
+| FR-NET-06 | **Listen/server mode:** open a TCP/UDP listener, log connections and messages, auto-reply by rules or script (usable as a mock, FR-MOCK-09). | P1 | R3 |
+| FR-NET-07 | Connection options: local bind address/port, keep-alive, nodelay, buffer sizes, connect/read timeouts, half-close, source IP selection, IPv4/IPv6, proxy (SOCKS5/HTTP CONNECT). | P1 | R2 |
+| FR-NET-08 | Message log: direction, timestamp, bytes, decoded view (codec), time deltas, hex/ASCII side by side, export (hex dump, pcap-like JSON, Wireshark-importable text hexdump). | P0 | R2 |
+| FR-NET-09 | Assertions on received bytes/fields: equals, contains, regex, field-path (via codec), length, timing, "no data within T", ordering across a session. | P0 | R2 |
+
+#### 8.1.1 Multistep negotiation (FR-NEG)
+
+A **session** (`*.session.yaml`) is a **state machine** describing a negotiation: handshake, authentication, capability exchange, command phase, teardown. Designed visually and in YAML, executable in GUI, CLI runner and mocks (the same definition can run in **client role** or **server role** for mocking a peer).
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-NEG-01 | States, transitions, and steps: `send`, `expect` (with matcher and timeout), `wait`, `upgrade-tls`, `set` (variables), `branch` (conditions on received data/variables), `loop` (repeat until/for N), `call` (reusable sub-sequence), `script` (QuickJS step), `close`, `fail`, `assert`. | P0 | R3 |
+| FR-NEG-02 | **Data flow between steps:** values captured from received messages (regex groups, codec fields, JSONPath, byte offsets) become session variables used in later sends (nonces, session IDs, challenge-response, sequence numbers, counters). | P0 | R3 |
+| FR-NEG-03 | Built-in **security/crypto steps** for challenge-response: HMAC, MD5/SHA digests, CRAM-MD5, SCRAM-SHA-1/256 (as library macros), base64 SASL PLAIN/LOGIN, NTLM message exchange (P2), Diffie-Hellman/ECDH helper, AES/ChaCha helpers in JS. | P1 | R3 |
+| FR-NEG-04 | **Timers & retry semantics:** per-step timeouts, retries with backoff, keepalive/heartbeat steps running concurrently with the main flow, out-of-order/unsolicited message handlers (`on: <matcher> → action`). | P0 | R3 |
+| FR-NEG-05 | **Visual designer:** sequence-diagram view (client ⇄ server lanes) and state-graph view, generated from the YAML and editable; step-by-step debugger (run to step, step over, inspect variables and the last bytes), live trace overlay while running. | P1 | R3 |
+| FR-NEG-06 | **Record-to-session:** capture a live connection (or paste a hexdump/pcap-text) and convert to a draft session; user generalizes fields into variables. | P1 | R3 |
+| FR-NEG-07 | **Server-role execution:** same session in `role: server` replies to a real client (mock), validating the client's side of the negotiation; both roles can run against each other in one process for self-tests. | P1 | R3 |
+| FR-NEG-08 | **Negative testing:** fault injection per step (delay, truncate, corrupt byte at offset, wrong checksum, duplicate, reorder, reset connection, half-close) to test peer robustness. | P2 | R3 |
+| FR-NEG-09 | Session results integrate with runner reports (steps as test cases, durations, transcript attached). | P0 | R3 |
+| FR-NEG-10 | Static validation of a session definition (unreachable states, missing timeouts, undefined variables, deadlock-prone waits) with lint messages. | P1 | R3 |
+
+#### 8.1.2 Well-known protocol library (FR-STD)
+
+Ships as **versioned, editable session/codec templates** (plain files in `library/net/`, overridable per workspace), not hard-coded engines, so users can inspect, fork and extend them. Each template has: connection parameters, negotiation session, command requests, codec(s), assertion samples, and a mock (server-role) counterpart where practical.
+
+| ID | Protocol (standard negotiation) | Included flow | Pri | Rel |
+|---|---|---|---|---|
+| FR-STD-01 | **TLS** | Handshake inspection report (version, cipher, ALPN, cert chain, OCSP stapling, session resumption), probing supported versions/ciphers | P1 | R3 |
+| FR-STD-02 | **SMTP/ESMTP** | Banner, EHLO, STARTTLS, AUTH PLAIN/LOGIN/CRAM-MD5, MAIL/RCPT/DATA, QUIT | P0 | R3 |
+| FR-STD-03 | **POP3, IMAP** | Greeting, CAPA/CAPABILITY, STLS/STARTTLS, auth, list/fetch, logout | P1 | R3 |
+| FR-STD-04 | **FTP/FTPS** | Control-channel login, PASV/EPSV data channel (multi-connection session), LIST/RETR/STOR | P1 | R3 |
+| FR-STD-05 | **Telnet** | Option negotiation (IAC DO/DONT/WILL/WONT, NAWS, TTYPE), login prompts | P1 | R3 |
+| FR-STD-06 | **SSH** (identification + KEXINIT inspection only; no full client) | Banner exchange, algorithm list capture | P2 | R3 |
+| FR-STD-07 | **Redis (RESP2/3)** | HELLO, AUTH, commands, pub/sub streaming | P1 | R3 |
+| FR-STD-08 | **DNS** over UDP/TCP/DoT | Query builder, record types, EDNS0, truncation→TCP fallback, zone transfer probe | P1 | R3 |
+| FR-STD-09 | **NTP, SNTP** | Client request, offset/delay computation | P2 | R3 |
+| FR-STD-10 | **SOCKS4/5, HTTP CONNECT** | Method negotiation, auth, connect/bind/UDP associate | P1 | R3 |
+| FR-STD-11 | **Raw HTTP/1.1** | Hand-built requests, smuggling-style malformed cases for diagnostics | P1 | R3 |
+| FR-STD-12 | **MQTT raw packets** | CONNECT/CONNACK, SUBSCRIBE, PUBLISH at byte level (complements FR-MQTT) | P2 | R3 |
+| FR-STD-13 | **Modbus TCP, OPC UA binary handshake (Hello/Ack), S7comm, DNP3** (industrial, read-only helper set) | MBAP framing, function codes, unit IDs | P2 | R3 |
+| FR-STD-14 | **Syslog (UDP/TCP/TLS), SNMP v1/v2c (v3 P2), TFTP, DHCP (discover/offer inspection), mDNS/SSDP discovery, WOL, Memcached, STUN** | Message builders, parsers, request/response flows | P2 | R3 |
+| FR-STD-15 | **Databases' startup/handshakes** (PostgreSQL startup/SCRAM, MySQL handshake v10) as read-only connectivity probes | Greeting parse, auth negotiation inspection | P2 | R3 |
+| FR-STD-16 | **Template mechanism:** user can publish their own protocol packs (`library/net/<name>/pack.yaml`), versioned and shareable via Git. | P1 | R3 |
+
+AC (FR-NEG-02, FR-STD-02): running the SMTP template against the built-in SMTP session mock (server role) completes `EHLO → STARTTLS → upgrade-tls → EHLO → AUTH PLAIN → MAIL → RCPT → DATA → QUIT`; the runner report lists each step as a test case; a deliberately wrong password makes the AUTH step fail with the received `535` line and the session ends with exit code 1.
+
+AC (FR-NET-03/04): a codec with a length-prefixed TLV message round-trips: decode(encode(x)) == x for 1,000 randomized property-test inputs and encodes byte-identical to the golden hexdump.
+
+Cross-cutting protocol requirements:
+
+- FR-PROTO-01: protocol engines are plug-ins behind one SPI (see 03 §5); adding a protocol must not change the runner, reporter, or file layout.
+- FR-PROTO-02: streaming protocols expose a **message log** with direction, timestamp, size, and payload decoders; log exportable.
+- FR-PROTO-03: scripts get protocol-specific hooks (`onMessage`, `onConnect`, `onClose`) and test assertions work on streamed messages (e.g. "receive N messages within T seconds").
+- FR-PROTO-04: all protocols honor environment variables, auth inheritance (where applicable), proxies (where the transport allows), and TLS settings.
+
+## 9. Code generation (FR-GEN)
+
+### 9.1 Request snippets (FR-GEN-S)
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-GEN-S1 | Snippets for a request in: cURL, HTTPie, Kotlin (OkHttp, Ktor), Java (HttpClient, OkHttp), JavaScript (fetch, axios, Node), TypeScript, Python (requests, httpx), Go, C#, PHP, Ruby, Rust (reqwest), Swift, PowerShell, wget. Variables resolved or kept as placeholders (option). | P0 (cURL/Kotlin/Java/JS/Python) / P1 rest | R1 |
+| FR-GEN-S2 | Templates are user-overridable files; community templates loadable. | P1 | R2 |
+
+### 9.2 OAuth-definition-driven client and server generation (FR-GEN-O) — R2 differentiator
+
+**Input** ("OAuth definition model"): the auth configurations in a collection (type, flow(s), endpoints, scopes, client auth method, redirect URIs, audiences, claims mapping), optionally enriched from OIDC discovery and OpenAPI `securitySchemes`/operation `security`. A "definition" can be exported to `oauth.definition.yaml` for review.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-GEN-O1 | **Client generation** targets: Kotlin (Ktor + OkHttp), Java, TypeScript (browser PKCE + Node), Python, Go, C#. Output: token acquisition per configured grant, token cache and refresh, PKCE, discovery bootstrap, interceptor/middleware that attaches the token, minimal tests, README with config. | P0 |
+| FR-GEN-O2 | **Server (resource server) generation** targets: Spring Boot (Kotlin), Ktor, Node/Express, FastAPI, ASP.NET Core, Go (net/http). Output: JWT validation against issuer JWKS (caching, rotation), `iss/aud/exp/nbf` checks, **scope/role guards generated per operation** from the collection/OpenAPI security requirements, 401/403 problem+json, CORS, health route, test with token fixtures. | P0 |
+| FR-GEN-O3 | **Auth-server config stubs** for Keycloak realm export, and generic OIDC client registration JSON (client id, redirect URIs, scopes) matching the collection. | P1 |
+| FR-GEN-O4 | Generation is deterministic (same input → same bytes), template-based, idempotent (re-run updates only generated regions; user code preserved by "protected regions" markers). | P0 |
+| FR-GEN-O5 | No secrets embedded; placeholders reference env vars/config. | P0 |
+| FR-GEN-O6 | Templates and target registry are extensible by dropping a directory into `generators/`. | P1 |
+| FR-GEN-O7 | CLI: `lh gen client|server --target kotlin-ktor --from collection --out dir`; GUI wizard with live file tree preview. | P0 |
+| FR-GEN-O8 | Generated projects compile and pass their own tests in CI (golden test per target). | P0 |
+
+## 10. Git and collaboration (FR-GIT)
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-GIT-01 | Detect repository; show branch, changed files, per-request status (modified/new/deleted) in tree. | P0 | R1 |
+| FR-GIT-02 | Stage, unstage, commit, amend, discard, branch create/switch, pull, push, fetch, stash, merge, simple conflict view (3-way) for request files. | P0 (merge/conflict P1) | R1 |
+| FR-GIT-03 | Semantic diff of a request (field-level: URL, headers, body, scripts) in addition to text diff. | P1 | R1 |
+| FR-GIT-04 | Credentials via system SSH agent/credential helper; no secrets stored by the app. | P0 | R1 |
+| FR-GIT-05 | `.gitignore` template includes `*.secrets`, history DB, token cache. | P0 | R1 |
+| FR-GIT-06 | Optional shared "team" features beyond Git (comments, cloud sync): **out of scope**. | — | — |
+
+## 11. Documentation and design (FR-DOC)
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-DOC-01 | Markdown description on collections/folders/requests. | P0 | R1 |
+| FR-DOC-02 | Generate static HTML/Markdown docs from a collection with examples and snippet tabs; `lh docs build`. | P1 | R2 |
+| FR-DOC-03 | OpenAPI editor with validation, lint rules (Spectral-compatible subset), preview, "generate collection from spec" and "sync spec ↔ collection". | P2 | R3 |
+
+## 12. UI/UX (FR-UI)
+
+| ID | Requirement | Pri | Rel |
+|---|---|---|---|
+| FR-UI-01 | Layout: sidebar (collections/envs/history/mocks/git), tabbed request area, response pane (right or bottom), console/log dock, status bar. Dockable/resizable; layout persisted. | P0 | R1 |
+| FR-UI-02 | Command palette (Ctrl/Cmd+K), global search, keyboard-first navigation, customizable shortcuts. | P0 | R1 |
+| FR-UI-03 | Themes: light, dark, system; high-contrast; UI scale for HiDPI. | P0 | R1 |
+| FR-UI-04 | Tabs: preview/pinned, restore session, unsaved indicator, drag reorder. | P0 | R1 |
+| FR-UI-05 | Accessibility: keyboard operable, screen-reader labels on primary controls (best effort with Swing). | P1 | R2 |
+| FR-UI-06 | i18n scaffolding (English first). | P2 | R2 |
+| FR-UI-07 | Settings UI backed by a single `settings.yaml`; every GUI setting has a CLI/config equivalent. | P0 | R1 |
+| FR-UI-08 | First-run: open folder, create collection, or import; sample collection with mock. | P1 | R1 |
+| FR-UI-09 | On-screen runner and mock panels reuse the exact engine used offscreen (no separate code path). | P0 | R1 |
+
+## 13. Non-functional requirements (NFR)
+
+| ID | Requirement |
+|---|---|
+| NFR-01 Performance | Window usable ≤ 3 s; send-to-first-render overhead ≤ 50 ms above network time; typing latency in editors ≤ 16 ms for ≤ 1 MB bodies. |
+| NFR-02 Footprint | See 01 §4. Native extraction ≤ 2 s first run, cached after. |
+| NFR-03 Portability | Windows 10+ (x64, arm64), Linux (x64, arm64, glibc 2.31+; musl best-effort), macOS 12+ (x64, arm64). |
+| NFR-04 Offline | Everything works offline; no network calls other than user-initiated requests (update check opt-in). |
+| NFR-05 Privacy | No telemetry unless explicitly enabled; no data leaves the machine. |
+| NFR-06 Security | See 03 §10. Secrets never in logs, reports, crash dumps, or tracked files. |
+| NFR-07 Reliability | Crash-safe saves; autosave drafts; crash in a script or protocol engine must not crash the app. |
+| NFR-08 Compatibility | Format and script compat measured by corpus (01 §4). |
+| NFR-09 Observability | Structured logs (`~/.lighthouse/logs`), log level flag, redaction, `lh doctor`. |
+| NFR-10 Determinism | Same collection + same inputs + same server ⇒ same runner output (modulo time/random dynamics seeded via `--seed`). |
+| NFR-11 Stability of CLI | Flags and exit codes are a public contract; semver for CLI and file format. |
+
+## 14. Traceability
+
+Each FR ID will appear in: test names (`FR_OAUTH_03_...`), the task breakdown, and the changelog. A coverage table `docs/spec/traceability.md` is generated by the build from test annotations (planned in the task breakdown).

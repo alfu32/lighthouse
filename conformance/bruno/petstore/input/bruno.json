@@ -1,0 +1,6 @@
+{
+  "version": "1",
+  "name": "Petstore (Bruno)",
+  "type": "collection",
+  "ignore": ["node_modules", ".git"]
+}

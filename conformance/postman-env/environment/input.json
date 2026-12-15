@@ -1,0 +1,11 @@
+{
+  "id": "e1",
+  "name": "Staging",
+  "values": [
+    { "key": "baseUrl", "value": "https://staging.example.com", "type": "default", "enabled": true },
+    { "key": "token", "value": "", "type": "secret", "enabled": true },
+    { "key": "legacy", "value": "old", "type": "default", "enabled": false }
+  ],
+  "_postman_variable_scope": "environment",
+  "_postman_exported_at": "2025-01-01T00:00:00.000Z"
+}

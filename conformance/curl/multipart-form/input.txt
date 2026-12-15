@@ -1,0 +1,5 @@
+curl --location --request POST 'https://api.example.com/upload' \
+--header 'X-Request: 1' \
+--form 'title="Quarterly report"' \
+--form 'file=@"/home/me/report.pdf";type=application/pdf' \
+--form 'notes=@/home/me/notes.txt'

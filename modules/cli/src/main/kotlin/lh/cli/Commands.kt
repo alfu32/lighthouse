@@ -1,0 +1,178 @@
+package lh.cli
+
+import com.github.ajalt.clikt.core.CliktCommand
+import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.core.ProgramResult
+import com.github.ajalt.clikt.core.UsageError
+import com.github.ajalt.clikt.core.parse
+import com.github.ajalt.clikt.core.subcommands
+import com.github.ajalt.clikt.parameters.arguments.argument
+import com.github.ajalt.clikt.parameters.arguments.multiple as multipleArgs
+import com.github.ajalt.clikt.parameters.options.default
+import com.github.ajalt.clikt.parameters.options.flag
+import com.github.ajalt.clikt.parameters.options.multiple
+import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.options.split
+import com.github.ajalt.clikt.parameters.types.choice
+import com.github.ajalt.clikt.parameters.types.int
+import com.github.ajalt.clikt.parameters.types.long
+import com.github.ajalt.clikt.parameters.types.path
+import lh.importers.Importers
+import lh.importers.Severity
+import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** Root command. Subcommands: run, doctor, version, import, mock. */
+class Lh : CliktCommand() {
+    override fun help(context: Context) = "Lighthouse: API client, test runner and mock server"
+    override fun run() = Unit
+}
+
+class Run : CliktCommand() {
+    override fun help(context: Context) = "Run a collection headlessly. Exit codes: 0 pass, 1 test/request failures, 2 runtime or usage error, 3 configuration error."
+
+    private val path by argument("collection", help = "collection folder (contains lighthouse.yaml)").path(mustExist = true, canBeFile = false)
+    private val env by option("--env", "-e", help = "environment name")
+    private val iterations by option("--iterations", "-n", help = "number of iterations (default: data rows, or 1)").int()
+    private val data by option("--data", "-d", help = "CSV/TSV/JSON iteration data file").path(mustExist = true, canBeDir = false)
+    private val delay by option("--delay", help = "delay between requests in ms").long().default(0)
+    private val bail by option("--bail", help = "stop after the first failing request").flag()
+    private val timeout by option("--timeout", help = "per-request timeout in ms").long()
+    private val reporter by option("--reporter", "-r", help = "console, json, junit or html (repeatable)").choice("console", "json", "junit", "html").multiple()
+    private val out by option("--out", "-o", help = "directory for non-console reports").path()
+    private val vars by option("--var", help = "variable name=value (repeatable)").multiple()
+    private val folder by option("--folder", help = "run only this folder (path or name)")
+    private val request by option("--request", help = "run only this request (path or name)")
+    private val seed by option("--seed", help = "seed for dynamic variables").long()
+    private val trust by option("--trust", help = "allow scripts to run (or set LH_TRUST=1)").flag()
+    private val secretsFile by option("--secrets-file", help = "KEY=VALUE file with CI secrets (also LH_SECRET_<NAME> env vars)").path(mustExist = true, canBeDir = false)
+    private val oauthCallbackUrl by option("--oauth-callback-url", help = "redirected URL for the authorization code flow without a browser")
+    private val openBrowser by option("--open-browser", help = "open the system browser for interactive OAuth").flag()
+    private val insecure by option("--insecure", "-k", help = "do not verify TLS certificates").flag()
+    private val compat by option("--compat", help = "script shims: auto (detect pm./bru. use), none, all, pm, bru").default("auto")
+    private val withMock by option("--with-mock", help = "start this *.mock.yaml before the run and stop it after (repeatable); its URL is {{mock.<name>.url}}").path(mustExist = true, canBeDir = false).multiple()
+
+    override fun run() {
+        val parsedVars = vars.associate { kv ->
+            if (!kv.contains('=')) throw UsageError("--var expects name=value, got '$kv'")
+            kv.substringBefore('=') to kv.substringAfter('=')
+        }
+        val code = RunService.execute(
+            RunConfig(
+                path, env, iterations, data, delay, bail, timeout, reporter.ifEmpty { listOf("console") }, out, parsedVars,
+                folder, request, seed, trust, secretsFile, oauthCallbackUrl, openBrowser, insecure, compat, withMock,
+            ),
+        )
+        if (code != 0) throw ProgramResult(code)
+    }
+}
+
+class Doctor : CliktCommand() {
+    override fun help(context: Context) = "Check the JVM, native libraries and cache directories (FR-RUN-11)"
+    override fun run() {
+        val report = try { lh.script.quickjs.QuickJsScriptEngine.doctor() } catch (e: Throwable) {
+            echo("native doctor could not run: ${e.message}", err = true); throw ProgramResult(ExitCodes.RUNTIME_OR_USAGE)
+        }
+        echo(report.render())
+        if (!report.ok) throw ProgramResult(ExitCodes.RUNTIME_OR_USAGE)
+    }
+}
+
+class Version : CliktCommand() {
+    override fun help(context: Context) = "Print the version"
+    override fun run() = echo("lh ${Versions.current()}")
+}
+
+object Versions {
+    fun current(): String = Versions::class.java.`package`?.implementationVersion ?: "0.1.0-dev"
+}
+
+class Import : CliktCommand() {
+    override fun help(context: Context) = "Import a Postman, Insomnia, Bruno or cURL file into a new Lighthouse collection"
+    private val file by argument("file").path(mustExist = true, canBeDir = true)
+    private val out by option("--out", "-o", help = "target collection folder").path().default(Path.of("imported-collection"))
+
+    override fun run() {
+        val result = Importers.import(file)
+        result.diagnostics.forEach { echo("${it.severity.name.lowercase()}: ${it.where}: ${it.message}", err = true) }
+        if (result.hasErrors && result.collection == null && result.environments.isEmpty()) throw ProgramResult(ExitCodes.CONFIG)
+        val written = ImportWriter.write(result, out) { echo(it, err = true) }
+        echo("imported ${written.requests} request(s), ${written.environments} environment(s) into $out (${result.diagnostics.count { it.severity == Severity.WARNING }} warning(s))")
+    }
+}
+
+/** Runs [block] with a latch that is released by Ctrl+C / SIGTERM; the hook waits for [done] so cleanup (registry, sockets) completes. */
+private fun <T> untilInterrupted(block: (stop: CountDownLatch, done: CountDownLatch) -> T): T {
+    val stop = CountDownLatch(1)
+    val done = CountDownLatch(1)
+    val hook = Thread({ stop.countDown(); done.await(5, TimeUnit.SECONDS) }, "lh-shutdown")
+    Runtime.getRuntime().addShutdownHook(hook)
+    try { return block(stop, done) } finally { runCatching { Runtime.getRuntime().removeShutdownHook(hook) } }
+}
+
+class Mock : CliktCommand(name = "mock") {
+    override fun help(context: Context) = "Run and manage mock servers (*.mock.yaml): run, start, stop, status, logs"
+    override fun run() = Unit
+}
+
+class MockRun : CliktCommand(name = "run") {
+    override fun help(context: Context) = "Serve a mock in the foreground until Ctrl+C; every request is logged to stdout"
+    private val file by argument("file", help = "mock definition (*.mock.yaml)").path(mustExist = true, canBeDir = false)
+    private val noWatch by option("--no-watch", help = "do not hot-reload when the file changes").flag()
+    private val daemon by option("--daemon", help = "register in ~/.lighthouse/run/mocks.json (used by `mock start`)").flag()
+
+    override fun run() {
+        val code = untilInterrupted { stop, done -> MockService.serve(file, System.out, System.err, stop, daemon, !noWatch, done = done) }
+        if (code != 0) throw ProgramResult(code)
+    }
+}
+
+class MockStart : CliktCommand(name = "start") {
+    override fun help(context: Context) = "Start a mock in the background (a detached JVM of this application) and register it"
+    private val file by argument("file", help = "mock definition (*.mock.yaml)").path(mustExist = true, canBeDir = false)
+    override fun run() { MockService.start(file, System.out) }
+}
+
+class MockStop : CliktCommand(name = "stop") {
+    override fun help(context: Context) = "Stop background mocks by name (or --all)"
+    private val names by argument("name").multipleArgs()
+    private val all by option("--all", help = "stop every background mock").flag()
+    override fun run() {
+        if (names.isEmpty() && !all) throw UsageError("give a mock name or --all")
+        MockService.stop(names, all, System.out)
+    }
+}
+
+class MockStatusCommand : CliktCommand(name = "status") {
+    override fun help(context: Context) = "List background mocks"
+    override fun run() { MockService.status(System.out) }
+}
+
+class MockLogs : CliktCommand(name = "logs") {
+    override fun help(context: Context) = "Show the request log of a background mock"
+    private val name by argument("name")
+    private val lines by option("--lines", "-n", help = "number of lines").int().default(50)
+    private val follow by option("--follow", "-f", help = "keep printing new lines").flag()
+    override fun run() {
+        untilInterrupted { stop, done -> try { MockService.logs(name, lines, follow, System.out, stop) } finally { done.countDown() } }
+    }
+}
+
+fun rootCommand(): CliktCommand = Lh().subcommands(Run(), Doctor(), Version(), Import(), Mock().subcommands(MockRun(), MockStart(), MockStop(), MockStatusCommand(), MockLogs()))
+
+/** Parses [args] and returns the process exit code with the exit-code contract applied. */
+fun runCli(args: Array<String>): Int = try {
+    rootCommand().parse(args.toList())
+    ExitCodes.OK
+} catch (e: ProgramResult) {
+    e.statusCode
+} catch (e: ConfigError) {
+    System.err.println("error: ${e.message}"); ExitCodes.CONFIG
+} catch (e: UsageError) {
+    System.err.println(e.context?.command?.getFormattedHelp(e) ?: "usage error: ${e.message}"); ExitCodes.RUNTIME_OR_USAGE
+} catch (e: com.github.ajalt.clikt.core.CliktError) {
+    System.err.println("error: ${e.message}"); ExitCodes.RUNTIME_OR_USAGE
+} catch (e: Exception) {
+    System.err.println("error: ${e.message ?: e::class.simpleName}"); ExitCodes.RUNTIME_OR_USAGE
+}

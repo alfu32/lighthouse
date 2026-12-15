@@ -1,0 +1,4 @@
+const esc = s => encodeURIComponent(s).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase()), unesc = s => { try { return decodeURIComponent(s.replace(/\+/g, ' ')); } catch { return s; } };
+const stringify = (o, sep = '&', eq = '=') => Object.keys(o || {}).flatMap(k => [].concat(o[k]).map(v => esc(k) + eq + esc(v === undefined || v === null ? '' : typeof v === 'object' ? '' : v))).join(sep);
+const parse = (s, sep = '&', eq = '=') => { const o = {}; for (const p of String(s).replace(/^\?/, '').split(sep)) { if (!p) continue; const i = p.indexOf(eq); const k = unesc(i < 0 ? p : p.slice(0, i)), v = i < 0 ? '' : unesc(p.slice(i + eq.length)); if (k in o) o[k] = [].concat(o[k], v); else o[k] = v; } return o; };
+module.exports = { stringify, parse, encode: stringify, decode: parse, escape: esc, unescape: unesc };

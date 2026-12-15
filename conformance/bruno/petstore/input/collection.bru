@@ -1,0 +1,25 @@
+headers {
+  X-Client: lighthouse-tests
+  ~X-Disabled: nope
+}
+
+auth {
+  mode: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+vars:pre-request {
+  apiVersion: v2
+}
+
+script:pre-request {
+  req.setHeader("X-Request-Id", require("uuid").v4());
+}
+
+docs {
+  # Petstore
+  Collection level docs.
+}

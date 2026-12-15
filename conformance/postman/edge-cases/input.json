@@ -1,0 +1,36 @@
+{
+  "info": { "name": "Edge cases", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
+  "item": [
+    {
+      "name": "Outer",
+      "item": [
+        { "name": "Inner", "item": [
+          {
+            "name": "Deep request",
+            "protocolProfileBehavior": { "followRedirects": false, "maxRedirects": 3, "strictSSL": false, "disableBodyPruning": true },
+            "event": [
+              { "listen": "prerequest", "disabled": true, "script": { "exec": [ "console.log('disabled');" ] } },
+              { "listen": "prerequest", "script": { "exec": [ "// external" ], "src": "https://cdn.example.com/lib.js" } }
+            ],
+            "request": {
+              "method": "PUT",
+              "header": [],
+              "body": { "mode": "raw", "raw": "<a/>", "options": { "raw": { "language": "xml" } } },
+              "url": { "protocol": "https", "host": [ "api", "example", "com" ], "port": "8443", "path": [ "v1", "things" ], "query": [ { "key": "q", "value": null } ], "hash": "frag" },
+              "certificate": { "name": "client" }
+            }
+          }
+        ] }
+      ]
+    },
+    { "name": "Neither folder nor request" },
+    {
+      "name": "Binary upload",
+      "request": { "method": "POST", "body": { "mode": "file", "file": { "src": "/data/blob.bin" } }, "url": "https://example.com/blob" }
+    },
+    {
+      "name": "Unknown body",
+      "request": { "method": "POST", "body": { "mode": "mystery" }, "url": "https://example.com/x" }
+    }
+  ]
+}

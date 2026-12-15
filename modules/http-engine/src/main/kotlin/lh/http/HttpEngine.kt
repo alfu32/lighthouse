@@ -1,0 +1,309 @@
+package lh.http
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import lh.exec.Capability
+import lh.exec.ExecEvent
+import lh.exec.HttpResponse
+import lh.exec.ProtocolEngine
+import lh.exec.ResolvedRequest
+import lh.model.HttpOptions
+import okhttp3.Call
+import okhttp3.EventListener
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import java.io.IOException
+import java.io.OutputStream
+import java.net.ConnectException
+import java.net.ProxySelector
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
+
+/**
+ * `http` protocol engine (FR-HTTP-01..12). Stateless per request; connection pool, cookie jar and TLS material
+ * live on the instance, so create one engine per isolated run. Registered via ServiceLoader with default config.
+ */
+class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEngine, AutoCloseable {
+    override val id: String = "http"
+    override val capabilities: Set<Capability> = setOf(Capability.SCRIPT_HOOKS, Capability.MOCKABLE)
+
+    private val client: OkHttpClient = buildClient(config)
+    private val tlsByVerify = ConcurrentHashMap<Boolean, TlsMaterial>()
+
+    /**
+     * Per-request overrides (HttpOptions). Derived clients share the base client's connection pool and dispatcher;
+     * OkHttp keys pooled connections by address (proxy, TLS factory), so differently configured requests never share a connection.
+     * `timeoutMs` replaces the engine's per-hop call timeout (total time incl. body download).
+     */
+    private fun clientFor(o: HttpOptions): OkHttpClient {
+        val tlsOverride = o.verifyTls != null && o.verifyTls != config.tls.verify
+        if (o.timeoutMs == null && o.proxy == null && !tlsOverride) return client
+        val b = client.newBuilder()
+        o.timeoutMs?.let {
+            require(it >= 0) { "timeoutMs must be >= 0" }
+            b.callTimeout(it, TimeUnit.MILLISECONDS)
+        }
+        if (tlsOverride) {
+            val verify = o.verifyTls!!
+            val m = tlsByVerify.getOrPut(verify) { buildTls(config.tls.copy(verify = verify)) }
+            b.sslSocketFactory(m.sslContext.socketFactory, m.trustManager)
+            b.hostnameVerifier(if (verify) DEFAULT_HOSTNAME_VERIFIER else javax.net.ssl.HostnameVerifier { _, _ -> true })
+        }
+        o.proxy?.let { applyProxy(b, parseProxyUrl(it, config.proxy)) }
+        return b.build()
+    }
+
+    override fun execute(request: ResolvedRequest): Flow<ExecEvent> = flow {
+        emit(ExecEvent.Started(request.request.name))
+        val spec = request.request.http
+        if (spec == null) {
+            emit(ExecEvent.Failed("Request '${request.request.name}' has no http section"))
+            return@flow
+        }
+        val events: List<ExecEvent> = try {
+            runCancellable { calls -> perform(spec, calls) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            listOf(ExecEvent.Failed(describe(e), e))
+        }
+        events.forEach { emit(it) }
+        if (events.none { it is ExecEvent.Failed }) emit(ExecEvent.Completed)
+    }
+
+    override fun close() {
+        client.dispatcher.executorService.shutdown()
+        client.connectionPool.evictAll()
+    }
+
+    // ---- internals ------------------------------------------------------------------------------------------------
+
+    /** Tracks the in-flight OkHttp call so coroutine cancellation can abort blocking IO. */
+    private class Calls {
+        @Volatile var current: Call? = null
+        @Volatile var cancelled = false
+        fun cancelAll() { cancelled = true; current?.cancel() }
+    }
+
+    private suspend fun <T> runCancellable(block: (Calls) -> T): T = coroutineScope {
+        val calls = Calls()
+        val worker = async(Dispatchers.IO) { block(calls) }
+        try {
+            worker.await()
+        } catch (e: CancellationException) {
+            calls.cancelAll()
+            throw e
+        }
+    }
+
+    private fun perform(spec: lh.model.HttpSpec, calls: Calls): List<ExecEvent> {
+        val out = mutableListOf<ExecEvent>()
+        val factory = RequestFactory(config, spec)
+        val collector = TimingCollector()
+        val opts = spec.options
+        val http = clientFor(opts)
+        val follow = opts.followRedirects ?: config.followRedirects
+        val maxRedirects = opts.maxRedirects ?: config.maxRedirects
+        val redirectUrls = mutableListOf<String>()
+        var url: HttpUrl = factory.initialUrl()
+        var method = factory.method()
+        var useBody = true
+        var dropSensitive = false
+        var hops = 0
+        var sentReported = false
+
+        while (true) {
+            if (calls.cancelled) throw IOException("Canceled")
+            val body = if (useBody) factory.body(method) else null
+            if (!sentReported) {
+                out += ExecEvent.Sent(runCatching { body?.contentLength() ?: 0L }.getOrDefault(-1L).coerceAtLeast(0))
+                sentReported = true
+            }
+            val headers = factory.headers(url, dropSensitive).let { h ->
+                if (body == null) h.newBuilder().removeAll("Content-Type").removeAll("Content-Length").build() else h
+            }
+            val call = http.newCall(factory.build(url, method, body, headers, collector))
+            calls.current = call
+            val response = call.execute()
+            val status = response.code
+            val location = response.header("Location")
+            val redirect = status in setOf(301, 302, 303, 307, 308) && location != null
+
+            if (redirect && follow) {
+                if (hops >= maxRedirects) {
+                    response.close()
+                    throw IOException("Too many redirects (max $maxRedirects)")
+                }
+                val next = response.request.url.resolve(location!!) ?: run {
+                    response.close()
+                    throw IOException("Invalid redirect location: $location")
+                }
+                out += ExecEvent.Log("info", "redirect: $status $url -> $next")
+                redirectUrls += next.toString()
+                response.close()
+                hops++
+                val toGet = status == 303 && method != "HEAD" ||
+                    (status == 301 || status == 302) && method == "POST" && !config.preserveMethodOnRedirect
+                if (toGet) { method = "GET"; useBody = false }
+                if (next.host != url.host || next.port != url.port || next.scheme != url.scheme) dropSensitive = true
+                url = next
+                continue
+            }
+
+            factory.warnings().forEach { out += ExecEvent.Log("warn", it) }
+            out += readResponse(response, collector, calls, out, redirectUrls.toList())
+            return out
+        }
+    }
+
+    private fun readResponse(response: Response, collector: TimingCollector, calls: Calls, log: MutableList<ExecEvent>, redirects: List<String>): ExecEvent {
+        response.use { r ->
+            val head = r.headers.map { it.first to it.second }
+            val encodings = r.headers("Content-Encoding").flatMap { it.split(',') }
+                .map { it.trim().lowercase() }.filter { it.isNotEmpty() && it != "identity" }
+            val decodable = config.decompress && encodings.isNotEmpty() && encodings.all { it in SUPPORTED_ENCODINGS }
+            if (config.decompress && encodings.isNotEmpty() && !decodable) {
+                log += ExecEvent.Log("warn", "unsupported Content-Encoding '${encodings.joinToString()}'; body left encoded")
+            }
+            var spillPath: Path? = null
+            var spillOut: OutputStream? = null
+            val mem = java.io.ByteArrayOutputStream()
+            val preview = java.io.ByteArrayOutputStream()
+            var total = 0L
+            val rb = r.body
+            val stream = rb.byteStream().let { if (decodable) decodeStream(it, encodings) else it }
+            try {
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    if (calls.cancelled) throw IOException("Canceled")
+                    val n = stream.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (spillOut != null) {
+                        spillOut.write(buf, 0, n)
+                        if (preview.size() < config.previewBytes) preview.write(buf, 0, minOf(n, config.previewBytes - preview.size()))
+                    } else {
+                        mem.write(buf, 0, n)
+                        if (total > config.spillThresholdBytes) {
+                            Files.createDirectories(config.spillDir)
+                            val p = Files.createTempFile(config.spillDir, "lh-body-", ".bin")
+                            spillPath = p
+                            spillOut = Files.newOutputStream(p).buffered()
+                            val all = mem.toByteArray()
+                            spillOut.write(all)
+                            preview.write(all, 0, minOf(all.size, config.previewBytes))
+                            mem.reset()
+                        }
+                    }
+                }
+            } finally {
+                spillOut?.close()
+                stream.close()
+            }
+            val bodyBytes = if (spillPath != null) preview.toByteArray() else mem.toByteArray()
+            if (spillPath != null) log += ExecEvent.Log("info", "body-file: ${spillPath.toAbsolutePath()} size=$total")
+            return ExecEvent.Response(
+                HttpResponse(
+                    status = r.code,
+                    statusText = r.message,
+                    headers = head,
+                    body = bodyBytes,
+                    timings = collector.snapshot(),
+                    sizeBytes = total,
+                    bodyFile = spillPath?.toAbsolutePath()?.toString(),
+                    redirects = redirects,
+                ),
+            )
+        }
+    }
+
+    private fun describe(e: Throwable): String = when (e) {
+        is UnknownHostException -> "Could not resolve host: ${e.message}"
+        is SocketTimeoutException -> "Request timed out: ${e.message}"
+        is ConnectException -> "Connection failed: ${e.message}"
+        is SSLException -> "TLS error: ${e.message}"
+        is IOException -> if (e.message?.contains("timeout", true) == true) "Request timed out: ${e.message}" else (e.message ?: e.toString())
+        else -> e.message ?: e.toString()
+    }
+
+    private companion object {
+        val DEFAULT_HOSTNAME_VERIFIER: javax.net.ssl.HostnameVerifier = OkHttpClient().hostnameVerifier
+
+        fun buildClient(cfg: HttpEngineConfig): OkHttpClient {
+            val b = OkHttpClient.Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .connectTimeout(cfg.connectTimeoutMs, TimeUnit.MILLISECONDS)
+                .readTimeout(cfg.readTimeoutMs, TimeUnit.MILLISECONDS)
+                .writeTimeout(cfg.writeTimeoutMs, TimeUnit.MILLISECONDS)
+                .callTimeout(cfg.callTimeoutMs, TimeUnit.MILLISECONDS)
+                .protocols(if (cfg.http2) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1) else listOf(Protocol.HTTP_1_1))
+                .eventListenerFactory(EventListener.Factory { call ->
+                    TimingListener(call.request().tag(TimingCollector::class.java) ?: TimingCollector())
+                })
+            b.cookieJar(cfg.cookieStore?.let(::StoreCookieJar) ?: okhttp3.CookieJar.NO_COOKIES)
+
+            applyProxy(b, cfg.proxy)
+
+            if (!cfg.tls.isDefault() || cfg.tls.protocols != null || cfg.tls.cipherSuites != null) {
+                if (!cfg.tls.isDefault()) {
+                    val tls = buildTls(cfg.tls)
+                    b.sslSocketFactory(tls.sslContext.socketFactory, tls.trustManager)
+                    if (!tls.verifyHostnames) b.hostnameVerifier { _, _ -> true }
+                }
+                b.connectionSpecs(connectionSpecs(cfg.tls))
+            }
+            return b.build()
+        }
+    }
+}
+
+/** Applies [proxy] to [b] (selector + authenticator). Shared by the base client and per-request overrides. */
+internal fun applyProxy(b: OkHttpClient.Builder, proxy: ProxyOptions) {
+    when (proxy) {
+        ProxyOptions.None -> b.proxy(java.net.Proxy.NO_PROXY)
+        ProxyOptions.System -> b.proxySelector(ProxySelector.getDefault() ?: object : ProxySelector() {
+            override fun select(uri: java.net.URI?) = listOf(java.net.Proxy.NO_PROXY)
+            override fun connectFailed(uri: java.net.URI?, sa: java.net.SocketAddress?, ioe: IOException?) {}
+        })
+        is ProxyOptions.Manual -> {
+            b.proxySelector(ConfiguredProxySelector(proxy))
+            if (proxy.username != null && proxy.password != null) {
+                if (proxy.type == ProxyType.HTTP) b.proxyAuthenticator(httpProxyAuthenticator(proxy.username, proxy.password))
+                else SocksAuth.register(proxy.host, proxy.port, proxy.username, proxy.password)
+            }
+        }
+    }
+}
+
+/**
+ * Parses a per-request proxy URL: `http://[user:pass@]host[:port]` (also `https://`, treated as a plain HTTP proxy),
+ * `socks5://...` (`socks`, `socks4`, `socks5h` accepted), or `none`/`direct`/empty for no proxy.
+ * The engine's configured no-proxy list is kept when the engine proxy is [ProxyOptions.Manual].
+ */
+internal fun parseProxyUrl(raw: String, engineProxy: ProxyOptions): ProxyOptions {
+    val t = raw.trim()
+    if (t.isEmpty() || t.equals("none", true) || t.equals("direct", true)) return ProxyOptions.None
+    val uri = try { java.net.URI(if ("://" in t) t else "http://$t") } catch (e: Exception) { throw IllegalArgumentException("Invalid proxy URL: $raw") }
+    val scheme = uri.scheme?.lowercase() ?: throw IllegalArgumentException("Invalid proxy URL: $raw")
+    val host = uri.host ?: throw IllegalArgumentException("Invalid proxy URL (no host): $raw")
+    val type = when (scheme) {
+        "http", "https" -> ProxyType.HTTP
+        "socks", "socks4", "socks5", "socks5h" -> ProxyType.SOCKS
+        else -> throw IllegalArgumentException("Unsupported proxy scheme '$scheme' in: $raw")
+    }
+    val port = if (uri.port > 0) uri.port else when (scheme) { "https" -> 443; "http" -> 8080; else -> 1080 }
+    val (user, pass) = uri.userInfo?.split(':', limit = 2)?.let { it[0] to it.getOrNull(1) } ?: (null to null)
+    return ProxyOptions.Manual(type, host, port, user, pass, (engineProxy as? ProxyOptions.Manual)?.noProxy ?: emptyList())
+}

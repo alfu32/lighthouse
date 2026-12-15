@@ -1,0 +1,91 @@
+package lh.storage
+
+import kotlinx.serialization.Serializable
+import lh.model.AuthSpec
+import lh.model.FORMAT_VERSION
+import lh.model.KeyValue
+import lh.model.Scripts
+import java.nio.file.Path
+
+/** On-disk layout of a workspace (FR-WS-01..06). */
+object Layout {
+    const val COLLECTION_FILE = "lighthouse.yaml"
+    const val FOLDER_FILE = "_folder.yaml"
+    const val REQUEST_SUFFIX = ".req.yaml"
+    const val EXAMPLES_SUFFIX = ".examples.yaml"
+    const val ENV_DIR = "environments"
+    const val ENV_SUFFIX = ".env.yaml"
+    const val SECRETS_SUFFIX = ".secrets"
+    val IGNORED_DIRS = setOf("node_modules", "build", "target", "dist")
+    val GITIGNORE_LINES = listOf("*.secrets", ".lighthouse/", "*.lhtmp")
+
+    fun isIgnoredDir(name: String, atRoot: Boolean) =
+        name.startsWith(".") || name in IGNORED_DIRS || (atRoot && name == ENV_DIR)
+
+    fun slug(name: String, fallback: String = "request"): String {
+        val s = name.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-').take(80).trim('-')
+        return s.ifEmpty { fallback }
+    }
+
+    /** Resolves [rel] under [root], rejecting traversal outside it. */
+    fun resolveInside(root: Path, rel: String): Path {
+        val base = root.toAbsolutePath().normalize()
+        val resolved = base.resolve(rel).normalize()
+        require(resolved.startsWith(base)) { "path escapes the collection: $rel" }
+        return resolved
+    }
+
+    fun relativePosix(root: Path, p: Path): String =
+        root.toAbsolutePath().normalize().relativize(p.toAbsolutePath().normalize()).joinToString("/") { it.toString() }
+}
+
+/** `lighthouse.yaml`: collection-level settings inherited by every request. */
+@Serializable
+data class CollectionConfig(
+    val format: Int = FORMAT_VERSION,
+    val name: String,
+    val description: String? = null,
+    val baseUrl: String? = null,
+    val auth: AuthSpec = AuthSpec.Inherit,
+    val headers: List<KeyValue> = emptyList(),
+    val vars: List<KeyValue> = emptyList(),
+    val scripts: Scripts = Scripts(),
+    /** Opt-in `{{process.env.NAME}}` (FR-ENV-06). */
+    val allowProcessEnv: Boolean = false,
+    /** Opt-in `.env` file at the collection root (FR-ENV-06). */
+    val loadDotEnv: Boolean = false,
+)
+
+/**
+ * `_folder.yaml`: folder-level inheritance plus ordering. [order] maps child entry names (file or directory)
+ * to a sequence number, one entry per line so concurrent edits merge cleanly (FR-WS-04).
+ */
+@Serializable
+data class FolderMeta(
+    val format: Int = FORMAT_VERSION,
+    val name: String? = null,
+    val docs: String? = null,
+    val auth: AuthSpec = AuthSpec.Inherit,
+    val headers: List<KeyValue> = emptyList(),
+    val vars: List<KeyValue> = emptyList(),
+    val scripts: Scripts = Scripts(),
+    val order: Map<String, Int> = emptyMap(),
+)
+
+/** A saved response used by mocks and docs (FR-WS-06). */
+@Serializable
+data class Example(
+    val name: String,
+    val status: Int = 200,
+    val headers: List<KeyValue> = emptyList(),
+    val body: String = "",
+    val contentType: String? = null,
+    val description: String? = null,
+)
+
+@Serializable
+data class ExamplesFile(val format: Int = FORMAT_VERSION, val examples: List<Example> = emptyList())
+
+data class Diagnostic(val path: String, val message: String, val severity: Severity = Severity.WARNING) {
+    enum class Severity { INFO, WARNING, ERROR }
+}

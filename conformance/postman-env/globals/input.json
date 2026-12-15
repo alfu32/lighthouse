@@ -1,0 +1,6 @@
+{
+  "id": "g1",
+  "name": "Workspace Globals",
+  "values": [ { "key": "region", "value": "eu-west-1", "enabled": true } ],
+  "_postman_variable_scope": "globals"
+}

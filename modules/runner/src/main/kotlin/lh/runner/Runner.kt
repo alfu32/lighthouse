@@ -1,0 +1,341 @@
+package lh.runner
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onEach
+import lh.auth.AuthRequest
+import lh.auth.OAuthException
+import lh.exec.ExecEvent
+import lh.exec.HttpResponse
+import lh.exec.ProtocolEngine
+import lh.exec.ResolvedRequest
+import lh.http.HttpEngine
+import lh.http.HttpEngineConfig
+import lh.model.Body
+import lh.model.Environment
+import lh.model.HttpSpec
+import lh.model.KeyValue
+import lh.model.MultipartPart
+import lh.report.ItemResult
+import lh.report.ReportCollector
+import lh.report.RunReport
+import lh.storage.EffectiveRequest
+import lh.storage.Inheritance
+import lh.storage.RequestItem
+import lh.vars.DynamicVariables
+import lh.vars.EnvFile
+import lh.vars.ExternalVariableSource
+import lh.vars.MapSource
+import lh.vars.ProcessEnvSource
+import lh.vars.Redactor
+import lh.vars.Scope
+import lh.vars.VariableContext
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Clock
+import java.util.ServiceLoader
+
+data class RunOptions(
+    val environmentName: String? = null,
+    /** Iteration count. Defaults to the number of data rows, or 1 without data. */
+    val iterations: Int? = null,
+    val data: List<Map<String, String>> = emptyList(),
+    val delayMs: Long = 0,
+    val bail: Boolean = false,
+    /** Per-request total timeout (HttpOptions.timeoutMs unless the request sets its own) and script timeout. */
+    val timeoutMs: Long? = null,
+    /** `--var k=v`: runtime-scope values re-applied at the start of every iteration. */
+    val vars: Map<String, String> = emptyMap(),
+    /** CI secrets (`LH_SECRET_*`, `--secrets-file`): runtime scope, flagged secret, masked in logs and reports. */
+    val secrets: Map<String, String> = emptyMap(),
+    val globals: Map<String, String> = emptyMap(),
+    /** Scripts only run for trusted collections (03 §10). */
+    val scriptsTrusted: Boolean = false,
+    /** Seed for dynamic variables (`$randomInt`, `$guid`, ...), NFR-10. */
+    val seed: Long? = null,
+    val maxStepsPerIteration: Int = 10_000,
+)
+
+sealed interface RunEvent {
+    data class IterationStarted(val iteration: Int, val count: Int) : RunEvent
+    data class ItemStarted(val name: String, val iteration: Int) : RunEvent
+    data class Exec(val name: String, val iteration: Int, val event: ExecEvent) : RunEvent
+    data class ItemFinished(val result: ItemResult) : RunEvent
+    data class Finished(val report: RunReport) : RunEvent
+}
+
+/** Engines by protocol id: every ServiceLoader-registered engine, with `http` replaced by one built from [http]. */
+object Engines {
+    fun default(http: HttpEngineConfig = HttpEngineConfig()): Map<String, ProtocolEngine> {
+        val out = linkedMapOf<String, ProtocolEngine>()
+        ServiceLoader.load(ProtocolEngine::class.java).forEach { if (it.id != "http") out[it.id] = it }
+        out["http"] = HttpEngine(http)
+        return out
+    }
+}
+
+private const val MAX_NESTED_RUNS = 3
+
+private data class ItemControl(val skipped: Boolean = false, val nextSet: Boolean = false, val next: String? = null)
+
+/**
+ * Runs a [Plan] (FR-RUN-01..07). Pipeline per request: inherit settings, pre-request scripts (outer to inner),
+ * interpolate, apply auth, protocol engine, post-response scripts (inner to outer), declarative assertions, tests.
+ * Results stream as [ExecEvent]s into the reporters' `ReportCollector`; the same code serves GUI, CLI and mocks.
+ */
+class Runner(
+    private val engines: Map<String, ProtocolEngine>,
+    private val hooks: ScriptHooks = NoScriptHooks,
+    private val auth: AuthApplier = AuthApplier(),
+    private val assertions: AssertionEvaluator = EngineAssertions,
+    private val clock: Clock = Clock.systemUTC(),
+) {
+    /** Mutable run-level state: global/collection/environment scopes persist across iterations (Postman semantics). */
+    private class State(val plan: Plan, environment: Environment?, options: RunOptions) {
+        val globals = LinkedHashMap(options.globals)
+        val collection = LinkedHashMap<String, String>().also { m -> plan.collection.config.vars.filter { it.enabled }.forEach { m[it.key] = it.value } }
+        val env = LinkedHashMap<String, String>().also { m -> environment?.vars?.filter { it.enabled }?.forEach { m[it.key] = it.value } }
+        val secretNames = HashSet<String>().also { s ->
+            environment?.vars?.filter { it.secret }?.forEach { s += it.key }
+            plan.collection.config.vars.filter { it.secret }.forEach { s += it.key }
+            s += options.secrets.keys
+        }
+        var runtime = LinkedHashMap<String, String>()
+        var data: Map<String, String> = emptyMap()
+        val dynamic: DynamicVariables = options.seed?.let { DynamicVariables(it) } ?: DynamicVariables()
+        val external: List<ExternalVariableSource> = buildList {
+            if (plan.collection.config.allowProcessEnv) add(ProcessEnvSource())
+            if (plan.collection.config.loadDotEnv) {
+                val f = plan.collection.root.resolve(".env")
+                if (Files.isRegularFile(f)) add(MapSource(EnvFile.parse(Files.readString(f))))
+            }
+        }
+
+        fun context(eff: EffectiveRequest): VariableContext {
+            val c = VariableContext(external, dynamic)
+            fun put(scope: Scope, m: Map<String, String>) = m.forEach { (k, v) -> c.set(scope, k, v, k in secretNames) }
+            put(Scope.GLOBAL, globals); put(Scope.COLLECTION, collection); put(Scope.ENVIRONMENT, env)
+            c.setAll(Scope.FOLDER, eff.folderVars); c.setAll(Scope.REQUEST, eff.requestVars)
+            put(Scope.RUNTIME, runtime); put(Scope.ITERATION_DATA, data)
+            return c
+        }
+
+        fun scopeView(eff: EffectiveRequest): Map<Scope, Map<String, String>> = mapOf(
+            Scope.GLOBAL to globals, Scope.COLLECTION to collection, Scope.ENVIRONMENT to env,
+            Scope.FOLDER to eff.folderVars.filter { it.enabled }.associate { it.key to it.value },
+            Scope.REQUEST to eff.requestVars.filter { it.enabled }.associate { it.key to it.value },
+            Scope.RUNTIME to runtime, Scope.ITERATION_DATA to data,
+        ).mapValues { it.value.toMap() }
+
+        fun apply(updates: List<VarUpdate>) = updates.forEach { u ->
+            val m = when (u.scope) { Scope.GLOBAL -> globals; Scope.COLLECTION -> collection; Scope.ENVIRONMENT -> env; Scope.RUNTIME -> runtime; else -> null } ?: return@forEach
+            if (u.value == null) m.remove(u.name) else m[u.name] = u.value
+        }
+
+        fun secretValues(): Set<String> = secretNames.mapNotNull { n -> runtime[n] ?: env[n] ?: collection[n] ?: globals[n] }.toSet()
+    }
+
+    suspend fun run(plan: Plan, environment: Environment?, options: RunOptions = RunOptions(), listener: (RunEvent) -> Unit = {}): RunReport {
+        val started = clock.millis()
+        val state = State(plan, environment, options)
+        val count = options.iterations ?: options.data.size.takeIf { it > 0 } ?: 1
+        val results = mutableListOf<ItemResult>()
+        var stop = false
+        for (iteration in 1..count) {
+            if (stop) break
+            state.runtime = LinkedHashMap<String, String>().also { it.putAll(options.vars); it.putAll(options.secrets) }
+            state.data = if (options.data.isEmpty()) emptyMap() else options.data[(iteration - 1) % options.data.size]
+            listener(RunEvent.IterationStarted(iteration, count))
+            var index = 0
+            var steps = 0
+            while (index in plan.items.indices && !stop) {
+                if (++steps > options.maxStepsPerIteration) {
+                    results += ItemResult("(runner)", iteration = iteration, error = "iteration exceeded ${options.maxStepsPerIteration} steps (setNextRequest loop?)").also { listener(RunEvent.ItemFinished(it)) }
+                    stop = true; break
+                }
+                val item = plan.items[index]
+                listener(RunEvent.ItemStarted(item.name, iteration))
+                var control = ItemControl()
+                val events = flow { control = executeItem(plan, item, state, options, iteration, count) { emit(it) } }
+                    .onEach { listener(RunEvent.Exec(item.name, iteration, it)) }
+                val result = ReportCollector.collect(item.name, events, item.path.substringBeforeLast('/', "").ifEmpty { null }, iteration)
+                results += result
+                listener(RunEvent.ItemFinished(result))
+                if (!result.passed && options.bail) { stop = true; break }
+                if (control.nextSet) {
+                    if (control.next == null) break // setNextRequest(null) ends this iteration
+                    val target = plan.indexOf(control.next!!)
+                    if (target < 0) {
+                        results += ItemResult("setNextRequest", iteration = iteration, error = "no request named '${control.next}'").also { listener(RunEvent.ItemFinished(it)) }
+                        break
+                    }
+                    index = target
+                } else index++
+                if (options.delayMs > 0 && index in plan.items.indices) delay(options.delayMs)
+            }
+        }
+        return RunReport(plan.collection.config.name, started, results, options.environmentName).also { listener(RunEvent.Finished(it)) }
+    }
+
+    /** `bru.runRequest(path)`: runs another request of the same collection (scripts disabled, depth-limited) and returns its response. */
+    private suspend fun runNested(plan: Plan, ref: String, state: State, options: RunOptions, iteration: Int, iterations: Int, depth: Int): ScriptResponseView {
+        val full = Planner.plan(plan.collection)
+        val idx = full.indexOf(ref)
+        if (idx < 0) throw IllegalArgumentException("runRequest: no request '$ref' in this collection")
+        var response: HttpResponse? = null
+        var failure: String? = null
+        executeItem(full, full.items[idx], state, options, iteration, iterations, depth) { e ->
+            when (e) { is ExecEvent.Response -> response = e.response; is ExecEvent.Failed -> failure = e.error; else -> {} }
+        }
+        val r = response ?: throw IllegalStateException("runRequest '$ref' failed: ${failure ?: "no response"}")
+        return ScriptResponseView(r.status, r.statusText, r.headers, String(r.body, StandardCharsets.UTF_8), r.timings.totalMs)
+    }
+
+    private suspend fun executeItem(
+        plan: Plan, item: RequestItem, state: State, options: RunOptions, iteration: Int, iterations: Int,
+        nested: Int = 0,
+        emit: suspend (ExecEvent) -> Unit,
+    ): ItemControl {
+        val eff = Inheritance.resolve(plan.collection, item.path)
+        fun redactor() = Redactor(state.secretValues())
+        suspend fun log(level: String, text: String) = emit(ExecEvent.Log(level, redactor().redact(text)))
+        suspend fun fail(msg: String): ItemControl { emit(ExecEvent.Failed(redactor().redact(msg))); emit(ExecEvent.Completed); return ItemControl() }
+
+        val http: HttpSpec = eff.request.http ?: return fail("request '${item.name}' has no ${eff.request.protocol} specification")
+        val engine = engines[eff.request.protocol] ?: return fail("no protocol engine for '${eff.request.protocol}'")
+
+        val trusted = options.scriptsTrusted && nested == 0
+        if (!options.scriptsTrusted && nested == 0 && (eff.preScripts + eff.postScripts + eff.testScripts).isNotEmpty()) log("warn", "scripts skipped: collection is not trusted (pass --trust or set LH_TRUST=1)")
+        fun scriptsOf(l: List<lh.storage.ScriptSource>) = if (trusted) l else emptyList()
+
+        var nextSet = false; var next: String? = null
+        suspend fun runScripts(phase: ScriptPhase, scripts: List<lh.storage.ScriptSource>, request: ScriptRequestView, response: ScriptResponseView?): ScriptOutcome? {
+            if (scripts.isEmpty()) return ScriptOutcome.EMPTY
+            val runRequest: (suspend (String) -> ScriptResponseView)? = if (nested >= MAX_NESTED_RUNS) null else { ref -> runNested(plan, ref, state, options, iteration, iterations, nested + 1) }
+            val outcome = hooks.run(ScriptCall(
+                phase, item.name, item.path, request, response, state.scopeView(eff), scripts, iteration, iterations, options.timeoutMs,
+                environmentName = options.environmentName.orEmpty(), collectionRoot = plan.collection.root, runRequest = runRequest,
+            ))
+            state.apply(outcome.updates)
+            outcome.console.forEach { emit(ExecEvent.Log("console", redactor().redact(it))) }
+            if (outcome.nextRequestSet) { nextSet = true; next = outcome.nextRequest }
+            if (outcome.error != null) { emit(ExecEvent.Failed(redactor().redact("script error (${phase.name.lowercase().replace('_', '-')}): ${outcome.error}"))); return null }
+            return outcome
+        }
+
+        // ---- raw request as scripts see it (variables not yet interpolated) --------------------------------
+        var headers: List<KeyValue> = eff.headers.filter { it.enabled }
+        var urlRaw = eff.url
+        var method = http.method
+        var body: Body = http.body
+        val rawView = ScriptRequestView(method, urlRaw, headers.map { it.key to it.value }, (body as? Body.Text)?.content)
+
+        val pre = runScripts(ScriptPhase.PRE_REQUEST, scriptsOf(eff.preScripts), rawView, null) ?: run { emit(ExecEvent.Completed); return ItemControl(nextSet = nextSet, next = next) }
+        if (pre.skip) { log("info", "request skipped by script"); emit(ExecEvent.Completed); return ItemControl(skipped = true, nextSet = nextSet, next = next) }
+        pre.headers.forEach { (k, v) ->
+            headers = headers.filterNot { it.key.equals(k, true) } + if (v != null) listOf(KeyValue(k, v)) else emptyList()
+        }
+        pre.url?.let { urlRaw = it }
+        pre.method?.let { method = it }
+        pre.body?.let { b -> body = (body as? Body.Text)?.copy(content = b) ?: Body.Text("text/plain", b) }
+
+        // ---- interpolate -------------------------------------------------------------------------------------
+        val ctx = state.context(eff)
+        val unresolved = linkedSetOf<String>()
+        fun i(s: String): String { val r = ctx.interpolate(s); unresolved += r.unresolved; unresolved += r.cyclic; return r.text }
+
+        var url = i(urlRaw)
+        http.pathParams.filter { it.enabled }.forEach { p -> url = UrlTools.substitutePathParam(url, p.key.removePrefix(":"), i(p.value)) }
+        url = UrlTools.appendQuery(url, http.query.filter { it.enabled }.map { i(it.key) to i(it.value) })
+
+        val resolvedHeaders = headers.map { it.copy(key = i(it.key), value = i(it.value)) }
+        val resolvedBody: Body = when (val b = body) {
+            Body.None -> Body.None
+            is Body.Text -> Body.Text(i(b.contentType), i(b.content))
+            is Body.Form -> Body.Form(b.fields.filter { it.enabled }.map { it.copy(key = i(it.key), value = i(it.value)) })
+            is Body.Multipart -> Body.Multipart(b.parts.filter { it.enabled }.map { p ->
+                MultipartPart(i(p.name), p.value?.let(::i), p.filePath?.let { f -> UrlTools.absolute(plan.collection.root, i(f)) }, p.contentType?.let(::i))
+            })
+            is Body.File -> Body.File(UrlTools.absolute(plan.collection.root, i(b.path)))
+        }
+        if (unresolved.isNotEmpty()) log("warn", "unresolved variable(s): ${unresolved.joinToString(", ")}")
+
+        // ---- auth --------------------------------------------------------------------------------------------
+        val ar = AuthRequest(method, url, resolvedHeaders.map { it.key to it.value }.toMutableList(), (resolvedBody as? Body.Text)?.content?.toByteArray())
+        try {
+            auth.apply(eff.auth, ar, ::i)
+        } catch (e: CancellationException) { throw e
+        } catch (e: OAuthException) { return fail("auth failed: ${e.message}")
+        } catch (e: Exception) { return fail("auth failed: ${e.message ?: e::class.simpleName}") }
+
+        val spec = http.copy(
+            method = method, url = ar.url, headers = ar.headers.map { KeyValue(it.first, it.second) }, query = emptyList(), pathParams = emptyList(),
+            body = resolvedBody, options = http.options.copy(timeoutMs = http.options.timeoutMs ?: options.timeoutMs),
+        )
+        val resolved = ResolvedRequest(eff.request.copy(http = spec), ctx.snapshot())
+
+        // ---- send --------------------------------------------------------------------------------------------
+        var response: HttpResponse? = null
+        var failed = false
+        try {
+            engine.execute(resolved).collect { e ->
+                when (e) {
+                    is ExecEvent.Completed -> {}
+                    is ExecEvent.Response -> { response = e.response; emit(e) }
+                    is ExecEvent.Failed -> { failed = true; emit(ExecEvent.Failed(redactor().redact(e.error), e.cause)) }
+                    is ExecEvent.Log -> emit(ExecEvent.Log(e.level, redactor().redact(e.text)))
+                    else -> emit(e)
+                }
+            }
+        } catch (e: CancellationException) { throw e
+        } catch (e: Exception) { failed = true; emit(ExecEvent.Failed(redactor().redact(e.message ?: e::class.simpleName.orEmpty()), e)) }
+        val r = response
+        if (failed || r == null) {
+            if (!failed) emit(ExecEvent.Failed("no response received"))
+            emit(ExecEvent.Completed)
+            return ItemControl(nextSet = nextSet, next = next)
+        }
+
+        // ---- post-response, assertions, tests ------------------------------------------------------------------
+        val sentView = ScriptRequestView(spec.method, spec.url, spec.headers.map { it.key to it.value }, (spec.body as? Body.Text)?.content)
+        val respView = ScriptResponseView(r.status, r.statusText, r.headers, String(r.body, StandardCharsets.UTF_8), r.timings.totalMs)
+        suspend fun emitTests(tests: List<ScriptTest>) = tests.forEach { emit(ExecEvent.TestResult(it.name, it.passed, it.message?.let { m -> redactor().redact(m) })) }
+
+        val post = runScripts(ScriptPhase.POST_RESPONSE, scriptsOf(eff.postScripts), sentView, respView)
+        if (post == null) { emit(ExecEvent.Completed); return ItemControl(nextSet = nextSet, next = next) }
+        emitTests(post.tests)
+        emitTests(assertions.evaluate(eff.request.assertions, respView))
+        val tests = runScripts(ScriptPhase.TESTS, scriptsOf(eff.testScripts), sentView, respView)
+        if (tests != null) emitTests(tests.tests)
+        emit(ExecEvent.Completed)
+        return ItemControl(nextSet = nextSet, next = next)
+    }
+}
+
+internal object UrlTools {
+    private fun enc(s: String) = URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20")
+
+    /** Replaces a `:name` path segment (only in the path part, never in scheme/port or query). */
+    fun substitutePathParam(url: String, name: String, value: String): String {
+        val schemeEnd = url.indexOf("://").let { if (it >= 0) it + 3 else 0 }
+        val pathStart = url.indexOf('/', schemeEnd).takeIf { it >= 0 } ?: return url
+        val pathEnd = url.indexOfAny(charArrayOf('?', '#'), pathStart).takeIf { it >= 0 } ?: url.length
+        val path = url.substring(pathStart, pathEnd).split('/').joinToString("/") { seg -> if (seg == ":$name") enc(value) else seg }
+        return url.substring(0, pathStart) + path + url.substring(pathEnd)
+    }
+
+    fun appendQuery(url: String, query: List<Pair<String, String>>): String {
+        if (query.isEmpty()) return url
+        val frag = url.indexOf('#').takeIf { it >= 0 }
+        val base = frag?.let { url.substring(0, it) } ?: url
+        val tail = frag?.let { url.substring(it) }.orEmpty()
+        val sep = if (base.contains('?')) (if (base.endsWith("?") || base.endsWith("&")) "" else "&") else "?"
+        return base + sep + query.joinToString("&") { (k, v) -> "${enc(k)}=${enc(v)}" } + tail
+    }
+
+    fun absolute(root: Path, file: String): String = Path.of(file).let { if (it.isAbsolute) file else root.resolve(file).normalize().toString() }
+}

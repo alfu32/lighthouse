@@ -1,0 +1,53 @@
+package lh.report
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * Stable machine-readable report (`--json`). The schema is `lh/report/report.schema.json` (bundled);
+ * `schemaVersion` changes only with breaking changes (NFR-11).
+ */
+class JsonReporter(private val pretty: Boolean = true) : Reporter {
+    override val id = "json"
+    override val fileExtension = "json"
+    private val json = Json { prettyPrint = pretty; prettyPrintIndent = "  " }
+
+    fun toJson(r: RunReport): JsonObject = buildJsonObject {
+        put("schemaVersion", SCHEMA_VERSION)
+        put("name", r.name)
+        put("startedAt", r.startedAtEpochMs)
+        put("environment", r.environment?.let(::JsonPrimitive) ?: JsonNull)
+        put("passed", r.passed)
+        put("summary", buildJsonObject {
+            put("requests", r.items.size); put("tests", r.totalTests); put("failedTests", r.failedTests)
+            put("erroredRequests", r.erroredItems); put("durationMs", r.durationMs)
+        })
+        put("items", JsonArray(r.items.map { i ->
+            buildJsonObject {
+                put("name", i.name)
+                put("folder", i.folder?.let(::JsonPrimitive) ?: JsonNull)
+                put("iteration", i.iteration)
+                put("passed", i.passed)
+                put("status", i.status?.let(::JsonPrimitive) ?: JsonNull)
+                put("statusText", i.statusText?.let(::JsonPrimitive) ?: JsonNull)
+                put("durationMs", i.durationMs)
+                put("sizeBytes", i.sizeBytes?.let(::JsonPrimitive) ?: JsonNull)
+                put("error", i.error?.let(::JsonPrimitive) ?: JsonNull)
+                put("tests", buildJsonArray {
+                    i.tests.forEach { t -> add(buildJsonObject { put("name", t.name); put("passed", t.passed); put("message", t.message?.let(::JsonPrimitive) ?: JsonNull) }) }
+                })
+                put("logs", JsonArray(i.logs.map(::JsonPrimitive)))
+            }
+        }))
+    }
+
+    override fun render(report: RunReport): String = json.encodeToString(JsonObject.serializer(), toJson(report))
+
+    companion object { const val SCHEMA_VERSION = 1 }
+}
