@@ -84,8 +84,10 @@ tasks.withType<Test> {
     jvmArgs("--enable-native-access=ALL-UNNAMED", "-XX:ErrorFile=${hsErrDir.path}/hs_err_pid%p.log")
     systemProperty("lh.smoke.dir", smokeDir.path)
     systemProperty("lh.smoke", smokeFlag.get())
+    val traceFlag = providers.gradleProperty("trace").orElse("false")
     doFirst {
         smokeDir.mkdirs(); hsErrDir.mkdirs()
+        if (traceFlag.get() == "true") systemProperty("lh.trace", File(smokeDir, "trace-gradle.bin").path)
         systemProperty("lh.smoke.classpath", testClasspath.asPath)
     }
     testLogging { showStandardStreams = true; events("started", "passed", "failed", "skipped") }

@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [smoke]
+        mode: [soak-only, engine-class, full-trace, full-notrace]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -34,6 +34,18 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/qjs"
           gh release download 0.16.2 -R alfu32/quickjs -p quickjs-ffi-libraries.zip -D "$RUNNER_TEMP/qjs" --clobber
+      - name: "gradle-jvm repro (soak-only | engine-class | full-trace | full-notrace)"
+        if: matrix.mode != 'smoke'
+        shell: bash
+        continue-on-error: true
+        run: |
+          case "${{ matrix.mode }}" in
+            soak-only)     ARGS="--tests *soakManyRuns* -Ptrace=true" ;;
+            engine-class)  ARGS="--tests *QuickJsScriptEngineTest -Ptrace=true" ;;
+            full-trace)    ARGS="-Ptrace=true" ;;
+            full-notrace)  ARGS="" ;;
+          esac
+          ./gradlew :script-quickjs:test $ARGS --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
       - name: "mode=smoke: per-scenario child JVMs incl. soak scenarios; prints native call trace tail on crash"
         if: matrix.mode == 'smoke'
         shell: bash
