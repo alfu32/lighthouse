@@ -69,6 +69,8 @@ jobs:
             procdump-full|control) ARGS="-Ptrace=true" ;;
             pageheap) ARGS="-Ptrace=true" ;;
           esac
+          # page heap breaks Gradle's own native-platform.dll in the client JVM; run the client without Gradle native integration
+          if [ "${{ matrix.mode }}" = "pageheap" ]; then export GRADLE_OPTS="-Dorg.gradle.native=false"; fi
           ./gradlew :script-quickjs:test $ARGS --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
       - name: "mode=smoke: per-scenario child JVMs incl. soak scenarios; prints native call trace tail on crash"
         if: matrix.mode == 'smoke'
