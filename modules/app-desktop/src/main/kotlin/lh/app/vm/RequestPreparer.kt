@@ -73,7 +73,7 @@ object RequestPreparer {
                     else -> setHeader(name, value)
                 }
             }
-            is AuthSpec.OAuth2 -> warnings += "OAuth 2.0 token acquisition is not wired into the desktop shell yet; the request is sent without a token."
+            is AuthSpec.OAuth2 -> Unit // the token is acquired by the runner when the request is sent
             else -> Unit
         }
         if (url.isBlank()) warnings += "The request URL is empty."

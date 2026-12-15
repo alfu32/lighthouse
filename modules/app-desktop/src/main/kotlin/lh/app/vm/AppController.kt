@@ -5,10 +5,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import lh.auth.BrowserLauncher
+import lh.auth.SystemBrowserLauncher
+import lh.auth.TokenStore
 import lh.exec.ExecEvent
 import lh.exec.HttpResponse
 import lh.exec.ProtocolEngine
@@ -17,6 +22,17 @@ import lh.importers.Importers
 import lh.model.Environment
 import lh.model.HttpSpec
 import lh.model.Request
+import lh.report.TestCase
+import lh.runner.AuthApplier
+import lh.runner.Plan
+import lh.runner.RunEvent
+import lh.runner.RunOptions
+import lh.runner.Runner
+import lh.script.ScriptEngine
+import lh.storage.FolderItem
+import lh.storage.Item
+import lh.storage.LoadedCollection
+import lh.storage.RequestItem
 import lh.storage.CollectionConfig
 import lh.storage.Inheritance
 import lh.storage.RecentWorkspaces
@@ -41,6 +57,10 @@ class AppController(
     cipher: SecretCipher? = defaultCipher(),
     recentsFile: Path = AppDirs.recentsFile,
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    scriptFactory: (() -> ScriptEngine)? = null,
+    oauthStore: TokenStore? = null,
+    browser: BrowserLauncher = SystemBrowserLauncher,
+    clipboard: ClipboardPort = MemoryClipboard(),
 ) : AutoCloseable {
 
     val engine: ProtocolEngine = engine
@@ -61,6 +81,42 @@ class AppController(
     val activeTab: StateFlow<RequestTabModel?> = _activeTab
 
     private val tabCounter = AtomicLong()
+
+    /** Things the main window must react to (ask for the KeePass password, ...). */
+    sealed interface UiEvent {
+        data class UnlockRequired(val root: Path, val resend: RequestTabModel?) : UiEvent
+    }
+    private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 16)
+    val events: SharedFlow<UiEvent> = _events
+
+    /** Asks the user whether scripts of an untrusted collection may run (03 §10). Null = never trust (headless). */
+    @Volatile var trustPrompt: (suspend (root: Path, collectionName: String) -> Boolean)? = null
+
+    val secrets = KeePassManager({ _settings.value }, ::updateSettings)
+    val clipboardGuard = ClipboardGuard(clipboard, _settings.value.clipboardClearSeconds * 1000L)
+    val sessionVars = SessionVars()
+    val scripts = if (scriptFactory != null) ScriptRuntime({ this.engine }, scriptFactory) else ScriptRuntime({ this.engine })
+    val oauth = OAuthService(this.engine, oauthStore ?: OAuthService.defaultStore(), browser)
+
+    /** Engines by protocol id: the injected/default `http` engine plus every other registered engine. */
+    val engines: Map<String, ProtocolEngine> by lazy {
+        buildMap<String, ProtocolEngine> {
+            ServiceLoader.load(ProtocolEngine::class.java).forEach { if (it.id != "http") put(it.id, it) }
+            put("http", this@AppController.engine)
+        }
+    }
+
+    /** Identifies a workspace in the token store; unsaved tabs without a collection share one key. */
+    fun oauthKey(root: Path?): String = root?.toAbsolutePath()?.normalize()?.toString() ?: "(no collection)"
+
+    /** Asks the main window to show the KeePass unlock dialog for [root]. */
+    fun requestUnlock(root: Path, resend: RequestTabModel? = null) { _events.tryEmit(UiEvent.UnlockRequired(root, resend)) }
+
+    fun isTrusted(root: Path?): Boolean = root != null && root.toAbsolutePath().normalize().toString() in _settings.value.trustedCollections
+
+    fun trust(root: Path) { val k = root.toAbsolutePath().normalize().toString(); updateSettings { s -> if (k in s.trustedCollections) s else s.copy(trustedCollections = s.trustedCollections + k) } }
+
+    fun revokeTrust(root: Path) { val k = root.toAbsolutePath().normalize().toString(); updateSettings { s -> s.copy(trustedCollections = s.trustedCollections - k) } }
 
     // ---- settings -------------------------------------------------------------------------
 
@@ -158,27 +214,71 @@ class AppController(
     fun prepare(tab: RequestTabModel): Prepared {
         val eff = effective(tab)
         val allowEnv = tab.collectionRoot?.let(workspace::collection)?.loaded?.config?.allowProcessEnv == true
-        return RequestPreparer.prepare(eff, activeEnvironment(tab), external = if (allowEnv) listOf(ProcessEnvSource()) else emptyList())
+        val p = RequestPreparer.prepare(eff, sessionVars.overlay(activeEnvironment(tab), tab.collectionRoot?.toString().orEmpty(), tab.collectionRoot?.let(workspace::activeEnvironmentName)),
+            globals = sessionVars.globals(), external = if (allowEnv) listOf(ProcessEnvSource()) else emptyList())
+        // `{{kp:...}}` is resolved by the runner at send time and highlighted in the editors; it is not a missing variable.
+        return if (secrets.session(tab.collectionRoot) == null) p else p.copy(unresolved = p.unresolved.filterNot { it.startsWith("kp:", ignoreCase = true) }.toSet())
     }
 
-    /** Sends the tab's request on the engine without blocking the caller. A previous in-flight send is cancelled. */
+    /** Text of everything a send would interpolate: used to detect `{{kp:...}}` references before sending. */
+    private fun referencedText(tab: RequestTabModel): List<String> = buildList {
+        add(lh.model.LhYaml.encode(Request.serializer(), tab.draft))
+        val oc = tab.collectionRoot?.let(workspace::collection)
+        oc?.loaded?.config?.let { add(lh.model.LhYaml.encode(CollectionConfig.serializer(), it)) }
+        activeEnvironment(tab)?.vars?.forEach { add(it.value) }
+    }
+
+    /**
+     * Sends the tab's request through the runner pipeline: inheritance, pre-request scripts, variables (incl. `{{kp:...}}`), auth
+     * (incl. OAuth 2.0 token acquisition), the protocol engine, post-response scripts, assertions and tests. A previous in-flight
+     * send is cancelled. Results land in [RequestTabModel.response].
+     */
     fun send(tab: RequestTabModel): kotlinx.coroutines.Job {
         tab.cancel()
+        val root = tab.collectionRoot
         val prepared = try { prepare(tab) } catch (e: Exception) {
             tab.setResponse(ResponseState.Failed(e.message ?: e.toString(), null))
             return scope.launch { }
         }
+        if (root != null && secrets.needsUnlock(root, referencedText(tab))) {
+            tab.setResponse(ResponseState.Failed("The KeePass database is locked. Unlock it to resolve {{kp:…}} references; the request is sent right after.", prepared))
+            _events.tryEmit(UiEvent.UnlockRequired(root, tab))
+            return scope.launch { }
+        }
         tab.setResponse(ResponseState.Sending(System.currentTimeMillis()))
         val job = scope.launch {
-            val logs = mutableListOf<String>()
             var response: HttpResponse? = null
             var failure: String? = null
+            var itemTests: List<TestCase> = emptyList()
+            var itemLogs: List<String> = emptyList()
+            val notes = mutableListOf<String>()
             try {
-                engine.execute(prepared.resolved).collect { ev ->
+                val eff = effective(tab)
+                val rootKey = root?.toString().orEmpty()
+                val envName = root?.let(workspace::activeEnvironmentName)
+                val hasScripts = (eff.preScripts + eff.postScripts + eff.testScripts).isNotEmpty()
+                var trusted = isTrusted(root)
+                if (hasScripts && !trusted && scripts.available && root != null) {
+                    val ok = trustPrompt?.invoke(root, workspace.collection(root)?.loaded?.config?.name.orEmpty()) ?: false
+                    if (ok) { trust(root); trusted = true }
+                }
+                if (hasScripts && !trusted) notes += "Scripts were not run: this collection is not trusted."
+                if (hasScripts && trusted && !scripts.available) notes += scripts.unavailableReason ?: "Scripts were not run: no script engine."
+                val (collection, item) = draftCollection(tab)
+                val environment = sessionVars.overlay(activeEnvironment(tab), rootKey, envName)
+                val options = RunOptions(
+                    environmentName = envName, vars = sessionVars.runtime(), globals = sessionVars.globals(),
+                    scriptsTrusted = trusted && scripts.available, secretProviders = secrets.providers(root),
+                )
+                val runner = Runner(engines, scripts.hooks { call, outcome -> sessionVars.record(rootKey, envName, call, outcome) }, AuthApplier(oauth.runtime(oauthKey(root))))
+                runner.run(Plan(collection, listOf(item)), environment, options) { ev ->
                     when (ev) {
-                        is ExecEvent.Log -> logs += "[${ev.level}] ${ev.text}"
-                        is ExecEvent.Response -> response = ev.response
-                        is ExecEvent.Failed -> failure = ev.error
+                        is RunEvent.Exec -> when (val x = ev.event) {
+                            is ExecEvent.Response -> response = x.response
+                            is ExecEvent.Failed -> failure = x.error
+                            else -> Unit
+                        }
+                        is RunEvent.ItemFinished -> { itemTests = ev.result.tests; itemLogs = ev.result.logs }
                         else -> Unit
                     }
                 }
@@ -189,8 +289,10 @@ class AppController(
                 failure = e.message ?: e.toString()
             }
             val r = response
-            if (failure == null && r != null) {
-                tab.setResponse(ResponseState.Done(ResponseViews.from(r, logs), prepared))
+            val tests = itemTests
+            if (r != null) {
+                val shownTests = if (failure != null) tests + TestCase("Script or assertion error", false, failure) else tests
+                tab.setResponse(ResponseState.Done(ResponseViews.from(r, notes + itemLogs), prepared, shownTests))
                 history.record(tab.draft, r.status, r.timings.totalMs, tab.collectionRoot?.toString())
             } else {
                 tab.setResponse(ResponseState.Failed(failure ?: "No response", prepared))
@@ -199,6 +301,24 @@ class AppController(
         }
         tab.job = job
         return job
+    }
+
+    /** The tab's collection with the unsaved draft substituted for (or added next to) its file, so inheritance and scripts see what the user sees. */
+    internal fun draftCollection(tab: RequestTabModel): Pair<LoadedCollection, RequestItem> {
+        val root = tab.collectionRoot
+        val loaded = root?.let(workspace::collection)?.loaded ?: LoadedCollection(root ?: Path.of("."), CollectionConfig(name = ""), emptyList())
+        val config = sessionVars.overlay(loaded.config, root?.toString().orEmpty())
+        val path = tab.path
+        val item = RequestItem(path ?: "__draft__.req.yaml", tab.draft)
+        fun replace(list: List<Item>): List<Item> = list.map { i ->
+            when {
+                i is RequestItem && i.path == item.path -> item
+                i is FolderItem -> i.copy(children = replace(i.children))
+                else -> i
+            }
+        }
+        val exists = path != null && loaded.find(path) != null
+        return loaded.copy(config = config, items = if (exists) replace(loaded.items) else loaded.items + item) to item
     }
 
     // ---- import ---------------------------------------------------------------------------
@@ -242,6 +362,9 @@ class AppController(
         persistSession()
         _tabs.value.forEach { it.cancel() }
         scope.cancel()
+        secrets.close()
+        clipboardGuard.close()
+        scripts.close()
         (engine as? AutoCloseable)?.close()
     }
 

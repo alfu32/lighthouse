@@ -34,6 +34,7 @@ import javax.swing.JComboBox
 import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JPanel
+import javax.swing.JScrollPane
 import javax.swing.JSplitPane
 import javax.swing.JTabbedPane
 import javax.swing.JTextField
@@ -49,6 +50,8 @@ class RequestPanel(
 
     private var updating = false
     private var varCtx: VariableContext = VariableContext()
+    private var hookSession: lh.app.vm.KeePassSession? = null
+    private var hookJob: Job? = null
 
     private val methodBox = JComboBox(arrayOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")).apply { isEditable = true; prototypeDisplayValue = "OPTIONS  " }
     private val urlField = JTextField().apply { putClientProperty("JTextField.placeholderText", "Enter URL, e.g. {{baseUrl}}/users/:id") }
@@ -81,7 +84,15 @@ class RequestPanel(
     private val bearerToken = JTextField()
     private val apiName = JTextField(); private val apiValue = JTextField()
     private val apiLocation = JComboBox(arrayOf("header", "query", "cookie"))
-    private val oauthInfo = JLabel(" ")
+    private val oauthModel = lh.app.vm.OAuthTabModel(controller, tab)
+    private val oauthForm = OAuthForm(tab)
+    private val oauthTokens = OAuthTokenPanel(controller, oauthModel)
+    private val inheritedOauthTokens = OAuthTokenPanel(controller, oauthModel)
+    private val inheritNote = JLabel("Uses the auth defined by the folder or collection.", JLabel.CENTER)
+    private val inheritCard = JPanel(BorderLayout()).apply {
+        add(inheritNote.apply { border = BorderFactory.createEmptyBorder(10, 10, 10, 10) }, BorderLayout.NORTH)
+        add(inheritedOauthTokens.apply { isVisible = false }, BorderLayout.CENTER)
+    }
 
     // scripts
     private val preEditor = Themes.newEditor("javascript")
@@ -163,12 +174,12 @@ class RequestPanel(
             }
             add(Box.createVerticalGlue(), GridBagConstraints().apply { gridy = rows.size; weighty = 1.0 })
         }
-        authCards.add(JLabel("Uses the auth defined by the folder or collection.", JLabel.CENTER), "inherit")
+        authCards.add(inheritCard, "inherit")
         authCards.add(JLabel("No authentication is added.", JLabel.CENTER), "none")
         authCards.add(form("Username" to basicUser, "Password" to basicPass), "basic")
         authCards.add(form("Token" to bearerToken), "bearer")
         authCards.add(form("Key" to apiName, "Value" to apiValue, "Add to" to apiLocation), "apikey")
-        authCards.add(JPanel(BorderLayout()).apply { add(oauthInfo.apply { border = BorderFactory.createEmptyBorder(12, 12, 12, 12) }, BorderLayout.NORTH) }, "oauth2")
+        authCards.add(javax.swing.JSplitPane(javax.swing.JSplitPane.HORIZONTAL_SPLIT, JScrollPane(oauthForm).apply { border = null; preferredSize = java.awt.Dimension(460, 300) }, oauthTokens).apply { border = null; resizeWeight = 0.45 }, "oauth2")
         return JPanel(BorderLayout()).apply {
             add(JPanel(FlowLayout(FlowLayout.LEFT)).apply { add(JLabel("Type:")); add(authTypeBox) }, BorderLayout.NORTH)
             add(authCards, BorderLayout.CENTER)
@@ -229,15 +240,71 @@ class RequestPanel(
         postEditor.onTextChanged = { t -> pushScripts { it.copy(post = t.ifBlank { null }) } }
         testsEditor.onTextChanged = { t -> pushScripts { it.copy(tests = t.ifBlank { null }) } }
 
-        val hook = VariableHook(resolver = { name -> if (varCtx.lookup(name) != null) VariableState.Resolved else VariableState.Unresolved })
-        val hover: (lh.editor.HoverRequest) -> HoverInfo? = { r ->
-            if (r.isVariable) varCtx.lookup(r.symbol)?.let { v ->
-                HoverInfo(r.symbol, (if (v.secret) "••••••••" else v.value) + "\nscope: ${v.scope.label}")
-            } ?: HoverInfo(r.symbol, "Unresolved variable") else null
-        }
-        listOf(bodyEditor, preEditor, postEditor, testsEditor).forEach { it.setVariableHook(hook); it.onHoverInfoRequested = hover }
+        installHook()
         val api = scriptCompletions
         listOf(preEditor, postEditor, testsEditor).forEach { it.onCompletionRequested = { req -> CompletionFilter.filter(api, req.prefix) } }
+    }
+
+
+    /** Gutter markers for `{{kp:…}}` references: warning while the database is locked or unbound, error when the reference matches nothing. */
+    private fun updateKpDiagnostics() {
+        val s = hookSession
+        listOf(bodyEditor, preEditor, postEditor, testsEditor).forEach { ed ->
+            val text = ed.getText()
+            val diags = if (!text.contains("kp:", ignoreCase = true)) emptyList() else text.lines().flatMapIndexed { i, line ->
+                KP_REF.findAll(line).mapNotNull { m ->
+                    val ref = m.groupValues[1]
+                    when {
+                        s == null -> lh.editor.Diagnostic(lh.editor.DiagnosticSeverity.Warning, "No KeePass database is bound to this workspace: $ref", i + 1, m.range.first, "KeePass")
+                        else -> when (s.refState(ref)) {
+                            lh.app.vm.RefState.RESOLVED -> null
+                            lh.app.vm.RefState.LOCKED -> lh.editor.Diagnostic(lh.editor.DiagnosticSeverity.Warning, "KeePass is locked: $ref resolves after you unlock it", i + 1, m.range.first, "KeePass")
+                            lh.app.vm.RefState.MISSING -> lh.editor.Diagnostic(lh.editor.DiagnosticSeverity.Error, "Not found in ${s.database.fileName}: $ref", i + 1, m.range.first, "KeePass")
+                        }
+                    }
+                }.toList()
+            }
+            ed.setDiagnostics(diags)
+        }
+    }
+
+
+    /** Follows the workspace's KeePass session (it can be bound or changed while the tab is open). */
+    private fun syncHookSession() {
+        val s = controller.secrets.session(tab.collectionRoot)
+        if (s === hookSession) return
+        hookSession = s
+        hookJob?.cancel()
+        hookJob = s?.version?.collectOnEdt(controller.scope) { installHook() }
+        installHook()
+    }
+
+    /** (Re)installs `{{variable}}` highlighting and hover; `{{kp:…}}` shows resolved / locked / missing, never the value. */
+    private fun installHook() {
+        val session = hookSession
+        val hook = VariableHook(resolver = { name ->
+            if (name.startsWith("kp:", ignoreCase = true)) when (session?.refState(name)) {
+                lh.app.vm.RefState.RESOLVED -> VariableState.Resolved
+                lh.app.vm.RefState.LOCKED -> VariableState.Unknown
+                else -> VariableState.Unresolved
+            } else if (varCtx.lookup(name) != null) VariableState.Resolved else VariableState.Unresolved
+        })
+        val hover: (lh.editor.HoverRequest) -> HoverInfo? = { r ->
+            if (!r.isVariable) null
+            else if (r.symbol.startsWith("kp:", ignoreCase = true)) {
+                val ref = r.symbol.substringAfter(':')
+                when (session?.refState(r.symbol)) {
+                    null -> HoverInfo(r.symbol, "No KeePass database is bound to this workspace.\nOpen the KeePass view to choose one.")
+                    lh.app.vm.RefState.RESOLVED -> HoverInfo(r.symbol, "••••••••  (value hidden)\nKeePass: $ref")
+                    lh.app.vm.RefState.LOCKED -> HoverInfo(r.symbol, "KeePass database is locked.\nIt asks for the password when the request is sent.")
+                    lh.app.vm.RefState.MISSING -> HoverInfo(r.symbol, "Not found in ${session.database.fileName}\n(missing entry or field, or ambiguous: use uuid:<uuid>)")
+                }
+            } else varCtx.lookup(r.symbol)?.let { v ->
+                HoverInfo(r.symbol, (if (v.secret) "••••••••" else v.value) + "\nscope: ${v.scope.label}")
+            } ?: HoverInfo(r.symbol, "Unresolved variable")
+        }
+        listOf(bodyEditor, preEditor, postEditor, testsEditor).forEach { it.setVariableHook(hook); it.onHoverInfoRequested = hover }
+        updateKpDiagnostics()
     }
 
     private fun pushScripts(f: (Scripts) -> Scripts) { if (!updating) tab.update { it.copy(scripts = f(it.scripts)) } }
@@ -327,8 +394,7 @@ class RequestPanel(
                 is AuthSpec.Basic -> { setIfChanged(basicUser, auth.username); setIfChanged(basicPass, auth.password) }
                 is AuthSpec.Bearer -> setIfChanged(bearerToken, auth.token)
                 is AuthSpec.ApiKey -> { setIfChanged(apiName, auth.name); setIfChanged(apiValue, auth.value); apiLocation.selectedItem = auth.location }
-                is AuthSpec.OAuth2 -> oauthInfo.text = "<html>OAuth 2.0 configuration (${auth.config.size} settings). The token flow is not available in this window yet; " +
-                    "use the CLI runner or paste a token under Bearer.</html>"
+                is AuthSpec.OAuth2 -> oauthForm.load(auth.config)
                 else -> Unit
             }
 
@@ -344,6 +410,11 @@ class RequestPanel(
     private fun refreshContext() {
         val eff = controller.effective(tab)
         varCtx = eff.variableContext(controller.activeEnvironment(tab))
+        syncHookSession()
+        updateKpDiagnostics()
+        val inheritsOauth = eff.auth is AuthSpec.OAuth2 && tab.draft.auth is AuthSpec.Inherit
+        inheritedOauthTokens.isVisible = inheritsOauth
+        inheritNote.text = if (inheritsOauth) "Inherited: OAuth 2.0 from ${eff.authOrigin}. Tokens are shared with the folder/collection." else "Uses the auth defined by the folder or collection."
         val inherited = eff.inheritedHeaders
         inheritedLabel.text = if (inherited.isEmpty()) " " else "Inherited: " + inherited.joinToString("   ") { "${it.key}: ${it.value}" }
         val prepared = runCatching { controller.prepare(tab) }.getOrNull()
@@ -362,6 +433,7 @@ class RequestPanel(
     }
 
     companion object {
+        private val KP_REF = Regex("""\{\{\s*(kp:[^{}\r\n]+?)\s*}}""", RegexOption.IGNORE_CASE)
         private fun f(label: String, detail: String, kind: CompletionKind = CompletionKind.Function) = Completion(label, kind = kind, detail = detail)
         val scriptCompletions: List<Completion> = listOf(
             f("lh.variables.get", "get a variable"), f("lh.variables.set", "set a variable"),

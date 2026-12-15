@@ -7,6 +7,13 @@ dependencies {
     implementation(projects.httpEngine)
     implementation(projects.lhEditor)
     implementation(projects.importers)
+    implementation(projects.secretsKeepass)
+    implementation(projects.runner)
+    implementation(projects.reporters)
+    implementation(projects.mockEngine)
+    implementation(projects.coreAuth)
+    implementation(projects.scriptQuickjs)
+    implementation(libs.kotlinx.coroutines.core)
     implementation("com.formdev:flatlaf:3.7.2")
 }
 
@@ -27,7 +34,8 @@ tasks.register<JavaExec>("screenshot") {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     val out = providers.gradleProperty("shot.out").orElse(layout.projectDirectory.file("docs/screenshot.png").asFile.absolutePath)
     val theme = providers.gradleProperty("shot.theme").orElse("light")
-    args(out.get(), theme.get())
+    val view = providers.gradleProperty("shot.view").orElse("requests")
+    args(out.get(), theme.get(), view.get())
 }
 
 // Swing smoke tests. They open real windows, so they only run when asked (use xvfb-run on servers).
@@ -39,3 +47,5 @@ tasks.register<Test>("guiTest") {
     filter { includeTestsMatching("lh.app.MainFrameSmokeTest") }
     useJUnitPlatform()
 }
+
+tasks.withType<Test> { jvmArgs("--enable-native-access=ALL-UNNAMED") }

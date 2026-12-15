@@ -41,7 +41,10 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
     private val truncatedLabel = JLabel(" ").apply { foreground = Color(0x9a6700) }
     private val prettyBtn = JToggleButton("Pretty", true)
     private val rawBtn = JToggleButton("Raw")
-    private val bodyEditor = Themes.newEditor("plain", readOnly = true)
+    private val bodyPane = lh.editor.EditorPane(Themes.newEditor("plain", readOnly = true))
+    private val bodyEditor = bodyPane.editor
+    private var shown: Triple<String, String, String?>? = null
+    private val testsModel = DefaultTableModel(arrayOf("", "Test", "Message"), 0)
     private val headersModel = DefaultTableModel(arrayOf("Header", "Value"), 0)
     private val cookiesModel = DefaultTableModel(arrayOf("Cookie", "Value", "Attributes"), 0)
     private val timingBars = TimingBars()
@@ -79,14 +82,20 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
             add(JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply {
                 add(prettyBtn); add(rawBtn)
                 add(JButton("Copy").apply { addActionListener { current?.let { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(bodyText(it)), null) } } })
+                add(JButton("Find").apply { toolTipText = "Find in body (Ctrl+F)"; addActionListener { bodyPane.findBar.open(bodyEditor.selectedText()) } })
                 add(JButton("Save as…").apply { addActionListener { saveBody() } })
             }, BorderLayout.NORTH)
-            add(bodyEditor, BorderLayout.CENTER)
+            add(bodyPane, BorderLayout.CENTER)
         }
         tabs.addTab("Body", body)
         tabs.addTab("Headers", JScrollPane(JTable(headersModel).apply { isEnabled = false; rowHeight = 22; preferredScrollableViewportSize = Dimension(400, 80) }))
         tabs.addTab("Cookies", JScrollPane(JTable(cookiesModel).apply { isEnabled = false; rowHeight = 22 }))
         tabs.addTab("Timings", timingBars)
+        tabs.addTab("Tests", JScrollPane(JTable(testsModel).apply {
+            isEnabled = false; rowHeight = 22
+            columnModel.getColumn(0).apply { maxWidth = 28; preferredWidth = 28 }
+            preferredScrollableViewportSize = Dimension(400, 80)
+        }))
         tabs.addTab("Console", JScrollPane(consoleArea))
         return JPanel(BorderLayout()).apply { add(tabs, BorderLayout.CENTER) }
     }
@@ -95,16 +104,21 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
 
     private fun bodyText(v: ResponseView) = if (prettyBtn.isSelected) v.pretty else v.raw
 
+    /** Shows the body in the read-only large-text viewer: no undo/analysis, streams a spilled body file in Raw mode. */
     private fun showBody() {
         val v = current ?: return
-        bodyEditor.setLanguage(v.language)
-        val text = bodyText(v)
-        if (bodyEditor.getText() != text) bodyEditor.setText(text)
+        val raw = rawBtn.isSelected
+        val file = if (raw) v.bodyFile else null
+        val key = Triple(v.language, if (file != null) "file:$file" else "text:${System.identityHashCode(v)}:$raw", file)
+        if (shown == key) return
+        shown = key
+        if (file != null) bodyEditor.openReadOnlyFile(Path.of(file), v.language)
+        else bodyEditor.openReadOnly(bodyText(v), v.language)
     }
 
     private fun render(state: ResponseState) {
         when (state) {
-            ResponseState.Idle -> { statusLabel.text = " "; metaLabel.text = " "; truncatedLabel.text = " "; current = null; show("idle") }
+            ResponseState.Idle -> { shown = null; statusLabel.text = " "; metaLabel.text = " "; truncatedLabel.text = " "; current = null; show("idle") }
             is ResponseState.Sending -> { statusLabel.text = "Sending…"; statusLabel.foreground = Themes.muted(); metaLabel.text = " "; truncatedLabel.text = " "; show("sending") }
             is ResponseState.Failed -> {
                 statusLabel.text = "Error"; statusLabel.foreground = Themes.statusColor(500); metaLabel.text = " "; truncatedLabel.text = " "
@@ -114,6 +128,7 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
             }
             is ResponseState.Done -> {
                 val v = state.view
+                if (current !== v) shown = null
                 current = v
                 statusLabel.text = "${v.status} ${v.statusText}".trim()
                 statusLabel.foreground = Themes.statusColor(v.status)
@@ -133,6 +148,9 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
                     addAll(state.prepared.warnings)
                 }
                 consoleArea.text = notes.joinToString("\n")
+                testsModel.setDataVector(state.tests.map { arrayOf<Any>(if (it.passed) "✓" else "✗", it.name, it.message.orEmpty()) }.toTypedArray(), arrayOf<Any>("", "Test", "Message"))
+                tabs.setTitleAt(4, if (state.tests.isEmpty()) "Tests" else "Tests (${state.tests.count { it.passed }}/${state.tests.size})")
+                if (state.tests.any { !it.passed }) tabs.setForegroundAt(4, Themes.statusColor(500)) else tabs.setForegroundAt(4, null)
                 tabs.setTitleAt(1, "Headers (${v.headers.size})")
                 tabs.setTitleAt(2, "Cookies (${v.cookies.size})")
                 showBody()

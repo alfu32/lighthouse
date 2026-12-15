@@ -10,7 +10,7 @@ import java.nio.file.Path
 sealed interface ResponseState {
     data object Idle : ResponseState
     data class Sending(val sinceMs: Long) : ResponseState
-    data class Done(val view: ResponseView, val prepared: Prepared) : ResponseState
+    data class Done(val view: ResponseView, val prepared: Prepared, val tests: List<lh.report.TestCase> = emptyList()) : ResponseState
     data class Failed(val message: String, val prepared: Prepared?) : ResponseState
 }
 

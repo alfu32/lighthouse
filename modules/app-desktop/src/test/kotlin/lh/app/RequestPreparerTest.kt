@@ -65,9 +65,10 @@ class RequestPreparerTest {
     }
 
     @Test
-    fun oauth2WarnsInsteadOfSilentlySkipping() {
+    fun oauth2LeavesTokenAcquisitionToTheRunner() {
         val p = RequestPreparer.prepare(eff(Request(name = "r", auth = AuthSpec.OAuth2(emptyMap()), http = HttpSpec("GET", "http://x"))), null)
-        assertTrue(p.warnings.any { it.contains("OAuth") })
+        assertTrue(p.warnings.none { it.contains("OAuth") })
+        assertTrue(p.resolved.request.http!!.headers.none { it.key.equals("Authorization", true) })
     }
 
     @Test

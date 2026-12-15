@@ -201,6 +201,8 @@ class WorkspaceModel(
         return runCatching { envRepo.load(norm(root), name).environment }.getOrNull()
     }
 
+    fun loadEnvironment(root: Path, name: String): Environment? = runCatching { envRepo.load(norm(root), name).environment }.getOrNull()
+
     fun refreshEnvironments(root: Path) {
         val r = norm(root)
         val names = envRepo.list(r)

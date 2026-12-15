@@ -1,6 +1,7 @@
 package lh.app.ui
 
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import lh.app.vm.AppController
 import lh.app.vm.Command
 import lh.app.vm.CommandPaletteModel
@@ -77,6 +78,12 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
     private var activeResponseJob: Job? = null
     private val collectionsPanel = CollectionsPanel(controller, this)
     private val mainSplit: JSplitPane
+    private val views = JPanel(CardLayout())
+    private val viewButtons = LinkedHashMap<String, javax.swing.JToggleButton>()
+    private val runnerPanel by lazy { RunnerPanel(controller) }
+    private val mockPanel by lazy { MockPanel(controller) }
+    private val keePassPanel by lazy { KeePassPanel(controller) }
+    private val builtViews = HashSet<String>()
 
     init {
         defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
@@ -98,7 +105,8 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
 
         mainSplit = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebarTabs, center).apply { dividerLocation = s.sidebarWidth; border = null }
         contentPane.add(topBar(), BorderLayout.NORTH)
-        contentPane.add(mainSplit, BorderLayout.CENTER)
+        views.add(mainSplit, "requests")
+        contentPane.add(views, BorderLayout.CENTER)
         contentPane.add(JPanel(BorderLayout()).apply {
             border = BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Themes.muted()), BorderFactory.createEmptyBorder(3, 8, 3, 8))
             add(statusLeft, BorderLayout.WEST); add(statusRight, BorderLayout.EAST)
@@ -122,6 +130,24 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
             controller.persistSession()
         }
 
+        controller.clipboardGuard.port = AwtClipboard()
+        controller.trustPrompt = { root, name ->
+            kotlinx.coroutines.withContext(Edt) {
+                JOptionPane.showConfirmDialog(
+                    this@MainFrame,
+                    "Scripts in ${name.ifBlank { root.fileName.toString() }} want to run.\n\nScripts can read your variables and send network requests. Only trust collections you got from a source you trust.\n\nTrust this collection and run its scripts?",
+                    "Run scripts?", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE,
+                ) == JOptionPane.YES_OPTION
+            }
+        }
+        controller.scope.launch(Edt) {
+            controller.events.collect { ev ->
+                if (ev is AppController.UiEvent.UnlockRequired) {
+                    val session = controller.secrets.session(ev.root) ?: return@collect
+                    if (UnlockDialog.ask(this@MainFrame, controller, session)) ev.resend?.let { controller.send(it) }
+                }
+            }
+        }
         addWindowListener(object : WindowAdapter() { override fun windowClosing(e: WindowEvent) { exit() } })
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher { e -> handleKey(e) }
     }
@@ -130,7 +156,18 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
 
     private fun topBar() = JPanel(BorderLayout()).apply {
         border = BorderFactory.createEmptyBorder(4, 8, 4, 8)
-        add(JLabel("Lighthouse").apply { font = font.deriveFont(Font.BOLD, 15f) }, BorderLayout.WEST)
+        add(JPanel(FlowLayout(FlowLayout.LEFT, 10, 0)).apply {
+            add(JLabel("Lighthouse").apply { font = font.deriveFont(Font.BOLD, 15f) })
+            val group = ButtonGroup()
+            listOf("requests" to "Requests", "runner" to "Runner", "mocks" to "Mocks", "keepass" to "KeePass").forEach { (id, label) ->
+                val b = javax.swing.JToggleButton(label, id == "requests").apply {
+                    putClientProperty("JButton.buttonType", "toolBar"); isFocusable = false
+                    name = "view-$id"
+                    addActionListener { showView(id) }
+                }
+                group.add(b); viewButtons[id] = b; add(b)
+            }
+        }, BorderLayout.WEST)
         add(JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply {
             add(JLabel("Environment:"))
             envBox.prototypeDisplayValue = "a long environment name"
@@ -217,6 +254,11 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
             })
             add(item("Larger editor text") { zoom(1) }); add(item("Smaller editor text") { zoom(-1) })
             addSeparator()
+            add(item("Requests", "ctrl alt 1") { showView("requests") })
+            add(item("Collection runner", "ctrl alt 2") { showView("runner") })
+            add(item("Mock servers", "ctrl alt 3") { showView("mocks") })
+            add(item("KeePass", "ctrl alt 4") { showView("keepass") })
+            addSeparator()
             add(item("Command palette…", "ctrl K") { palette() })
         })
         add(JMenu("Help").apply {
@@ -293,6 +335,17 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
     }
 
     // ---- actions --------------------------------------------------------------------------
+
+    /** Switches the main area between the request workbench and the tool views (built on first use). */
+    fun showView(id: String) {
+        if (builtViews.add(id)) when (id) {
+            "runner" -> views.add(runnerPanel, id)
+            "mocks" -> views.add(mockPanel, id)
+            "keepass" -> views.add(keePassPanel, id)
+        }
+        (views.layout as CardLayout).show(views, id)
+        viewButtons[id]?.isSelected = true
+    }
 
     private fun handleKey(e: KeyEvent): Boolean {
         if (e.id != KeyEvent.KEY_PRESSED || !e.isControlDown && !e.isMetaDown) return false
@@ -427,6 +480,14 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
         ThemeMode.entries.forEach { m -> add(Command("theme-${m.id}", "Theme: ${m.label}", "View") { setTheme(m) }) }
         add(Command("below", "Response below the request", "View") { setResponseBelow(true) })
         add(Command("beside", "Response beside the request", "View") { setResponseBelow(false) })
+        add(Command("view-requests", "Go to: Requests", "View") { showView("requests") })
+        add(Command("view-runner", "Go to: Collection runner", "View") { showView("runner") })
+        add(Command("view-mocks", "Go to: Mock servers", "View") { showView("mocks") })
+        add(Command("view-keepass", "Go to: KeePass", "View") { showView("keepass") })
+        controller.workspace.activeRoot.value?.let { r -> controller.secrets.session(r)?.let { kp ->
+            add(Command("kp-lock", "KeePass: lock now", "KeePass") { kp.lock() })
+            if (kp.isLocked) add(Command("kp-unlock", "KeePass: unlock…", "KeePass") { UnlockDialog.ask(this@MainFrame, controller, kp) })
+        } }
         add(Command("zoom+", "Larger editor text", "View") { zoom(1) })
         add(Command("zoom-", "Smaller editor text", "View") { zoom(-1) })
         controller.workspace.activeRoot.value?.let { root ->
@@ -481,7 +542,14 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
     private fun exit() {
         val dirty = controller.tabs.value.filter { it.state.value.dirty && (it.path != null || hasContent(it)) }
         if (dirty.isNotEmpty() && JOptionPane.showConfirmDialog(this, "${dirty.size} tab(s) have unsaved changes. Quit and discard them?", "Quit", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return
+        val dirtyKp = controller.workspace.collections.value.mapNotNull { controller.secrets.session(it.root) }.filter { it.state.value.dirty }
+        if (dirtyKp.isNotEmpty()) {
+            val c = JOptionPane.showOptionDialog(this, "The KeePass database has unsaved changes.", "KeePass", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, arrayOf("Save", "Discard", "Cancel"), "Save")
+            if (c == 2 || c == JOptionPane.CLOSED_OPTION) return
+            if (c == 0) dirtyKp.forEach { s -> if (s.save() != lh.app.vm.KpSaveResult.Saved) { showError("KeePass", "Could not save ${s.database.fileName}; open the KeePass view to resolve it."); return } }
+        }
         controller.updateSettings { it.copy(windowWidth = width, windowHeight = height, sidebarWidth = mainSplit.dividerLocation) }
+        if (builtViews.contains("mocks")) mockPanel.dispose()
         controller.close()
         dispose()
         System.exit(0)

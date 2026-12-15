@@ -37,10 +37,30 @@ class FakeEngine(
 
 fun tempDir(prefix: String = "lh-app-"): Path = Files.createTempDirectory(prefix)
 
-fun newController(home: Path, engine: ProtocolEngine = FakeEngine()): AppController = AppController(
+fun newController(home: Path, engine: ProtocolEngine = FakeEngine(), browser: lh.auth.BrowserLauncher = lh.auth.NoBrowserLauncher): AppController = AppController(
     settingsStore = SettingsStore(home.resolve("settings.yaml")),
     history = HistoryStore(home.resolve("history.json")),
     engine = engine,
     cipher = null,
     recentsFile = home.resolve("recent.json"),
+    oauthStore = lh.auth.InMemoryTokenStore(),
+    browser = browser,
 )
+
+/** Answers `/token` like an OAuth server and everything else like [FakeEngine]; records every request. */
+class OAuthFakeEngine(private val accessToken: String = "tok-123", private val inner: FakeEngine = FakeEngine()) : ProtocolEngine {
+    override val id = "http"
+    override val capabilities = emptySet<Capability>()
+    val tokenCalls = mutableListOf<ResolvedRequest>()
+    val apiCalls get() = inner.sent
+    override fun execute(request: ResolvedRequest): Flow<ExecEvent> {
+        val url = request.request.http?.url.orEmpty()
+        if (!url.contains("/token")) return inner.execute(request)
+        tokenCalls += request
+        val json = """{"access_token":"$accessToken","token_type":"Bearer","expires_in":3600,"refresh_token":"ref-1","scope":"read"}"""
+        return flow {
+            emit(ExecEvent.Response(HttpResponse(200, "OK", listOf("Content-Type" to "application/json"), json.toByteArray(), Timings(totalMs = 5))))
+            emit(ExecEvent.Completed)
+        }
+    }
+}

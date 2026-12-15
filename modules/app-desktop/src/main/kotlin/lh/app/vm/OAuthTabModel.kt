@@ -1,0 +1,156 @@
+package lh.app.vm
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import lh.auth.InspectedToken
+import lh.auth.TimeStatus
+import lh.auth.TokenInspector
+import lh.auth.TokenSet
+import lh.editor.Formatters
+import lh.model.AuthSpec
+import java.time.Duration
+import java.time.Instant
+
+/** Decoded view of one token for the inspector (FR-OAUTH-06). Decoding never implies the signature was checked. */
+data class TokenView(
+    val label: String,
+    val raw: String,
+    val isJwt: Boolean,
+    val header: String?,
+    val claims: String?,
+    val times: List<Triple<String, String, String>>,
+    val timeStatus: TimeStatus,
+)
+
+sealed interface OAuthStatus {
+    data object Idle : OAuthStatus
+    data class Working(val what: String) : OAuthStatus
+    data class Ok(val message: String) : OAuthStatus
+    data class Error(val message: String) : OAuthStatus
+}
+
+data class OAuthUiState(
+    val status: OAuthStatus = OAuthStatus.Idle,
+    val tokens: TokenSet? = null,
+    val views: List<TokenView> = emptyList(),
+    /** What the user has to do right now (authorize URL, device code). */
+    val prompt: String? = null,
+    /** Redacted exchange log of the last flow. */
+    val trace: String = "",
+    val configured: Boolean = false,
+) {
+    val summary: String
+        get() = tokens?.let { t ->
+            val exp = t.expiresAt?.let { e ->
+                val d = Duration.between(Instant.now(), Instant.ofEpochMilli(e))
+                if (d.isNegative) "expired ${formatDuration(d.negated())} ago" else "expires in ${formatDuration(d)}"
+            } ?: "no expiry reported"
+            "${t.tokenType} token · $exp" + (if (t.refreshToken != null) " · refreshable" else "")
+        } ?: "No token yet."
+
+    private fun formatDuration(d: Duration): String = when {
+        d.toDays() > 0 -> "${d.toDays()}d ${d.toHours() % 24}h"
+        d.toHours() > 0 -> "${d.toHours()}h ${d.toMinutes() % 60}m"
+        d.toMinutes() > 0 -> "${d.toMinutes()}m ${d.seconds % 60}s"
+        else -> "${d.seconds}s"
+    }
+}
+
+/**
+ * The OAuth 2.0 / OIDC side of a request tab: fetch, refresh, forget and inspect tokens for the tab's *effective* auth
+ * (so an OAuth config inherited from a folder or collection works too), and show the redacted flow trace.
+ */
+class OAuthTabModel(private val controller: AppController, private val tab: RequestTabModel) {
+    private val _state = MutableStateFlow(OAuthUiState())
+    val state: StateFlow<OAuthUiState> = _state
+    @Volatile private var job: Job? = null
+
+    private val promptJob = controller.scope.launch { controller.oauth.prompt.collect { p -> _state.update { it.copy(prompt = p) } } }
+
+    fun close() { promptJob.cancel(); job?.cancel() }
+
+    /** The effective OAuth settings with variables resolved; null when the tab does not use OAuth 2.0. */
+    fun rawConfig(): Map<String, String>? {
+        val eff = controller.effective(tab)
+        val auth = eff.auth as? AuthSpec.OAuth2 ?: return null
+        val root = tab.collectionRoot
+        val envName = root?.let(controller.workspace::activeEnvironmentName)
+        val ctx = eff.variableContext(
+            controller.sessionVars.overlay(controller.activeEnvironment(tab), root?.toString().orEmpty(), envName),
+            controller.sessionVars.globals(),
+            listOfNotNull(controller.secrets.providers(root)?.asExternalSource()),
+        )
+        return auth.config.mapValues { ctx.interpolate(it.value).text }
+    }
+
+    private fun collection() = controller.oauthKey(tab.collectionRoot)
+
+    /** Loads the stored token (if any) without contacting the server. */
+    fun load(): Job = launch("Looking up the stored token", quiet = true) { raw ->
+        val t = controller.oauth.stored(collection(), raw)
+        _state.update { it.copy(tokens = t, views = t?.let(::views).orEmpty(), status = if (t != null) OAuthStatus.Ok("Stored token found.") else OAuthStatus.Idle) }
+    }
+
+    /** Uses the stored token when valid, refreshes it when expired, and otherwise runs the full flow (browser, device code, ...). */
+    fun getToken(): Job = launch("Getting a token") { raw ->
+        controller.oauth.newTrace()
+        val t = controller.oauth.acquire(collection(), raw)
+        done(t, "Token ready.")
+    }
+
+    /** Throws the stored token away and runs the full flow again. */
+    fun newToken(): Job = launch("Requesting a new token") { raw -> done(controller.oauth.reauthorize(collection(), raw), "New token obtained.") }
+
+    fun refresh(): Job = launch("Refreshing the token") { raw -> done(controller.oauth.refresh(collection(), raw), "Token refreshed.") }
+
+    fun clear(): Job = launch("Removing the stored token") { raw ->
+        controller.oauth.forget(collection(), raw)
+        _state.update { it.copy(tokens = null, views = emptyList(), status = OAuthStatus.Ok("Stored token removed.")) }
+    }
+
+    fun cancel() { job?.cancel(); controller.oauth.clearPrompt(); _state.update { it.copy(status = OAuthStatus.Idle, prompt = null) } }
+
+    private fun done(t: TokenSet, message: String) {
+        controller.oauth.clearPrompt()
+        _state.update { it.copy(tokens = t, views = views(t), status = OAuthStatus.Ok(message), prompt = null, trace = controller.oauth.trace.toText()) }
+    }
+
+    private fun launch(what: String, quiet: Boolean = false, block: suspend (Map<String, String>) -> Unit): Job {
+        job?.cancel()
+        val raw = try { rawConfig() } catch (e: Exception) { null }
+        if (raw == null) {
+            _state.update { it.copy(configured = false, status = if (quiet) OAuthStatus.Idle else OAuthStatus.Error("This request does not use OAuth 2.0 authentication.")) }
+            return controller.scope.launch { }
+        }
+        if (raw.values.any { it.contains("{{kp:", true) } && controller.secrets.session(tab.collectionRoot)?.isLocked == true) {
+            _state.update { it.copy(configured = true, status = OAuthStatus.Error("The KeePass database is locked; unlock it to resolve {{kp:…}} values.")) }
+            tab.collectionRoot?.let { controller.requestUnlock(it) }
+            return controller.scope.launch { }
+        }
+        if (!quiet) _state.update { it.copy(configured = true, status = OAuthStatus.Working(what), prompt = null) }
+        val j = controller.scope.launch {
+            try { block(raw) } catch (e: CancellationException) { throw e } catch (e: Throwable) {
+                _state.update { it.copy(status = OAuthStatus.Error(e.oauthMessage()), prompt = null, trace = controller.oauth.trace.toText()) }
+            }
+        }
+        job = j
+        return j
+    }
+
+    private fun views(t: TokenSet): List<TokenView> = buildList {
+        add(view("Access token", t.accessToken))
+        t.idToken?.let { add(view("ID token", it)) }
+        t.refreshToken?.let { add(TokenView("Refresh token", it, false, null, null, emptyList(), TimeStatus.NO_EXPIRY)) }
+    }
+
+    private fun view(label: String, token: String): TokenView {
+        val i: InspectedToken = TokenInspector.inspect(token)
+        fun pretty(o: JsonObject?): String? = o?.toString()?.let { Formatters.prettyJson(it) ?: it }
+        return TokenView(label, token, i.isJwt, pretty(i.header), pretty(i.claims), i.times.map { Triple(it.name, it.iso, it.relative) }, i.timeStatus)
+    }
+}

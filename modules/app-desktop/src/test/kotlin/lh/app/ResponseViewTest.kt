@@ -92,4 +92,14 @@ class ResponseViewTest {
         assertFalse(KeyValueRows.pathParamNames("http://h:80/a").isNotEmpty())
         assertNotNull(KeyValueRows.withTrailingBlank(emptyList()))
     }
+
+    @Test
+    fun hugeJsonBodiesUseTheLinearFormatterInsteadOfATree() {
+        val big = buildString { append("[\n"); repeat(30_000) { append("{\"id\":$it,\"name\":\"item-$it\",\"tags\":[\"a\",\"b\"],\"ok\":true},") }; append("{}]") }
+        assertTrue(big.length > ResponseViews.STRICT_PRETTY_MAX_CHARS)
+        val v = ResponseViews.from(lh.exec.HttpResponse(200, "OK", listOf("Content-Type" to "application/json"), big.toByteArray(), lh.exec.Timings(totalMs = 1)))
+        assertFalse(v.truncated)
+        assertTrue(v.pretty.lines().size > 100_000, "pretty-printed into many lines: ${v.pretty.lines().size}")
+        assertEquals(big.length, v.raw.length)
+    }
 }

@@ -13,6 +13,7 @@ object AppDirs {
     val recentsFile: Path get() = home.resolve("recent.json")
     val historyFile: Path get() = home.resolve("history.json")
     val keystoreFile: Path get() = home.resolve("master.key")
+    val tokensFile: Path get() = home.resolve("tokens.enc")
 }
 
 @Serializable
@@ -35,6 +36,14 @@ data class AppSettings(
     val responseBelow: Boolean = true,
     val editorFontSize: Int = 13,
     val maxHistory: Int = 500,
+    /** Collection root -> KeePass database bound to it (paths only: the master password is never stored). */
+    val keepass: Map<String, KeePassBinding> = emptyMap(),
+    /** Minutes of inactivity before a KeePass database locks itself; 0 disables auto-lock. */
+    val keepassIdleMinutes: Int = 5,
+    /** Seconds before a copied secret is wiped from the clipboard; 0 keeps it. */
+    val clipboardClearSeconds: Int = 20,
+    /** Collections whose scripts the user allowed to run (03 §10). Paths of collection roots. */
+    val trustedCollections: List<String> = emptyList(),
 )
 
 class SettingsStore(

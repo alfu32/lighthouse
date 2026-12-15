@@ -40,8 +40,11 @@ data class ResponseView(
 }
 
 object ResponseViews {
-    /** Bodies above this many characters are shown truncated (FR-HTTP-09, virtualized viewer follows in R1). */
-    const val MAX_DISPLAY_CHARS = 5_000_000
+    /** Bodies above this many characters are shown truncated (FR-HTTP-09). The read-only large-text viewer copes with tens of MB. */
+    const val MAX_DISPLAY_CHARS = 64_000_000
+
+    /** Above this size pretty-printing switches from the strict parser to the editor's linear-time formatter (no giant object tree). */
+    const val STRICT_PRETTY_MAX_CHARS = 1_000_000
 
     private val prettyJson = Json { prettyPrint = true; prettyPrintIndent = "  " }
     private val plainJson = Json
@@ -105,9 +108,14 @@ object ResponseViews {
         return bad * 20 > n
     }
 
-    fun prettyPrint(text: String, language: String): String? = when (language) {
-        "json" -> prettyJson(text)
-        "xml" -> prettyXml(text)
+    fun prettyPrint(text: String, language: String): String? = when {
+        text.length > STRICT_PRETTY_MAX_CHARS -> when (language) {
+            "json" -> lh.editor.Formatters.prettyJson(text)
+            "xml", "html" -> lh.editor.Formatters.prettyXml(text)
+            else -> null
+        }
+        language == "json" -> prettyJson(text)
+        language == "xml" -> prettyXml(text)
         else -> null
     }
 
