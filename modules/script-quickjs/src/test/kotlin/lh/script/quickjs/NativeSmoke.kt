@@ -48,6 +48,7 @@ object SmokeCallbacks {
 object NativeSmoke {
     private val logFile: File? = System.getProperty("lh.smoke.log")?.let(::File)
     private val linker = Linker.nativeLinker()
+    private val GC_EVERY = if (System.getProperty("lh.smoke.gc") == "true") 50 else 0
 
     val scenarios = listOf(
         "env", "version", "runtime", "eval", "eval-bigstack", "interrupt", "callback", "promise",
@@ -55,6 +56,8 @@ object NativeSmoke {
         "soak-plain", "soak-host", "soak-host2",
         // Same engine test class as Gradle runs, replayed in a child JVM. Suffixes: -notrace (no lh.trace wrapper), -c1 (C1 only), -xint (interpreter only).
         "junit-engine", "junit-engine-notrace", "junit-engine-notrace-c1", "junit-engine-notrace-xint", "soak-host2-notrace",
+        // Gradle test executor conditions: -Xmx512m -ea, tiny heap (frequent GC), and explicit System.gc() every 50 runs.
+        "junit-engine-notrace-xmx512", "soak-host2-notrace-xmx512", "soak-host2-notrace-xmx64", "soak-host2-notrace-gc", "soak-host2-notrace-xmx64-gc",
     )
 
     fun p(msg: String) {
@@ -74,7 +77,7 @@ object NativeSmoke {
         catch (t: Throwable) { p("SCENARIO $sc FAILED: $t"); t.printStackTrace(System.out); exitProcess(1) }
     }
 
-    private fun run(scenario: String) = when (val sc = scenario.substringBefore("-notrace").substringBefore("-c1").substringBefore("-xint").let { if (scenario.startsWith("soak-host2")) "soak-host2" else it }) {
+    private fun run(scenario: String) = when (val sc = scenario.substringBefore("-notrace").substringBefore("-c1").substringBefore("-xint").substringBefore("-xmx").substringBefore("-gc").let { if (scenario.startsWith("soak-host2")) "soak-host2" else it }) {
         "env" -> env()
         "version" -> version()
         "runtime" -> rtctx(0) { _, _, _ -> p("runtime/context created and about to be freed") }
@@ -249,6 +252,7 @@ object NativeSmoke {
                 for (i in 0 until runs) {
                     if (Trace.on()) Trace.t("SOAK iteration $i")
                     if (i % 100 == 0) p("soak iteration $i/$runs pool=$pool host=$host")
+                    if (GC_EVERY > 0 && i % GC_EVERY == 0) System.gc()
                     val src = if (host) "(async () => { const o = {i: $i, d: new Array(50).fill('x')}; return (await id(o.i))[0] })()" else "[$i, 1+1][0]"
                     val r = e.run(ScriptInput(src, "soak.js"))
                     check(r.ok && r.resultJson == "$i") { "run $i: ok=${r.ok} json=${r.resultJson} err=${r.errorMessage}" }

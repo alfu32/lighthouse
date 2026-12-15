@@ -28,6 +28,9 @@ class NativeSmokeTest {
             if (!sc.contains("-notrace")) cmd += "-Dlh.trace=${File(dir, "trace-$sc.bin").path}"
             if (sc.endsWith("-c1")) cmd += "-XX:TieredStopAtLevel=1"
             if (sc.endsWith("-xint")) cmd += "-Xint"
+            if (sc.contains("-xmx512")) cmd += listOf("-Xmx512m", "-ea")
+            if (sc.contains("-xmx64")) cmd += "-Xmx64m"
+            if (sc.endsWith("-gc")) cmd += "-Dlh.smoke.gc=true"
             cmd += listOf("-cp", cp, "lh.script.quickjs.NativeSmoke", sc)
             val pb = ProcessBuilder(cmd).redirectErrorStream(true)
             val proc = pb.start()
