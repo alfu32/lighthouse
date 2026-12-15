@@ -87,5 +87,6 @@ tasks.withType<Test> {
         smokeDir.mkdirs(); hsErrDir.mkdirs()
         systemProperty("lh.smoke.classpath", testClasspath.asPath)
     }
-    testLogging { showStandardStreams = true; events("passed", "failed", "skipped") }
+    testLogging { showStandardStreams = true; events("started", "passed", "failed", "skipped") }
+    afterSuite(KotlinClosure2<TestDescriptor, TestResult, Unit>({ d, r -> if (d.parent == null) println("SUITE DONE ${r.resultType} tests=${r.testCount} failed=${r.failedTestCount}") }))
 }

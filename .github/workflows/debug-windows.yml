@@ -10,6 +10,10 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -22,6 +26,17 @@ jobs:
           mkdir -p "$RUNNER_TEMP/qjs"
           gh release download 0.16.2 -R alfu32/quickjs -p quickjs-ffi-libraries.zip -D "$RUNNER_TEMP/qjs" --clobber
           ls -l "$RUNNER_TEMP/qjs"
+      - name: CI-equivalent full build (parallel modules, no build cache, fresh native cache)
+        id: fullbuild
+        shell: bash
+        continue-on-error: true
+        run: ./gradlew build --continue --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --info --console=plain
+      - name: Windows Application Error events (faulting module/offset of unhandled crashes)
+        if: always()
+        shell: pwsh
+        run: |
+          Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','Windows Error Reporting'} -MaxEvents 30 -ErrorAction SilentlyContinue |
+            ForEach-Object { "--- $($_.TimeCreated) $($_.ProviderName) id=$($_.Id)"; $_.Message }
       - name: Native smoke scenarios (one JVM per scenario, staged logging)
         shell: bash
         continue-on-error: true
@@ -39,7 +54,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-qjs-debug
+          name: windows-qjs-debug-${{ matrix.attempt }}
           if-no-files-found: warn
           path: |
             **/hs_err_pid*.log
