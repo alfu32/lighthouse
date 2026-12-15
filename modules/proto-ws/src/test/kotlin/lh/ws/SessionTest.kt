@@ -39,8 +39,10 @@ class SessionTest {
             val bin = withTimeout(5000) { ws.frames.first { it.direction == Direction.IN && !it.isText } }
             assertEquals(listOf<Byte>(9, 8, 7), bin.payload.toList())
             val hist = ws.history()
-            assertEquals(listOf(Direction.OUT, Direction.OUT, Direction.OUT), hist.take(3).map { it.direction })
-            assertTrue(hist.first { it.direction == Direction.OUT }.isText)
+            // Echoes can arrive between our sends, so IN and OUT frames interleave: check the sent frames, not positions.
+            val sent = hist.filter { it.direction == Direction.OUT }
+            assertEquals(3, sent.size)
+            assertEquals(listOf(true, false, false), sent.map { it.isText })
 
             ws.close()
             assertIs<WsState.Closed>(ws.state.value)
