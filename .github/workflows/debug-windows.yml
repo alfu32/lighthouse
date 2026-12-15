@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         mode: [attach]
-        attempt: [1, 2]
+        attempt: [1]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -126,6 +126,14 @@ jobs:
           Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2} -MaxEvents 15 -ErrorAction SilentlyContinue | ForEach-Object { "--- $($_.TimeCreated) $($_.ProviderName) id=$($_.Id)"; $_.Message }
           "== test results with crashes"
           Get-ChildItem -Recurse -Filter 'TEST-*.xml' modules -ErrorAction SilentlyContinue | ForEach-Object { $x = Select-String -Path $_.FullName -Pattern 'tests="(\d+)".*failures="(\d+)" errors="(\d+)"' | Select-Object -First 1; "$($_.Name): $($x.Matches[0].Value)" }
+      - name: Zip dumps into the workspace
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dumpout | Out-Null
+          Get-ChildItem C:\dumps\*.dmp -ErrorAction SilentlyContinue | ForEach-Object { Compress-Archive -Path $_.FullName -DestinationPath "dumpout\$($_.BaseName).zip" -CompressionLevel Optimal }
+          Copy-Item C:\watch.log dumpout\ -ErrorAction SilentlyContinue
+          Get-ChildItem dumpout | Select-Object Name,Length
       - name: Upload crash evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -133,7 +141,7 @@ jobs:
           name: windows-qjs-debug-${{ matrix.mode }}-${{ matrix.attempt }}
           if-no-files-found: warn
           path: |
-            C:\dumps\*.dmp
+            dumpout/**
             **/hs_err_pid*.log
             modules/*/build/hs_err/**
             modules/*/build/smoke/**
