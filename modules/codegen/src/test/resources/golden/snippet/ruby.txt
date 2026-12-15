@@ -1,0 +1,246 @@
+##### get-simple
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/ping')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Get.new(uri)
+request['X-Trace'] = 'abc'
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### get-query-path
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Get.new(uri)
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### post-json-bearer
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/orders')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Post.new(uri)
+request['X-Custom'] = 'v1'
+request['Authorization'] = 'Bearer tok-123'
+request['Content-Type'] = 'application/json'
+request.body = '{
+  "name": "Ada \\"Lovelace\\"",
+  "price": "$5",
+  "note": "café ✓",
+  "path": "C:\\\\tmp"
+}'
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### post-form
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/login')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Post.new(uri)
+request['Content-Type'] = 'application/x-www-form-urlencoded'
+request.set_form([
+  ['a', '1'],
+  ['b', 'x y&z'],
+  ['c', 'é'],
+], 'application/x-www-form-urlencoded')
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### multipart
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/upload')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Post.new(uri)
+request.set_form([
+  ['title', 'hello'],
+  ['file', File.open('/tmp/lh-upload.txt'), { filename: 'lh-upload.txt', content_type: 'text/plain' }],
+], 'multipart/form-data')
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### put-file
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/blob')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Put.new(uri)
+request['Content-Type'] = 'text/plain'
+request.body_stream = File.open('/tmp/lh-upload.txt', 'rb')
+request['Content-Length'] = File.size('/tmp/lh-upload.txt').to_s
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### basic-auth
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/secure')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Get.new(uri)
+request['Authorization'] = 'Basic YWRhOnB3LTQ1Ng=='
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### apikey-query
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/data?api_key=key-789')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Get.new(uri)
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### apikey-header
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/data')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Get.new(uri)
+request['X-Api-Key'] = 'key-789'
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### delete-no-body
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/orders/7')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Delete.new(uri)
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### patch-text
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/orders/7')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Patch.new(uri)
+request['Content-Type'] = 'text/plain'
+request.body = 'line1
+line2 \'quoted\' $HOME `tick`'
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### flags
+require 'net/http'
+require 'uri'
+require 'openssl'
+
+uri = URI('https://api.example.com/slow')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+http.verify_mode = OpenSSL::SSL::VERIFY_NONE
+http.read_timeout = 3
+http.open_timeout = 3
+
+request = Net::HTTP::Get.new(uri)
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### unresolved
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/x/{{id}}')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Get.new(uri)
+request['X-Env'] = '{{env}}'
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### secrets-hidden
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/s')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Get.new(uri)
+request['X-Secret'] = '<redacted>'
+request['X-Ref'] = '{{token}}'
+request['Authorization'] = 'Bearer <token>'
+
+response = http.request(request)
+puts response.code
+puts response.body
+
+##### oauth2
+require 'net/http'
+require 'uri'
+
+uri = URI('https://api.example.com/me')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+
+request = Net::HTTP::Get.new(uri)
+request['Authorization'] = 'Bearer <access_token>'
+
+response = http.request(request)
+puts response.code
+puts response.body

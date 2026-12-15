@@ -1,0 +1,8 @@
+name: javascript-fetch
+kind: snippet
+language: javascript
+title: "JavaScript (fetch)"
+description: "JavaScript (fetch) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.mjs

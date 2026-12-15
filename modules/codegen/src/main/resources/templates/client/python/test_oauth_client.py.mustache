@@ -1,0 +1,127 @@
+import unittest
+from urllib.parse import parse_qs, urlparse
+
+import {{module}} as oc
+
+
+class FakeIdp:
+    def __init__(self):
+        self.calls = []
+        self.now = 1000.0
+
+    def post(self, url, form, headers):
+        self.calls.append((url, dict(form), dict(headers)))
+        grant = form.get("grant_type")
+        n = len(self.calls)
+        return {"access_token": f"at-{n}", "token_type": "Bearer", "expires_in": 60, "refresh_token": f"rt-{n}"}
+
+    def clock(self):
+        return self.now
+
+
+def make(idp):
+    c = oc.OAuthClient(client_id="test-client", client_secret="not-a-real-secret", post=idp.post, clock=idp.clock)
+    c._token_url = "https://idp.test/token"
+    c._authorization_url = "https://idp.test/authorize"
+    return c
+
+
+class OAuthClientTest(unittest.TestCase):
+    def test_pkce_challenge_matches_verifier(self):
+        import base64, hashlib
+        verifier, challenge = oc.pkce_pair()
+        expected = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        self.assertEqual(expected, challenge)
+        self.assertGreaterEqual(len(verifier), 43)
+
+    def test_token_is_cached_then_refreshed_near_expiry(self):
+        idp = FakeIdp()
+        c = make(idp)
+        c._store(oc.TokenSet("old", refresh_token="rt-old", expires_at=idp.now + 10))
+        self.assertEqual("at-1", c.token())
+        self.assertEqual("refresh_token", idp.calls[0][1]["grant_type"])
+        self.assertEqual("rt-old", idp.calls[0][1]["refresh_token"])
+        self.assertEqual("at-1", c.token())
+        self.assertEqual(1, len(idp.calls))
+        idp.now += 3600
+        self.assertEqual("at-2", c.token())
+        self.assertEqual("rt-1", idp.calls[1][1]["refresh_token"])
+
+    def test_client_authentication_never_leaks_the_secret_into_the_wrong_place(self):
+        idp = FakeIdp()
+        c = make(idp)
+        c._store(oc.TokenSet("old", refresh_token="rt-old", expires_at=idp.now - 1))
+        c.token()
+        _, form, headers = idp.calls[0]
+        if oc.CLIENT_AUTH_METHOD == "client_secret_basic":
+            self.assertTrue(headers["Authorization"].startswith("Basic "))
+            self.assertNotIn("client_secret", form)
+        elif oc.CLIENT_AUTH_METHOD == "client_secret_post":
+            self.assertEqual("not-a-real-secret", form["client_secret"])
+        else:
+            self.assertNotIn("client_secret", form)
+            self.assertNotIn("Authorization", headers)
+
+    def test_discovery_fills_the_token_endpoint(self):
+        c = oc.OAuthClient(client_id="x", get=lambda url: {"token_endpoint": "https://idp.test/t", "authorization_endpoint": "https://idp.test/a"}, post=lambda u, f, h: {"access_token": "a"})
+        old = oc.ISSUER
+        oc.ISSUER = "https://idp.test/realms/r"
+        try:
+            c._token_url = ""
+            c._authorization_url = ""
+            c.discover()
+            self.assertEqual("https://idp.test/t", c._token_url)
+        finally:
+            oc.ISSUER = old
+
+    def test_error_response_raises(self):
+        c = oc.OAuthClient(client_id="x", post=lambda u, f, h: {"error": "invalid_client", "error_description": "nope"})
+        c._token_url = "https://idp.test/token"
+        c._store(oc.TokenSet("old", refresh_token="r", expires_at=0))
+        with self.assertRaises(oc.OAuthError) as ctx:
+            c.refresh()
+        self.assertEqual("invalid_client", ctx.exception.error)
+
+    def test_auth_hook_attaches_the_token(self):
+        import requests
+        idp = FakeIdp()
+        c = make(idp)
+        c._store(oc.TokenSet("tok", expires_at=idp.now + 600))
+        prepared = requests.Request("GET", "https://api.test/orders").prepare()
+        c.auth()(prepared)
+{{#tokenInQuery}}
+        self.assertIn("{{tokenQueryParam}}=tok", prepared.url)
+{{/tokenInQuery}}
+{{^tokenInQuery}}
+        self.assertEqual("{{tokenHeaderPrefix}} tok", prepared.headers["Authorization"])
+{{/tokenInQuery}}
+{{#hasClientCredentials}}
+
+    def test_client_credentials_is_the_default_acquisition(self):
+        idp = FakeIdp()
+        c = make(idp)
+        self.assertEqual("at-1", c.token())
+        self.assertEqual("client_credentials", idp.calls[0][1]["grant_type"])
+{{/hasClientCredentials}}
+{{#hasAuthorizationCode}}
+
+    def test_authorization_url_carries_pkce(self):
+        c = make(FakeIdp())
+        url, state, verifier = c.authorization_url("http://127.0.0.1:8765/callback")
+        q = parse_qs(urlparse(url).query)
+        self.assertEqual(["S256"], q["code_challenge_method"])
+        self.assertEqual([state], q["state"])
+        self.assertEqual(["code"], q["response_type"])
+        self.assertNotIn(verifier, url)
+
+    def test_exchange_code_sends_the_verifier(self):
+        idp = FakeIdp()
+        c = make(idp)
+        c.exchange_code("abc", "ver", "http://127.0.0.1:8765/callback")
+        self.assertEqual("authorization_code", idp.calls[0][1]["grant_type"])
+        self.assertEqual("ver", idp.calls[0][1]["code_verifier"])
+{{/hasAuthorizationCode}}
+
+
+if __name__ == "__main__":
+    unittest.main()

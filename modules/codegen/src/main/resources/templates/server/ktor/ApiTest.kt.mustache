@@ -1,0 +1,144 @@
+package {{package}}
+
+import com.auth0.jwk.Jwk
+import com.auth0.jwk.JwkProvider
+import com.auth0.jwt.JWT
+import com.auth0.jwt.algorithms.Algorithm
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import java.security.KeyPairGenerator
+import java.security.interfaces.RSAPrivateKey
+import java.security.interfaces.RSAPublicKey
+import java.util.Base64
+import java.util.Date
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private const val ISS = "https://idp.test/realms/test"
+private const val AUD = "test-audience"
+
+class ApiTest {
+    data class Op(val method: String, val path: String, val scopes: List<String>, val roles: List<String>, val public: Boolean)
+
+    private class Keys {
+        private val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val pub = pair.public as RSAPublicKey
+        val priv = pair.private as RSAPrivateKey
+    }
+
+    private val key = Keys()
+    private val other = Keys()
+    private var jwksFetches = 0
+
+    private val provider = JwkProvider { kid ->
+        jwksFetches++
+        if (kid != "k1") throw com.auth0.jwk.SigningKeyNotFoundException("no key $kid", null)
+        val enc = Base64.getUrlEncoder().withoutPadding()
+        Jwk("k1", "RSA", "RS256", "sig", emptyList(), null, null, null, mapOf("n" to enc.encodeToString(key.pub.modulus.toByteArray().dropWhile { it == 0.toByte() }.toByteArray()), "e" to enc.encodeToString(key.pub.publicExponent.toByteArray())))
+    }
+
+    private val operations = listOf(
+{{#routes}}
+        Op("{{method}}", "{{path}}"{{#pathParams}}.replace("{{placeholder}}", "1"){{/pathParams}}, listOf({{scopesJson}}), listOf({{rolesJson}}), {{public}}),
+{{/routes}}
+    )
+
+    private fun token(
+        scope: String, roles: List<String> = emptyList(), iss: String = ISS, aud: String? = AUD, exp: Long? = System.currentTimeMillis() + 300_000,
+        nbf: Long? = null, signWith: Keys = key, kid: String = "k1",
+    ): String {
+        val b = JWT.create().withKeyId(kid).withIssuer(iss).withSubject("u1").withClaim("scope", scope)
+        aud?.let { b.withAudience(it) }
+        exp?.let { b.withExpiresAt(Date(it)) }
+        nbf?.let { b.withNotBefore(Date(it)) }
+        if (roles.isNotEmpty()) b.withClaim("realm_access", mapOf("roles" to roles))
+        return b.sign(Algorithm.RSA256(signWith.pub, signWith.priv))
+    }
+
+    private fun app(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
+        application { oauthModule(provider, ISS, AUD, "http://localhost:3000") }
+        block()
+    }
+
+    private suspend fun ApplicationTestBuilder.call(op: Op, token: String? = null) =
+        client.request(op.path) {
+            method = HttpMethod.parse(op.method)
+            token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+        }
+
+    @Test
+    fun healthIsPublic() = app {
+        val r = client.request("/health")
+        assertEquals(200, r.status.value)
+        assertTrue("UP" in r.bodyAsText())
+    }
+
+    @Test
+    fun missingTokenIs401ProblemJson() = app {
+        operations.filter { !it.public }.forEach { op ->
+            val r = call(op)
+            assertEquals(401, r.status.value, op.path)
+            assertTrue(r.headers[HttpHeaders.ContentType]!!.startsWith("application/problem+json"))
+            assertTrue(r.headers[HttpHeaders.WWWAuthenticate]!!.startsWith("Bearer"))
+        }
+    }
+
+    @Test
+    fun validTokenWithRequiredScopeAndRolePasses() = app {
+        operations.forEach { op -> assertEquals(200, call(op, token(op.scopes.joinToString(" "), op.roles)).status.value, "${op.method} ${op.path}") }
+    }
+
+    @Test
+    fun missingScopeOrRoleIs403ProblemJson() = app {
+        operations.filter { !it.public }.forEach { op ->
+            if (op.scopes.isNotEmpty()) {
+                val r = call(op, token("unrelated", op.roles))
+                assertEquals(403, r.status.value, op.path)
+                assertTrue(r.headers[HttpHeaders.ContentType]!!.startsWith("application/problem+json"))
+                assertTrue("insufficient_scope" in r.headers[HttpHeaders.WWWAuthenticate]!!)
+            }
+            if (op.roles.isNotEmpty()) assertEquals(403, call(op, token(op.scopes.joinToString(" "))).status.value, op.path)
+        }
+    }
+
+    @Test
+    fun badTokensAreRejected() = app {
+        val op = operations.firstOrNull { !it.public } ?: return@app
+        val scope = op.scopes.joinToString(" ")
+        val now = System.currentTimeMillis()
+        mapOf(
+            "expired" to token(scope, op.roles, exp = now - 3_600_000),
+            "not yet valid" to token(scope, op.roles, nbf = now + 3_600_000),
+            "wrong issuer" to token(scope, op.roles, iss = "https://evil.test"),
+            "wrong audience" to token(scope, op.roles, aud = "someone-else"),
+            "wrong key" to token(scope, op.roles, signWith = other),
+            "unknown kid" to token(scope, op.roles, kid = "nope"),
+            "no exp" to token(scope, op.roles, exp = null),
+            "garbage" to "not.a.jwt",
+        ).forEach { (name, t) -> assertEquals(401, call(op, t).status.value, name) }
+    }
+
+    @Test
+    fun unsignedTokenIsRejected() = app {
+        val op = operations.firstOrNull { !it.public } ?: return@app
+        val enc = Base64.getUrlEncoder().withoutPadding()
+        val none = enc.encodeToString("""{"alg":"none","kid":"k1"}""".toByteArray()) + "." +
+            enc.encodeToString("""{"iss":"$ISS","aud":"$AUD","exp":${System.currentTimeMillis() / 1000 + 300},"scope":"${op.scopes.joinToString(" ")}"}""".toByteArray()) + "."
+        assertEquals(401, call(op, none).status.value)
+    }
+
+    @Test
+    fun corsAllowsConfiguredOriginsOnly() = app {
+        val ok = client.request("/health") { header(HttpHeaders.Origin, "http://localhost:3000") }
+        assertEquals("http://localhost:3000", ok.headers[HttpHeaders.AccessControlAllowOrigin])
+        val no = client.request("/health") { header(HttpHeaders.Origin, "http://evil.test") }
+        assertNull(no.headers[HttpHeaders.AccessControlAllowOrigin])
+    }
+}

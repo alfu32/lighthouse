@@ -1,0 +1,49 @@
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+{{#hasTimeout}}
+use std::time::Duration;
+{{/hasTimeout}}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+{{#noRedirects}}
+        .redirect(reqwest::redirect::Policy::none())
+{{/noRedirects}}
+{{#insecure}}
+        .danger_accept_invalid_certs(true)
+{{/insecure}}
+{{#hasTimeout}}
+        .timeout(Duration::from_millis({{timeoutMs}}))
+{{/hasTimeout}}
+        .build()?;
+    let response = client
+        .request(reqwest::Method::{{method}}, "{{#dq}}{{url}}{{/dq}}")
+{{#headers}}
+        .header("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}")
+{{/headers}}
+{{#contentType}}
+        .header("Content-Type", "{{#dq}}{{contentType}}{{/dq}}")
+{{/contentType}}
+{{#isTextual}}
+        .body("{{#dq}}{{body}}{{/dq}}")
+{{/isTextual}}
+{{#isMultipart}}
+        .multipart(
+            reqwest::blocking::multipart::Form::new()
+{{#parts}}
+{{#isFile}}
+                .file("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{filePath}}{{/dq}}")?
+{{/isFile}}
+{{^isFile}}
+                .text("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}")
+{{/isFile}}
+{{/parts}}
+        )
+{{/isMultipart}}
+{{#isFile}}
+        .body(std::fs::read("{{#dq}}{{filePath}}{{/dq}}")?)
+{{/isFile}}
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}

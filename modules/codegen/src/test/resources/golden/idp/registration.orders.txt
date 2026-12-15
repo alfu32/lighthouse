@@ -1,0 +1,79 @@
+=== oauth.definition.yaml ===
+name: orders
+issuer: https://idp.example.com/realms/demo
+authorizationUrl: https://idp.example.com/realms/demo/protocol/openid-connect/auth
+tokenUrl: https://idp.example.com/realms/demo/protocol/openid-connect/token
+audience: orders-api
+grants:
+  - authorization_code
+  - client_credentials
+clients:
+  - id: batch
+    clientId: batch
+    authMethod: client_secret_basic
+    grants:
+      - client_credentials
+    scopes:
+      - jobs.run
+  - id: orders-web
+    clientId: orders-web
+    authMethod: client_secret_basic
+    grants:
+      - authorization_code
+    scopes:
+      - openid
+      - orders.read
+      - orders.write
+    redirectUris:
+      - http://127.0.0.1:8765/callback
+    pkce: true
+    audience: orders-api
+scopes:
+  - name: jobs.run
+  - name: orders.read
+  - name: orders.write
+operations:
+  - method: GET
+    path: /health
+    name: Health
+    public: true
+  - method: POST
+    path: /jobs
+    name: Batch job
+    scopes:
+      - jobs.run
+  - method: GET
+    path: /orders
+    name: List orders
+    scopes:
+      - orders.read
+      - orders.write
+  - method: POST
+    path: /orders
+    name: Create order
+    scopes:
+      - orders.write
+  - method: GET
+    path: /orders/{id}
+    name: Get order
+    scopes:
+      - orders.read
+=== registration/client-registration.json ===
+[
+  {
+    "client_name": "batch",
+    "redirect_uris": [],
+    "grant_types": ["client_credentials"],
+    "response_types": [],
+    "token_endpoint_auth_method": "client_secret_basic",
+    "scope": "jobs.run"
+  },
+  {
+    "client_name": "orders-web",
+    "redirect_uris": ["http://127.0.0.1:8765/callback"],
+    "grant_types": ["authorization_code"],
+    "response_types": ["code"],
+    "token_endpoint_auth_method": "client_secret_basic",
+    "scope": "openid orders.read orders.write"
+  }
+]

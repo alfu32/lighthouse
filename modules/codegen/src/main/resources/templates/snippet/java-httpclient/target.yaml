@@ -1,0 +1,8 @@
+name: java-httpclient
+kind: snippet
+language: java
+title: "Java (HttpClient)"
+description: "Java (HttpClient) request snippet"
+files:
+  - template: snippet.mustache
+    output: Main.java

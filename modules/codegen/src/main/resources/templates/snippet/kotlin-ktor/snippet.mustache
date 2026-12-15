@@ -1,0 +1,66 @@
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("{{#kt}}{{url}}{{/kt}}") {
+        method = HttpMethod.parse("{{method}}")
+{{#headers}}
+        header("{{#kt}}{{name}}{{/kt}}", "{{#kt}}{{value}}{{/kt}}")
+{{/headers}}
+{{#isText}}
+{{#contentType}}
+        contentType(ContentType.parse("{{#kt}}{{contentType}}{{/kt}}"))
+{{/contentType}}
+        setBody("{{#kt}}{{body}}{{/kt}}")
+{{/isText}}
+{{#isForm}}
+        setBody(FormDataContent(Parameters.build {
+{{#form}}
+            append("{{#kt}}{{name}}{{/kt}}", "{{#kt}}{{value}}{{/kt}}")
+{{/form}}
+        }))
+{{/isForm}}
+{{#isMultipart}}
+        setBody(MultiPartFormDataContent(formData {
+{{#parts}}
+{{#isFile}}
+            append("{{#kt}}{{name}}{{/kt}}", File("{{#kt}}{{filePath}}{{/kt}}").readBytes(), Headers.build {
+                append(HttpHeaders.ContentDisposition, "filename=\"{{#kt}}{{fileName}}{{/kt}}\"")
+{{#hasContentType}}
+                append(HttpHeaders.ContentType, "{{#kt}}{{contentType}}{{/kt}}")
+{{/hasContentType}}
+            })
+{{/isFile}}
+{{^isFile}}
+            append("{{#kt}}{{name}}{{/kt}}", "{{#kt}}{{value}}{{/kt}}")
+{{/isFile}}
+{{/parts}}
+        }))
+{{/isMultipart}}
+{{#isFile}}
+{{#contentType}}
+        contentType(ContentType.parse("{{#kt}}{{contentType}}{{/kt}}"))
+{{/contentType}}
+        setBody(File("{{#kt}}{{filePath}}{{/kt}}").readBytes())
+{{/isFile}}
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}

@@ -1,0 +1,20 @@
+import { OAuthClient, type ClientAuthMethod } from './oauth-client';
+
+/** Node adapter: builds a client from environment variables. The secret never appears in source. */
+export function fromEnv(env: Record<string, string | undefined> = process.env): OAuthClient {
+  return new OAuthClient({
+    clientId: env.{{client.envId}} ?? '',
+    clientSecret: env.{{client.envSecret}},
+    scope: env.OAUTH_SCOPE,
+    issuer: env.OAUTH_ISSUER,
+    tokenUrl: env.OAUTH_TOKEN_URL,
+    authorizationUrl: env.OAUTH_AUTHORIZATION_URL,
+    audience: env.OAUTH_AUDIENCE,
+    authMethod: env.OAUTH_CLIENT_AUTH_METHOD as ClientAuthMethod | undefined,
+  });
+}
+
+/** `fetch` with automatic bearer token handling, configured from the environment. */
+export function authedFetch(env: Record<string, string | undefined> = process.env): typeof fetch {
+  return fromEnv(env).fetch;
+}

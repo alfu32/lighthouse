@@ -1,0 +1,299 @@
+##### get-simple
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/ping")!)
+request.httpMethod = "GET"
+request.setValue("abc", forHTTPHeaderField: "X-Trace")
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### get-query-path
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx")!)
+request.httpMethod = "GET"
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### post-json-bearer
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/orders")!)
+request.httpMethod = "POST"
+request.setValue("v1", forHTTPHeaderField: "X-Custom")
+request.setValue("Bearer tok-123", forHTTPHeaderField: "Authorization")
+request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+request.httpBody = "{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}".data(using: .utf8)
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### post-form
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/login")!)
+request.httpMethod = "POST"
+request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+request.httpBody = "a=1&b=x%20y%26z&c=%C3%A9".data(using: .utf8)
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### multipart
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/upload")!)
+request.httpMethod = "POST"
+let boundary = "----LighthouseBoundary"
+var body = Data()
+body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nhello\r\n".data(using: .utf8)!)
+body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"lh-upload.txt\"\r\nContent-Type: text/plain\r\n\r\n".data(using: .utf8)!)
+body.append(try! Data(contentsOf: URL(fileURLWithPath: "/tmp/lh-upload.txt")))
+body.append("\r\n".data(using: .utf8)!)
+body.append("--\(boundary)--\r\n".data(using: .utf8)!)
+request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+request.httpBody = body
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### put-file
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/blob")!)
+request.httpMethod = "PUT"
+request.setValue("text/plain", forHTTPHeaderField: "Content-Type")
+request.httpBody = try! Data(contentsOf: URL(fileURLWithPath: "/tmp/lh-upload.txt"))
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### basic-auth
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/secure")!)
+request.httpMethod = "GET"
+request.setValue("Basic YWRhOnB3LTQ1Ng==", forHTTPHeaderField: "Authorization")
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### apikey-query
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/data?api_key=key-789")!)
+request.httpMethod = "GET"
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### apikey-header
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/data")!)
+request.httpMethod = "GET"
+request.setValue("key-789", forHTTPHeaderField: "X-Api-Key")
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### delete-no-body
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/orders/7")!)
+request.httpMethod = "DELETE"
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### patch-text
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/orders/7")!)
+request.httpMethod = "PATCH"
+request.setValue("text/plain", forHTTPHeaderField: "Content-Type")
+request.httpBody = "line1\nline2 'quoted' $HOME `tick`".data(using: .utf8)
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### flags
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/slow")!)
+request.httpMethod = "GET"
+request.timeoutInterval = 3
+// TLS verification cannot be disabled per request: implement URLSessionDelegate.urlSession(_:didReceive:completionHandler:) for the host (not recommended).
+// To stop at a redirect, implement URLSessionTaskDelegate.urlSession(_:task:willPerformHTTPRedirection:newRequest:completionHandler:) and pass nil.
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### unresolved
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/x/{{id}}")!)
+request.httpMethod = "GET"
+request.setValue("{{env}}", forHTTPHeaderField: "X-Env")
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### secrets-hidden
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/s")!)
+request.httpMethod = "GET"
+request.setValue("<redacted>", forHTTPHeaderField: "X-Secret")
+request.setValue("{{token}}", forHTTPHeaderField: "X-Ref")
+request.setValue("Bearer <token>", forHTTPHeaderField: "Authorization")
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()
+
+##### oauth2
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "https://api.example.com/me")!)
+request.httpMethod = "GET"
+request.setValue("Bearer <access_token>", forHTTPHeaderField: "Authorization")
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()

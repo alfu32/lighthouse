@@ -1,0 +1,54 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+var request = URLRequest(url: URL(string: "{{#dq}}{{url}}{{/dq}}")!)
+request.httpMethod = "{{method}}"
+{{#hasTimeout}}
+request.timeoutInterval = {{timeoutSec}}
+{{/hasTimeout}}
+{{#headers}}
+request.setValue("{{#dq}}{{value}}{{/dq}}", forHTTPHeaderField: "{{#dq}}{{name}}{{/dq}}")
+{{/headers}}
+{{#contentType}}
+request.setValue("{{#dq}}{{contentType}}{{/dq}}", forHTTPHeaderField: "Content-Type")
+{{/contentType}}
+{{#isTextual}}
+request.httpBody = "{{#dq}}{{body}}{{/dq}}".data(using: .utf8)
+{{/isTextual}}
+{{#isFile}}
+request.httpBody = try! Data(contentsOf: URL(fileURLWithPath: "{{#dq}}{{filePath}}{{/dq}}"))
+{{/isFile}}
+{{#isMultipart}}
+let boundary = "----LighthouseBoundary"
+var body = Data()
+{{#parts}}
+{{#isFile}}
+body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"{{#dq}}{{name}}{{/dq}}\"; filename=\"{{#dq}}{{fileName}}{{/dq}}\"\r\nContent-Type: {{#hasContentType}}{{#dq}}{{contentType}}{{/dq}}{{/hasContentType}}{{^hasContentType}}application/octet-stream{{/hasContentType}}\r\n\r\n".data(using: .utf8)!)
+body.append(try! Data(contentsOf: URL(fileURLWithPath: "{{#dq}}{{filePath}}{{/dq}}")))
+body.append("\r\n".data(using: .utf8)!)
+{{/isFile}}
+{{^isFile}}
+body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"{{#dq}}{{name}}{{/dq}}\"\r\n\r\n{{#dq}}{{value}}{{/dq}}\r\n".data(using: .utf8)!)
+{{/isFile}}
+{{/parts}}
+body.append("--\(boundary)--\r\n".data(using: .utf8)!)
+request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+request.httpBody = body
+{{/isMultipart}}
+{{#insecure}}
+// TLS verification cannot be disabled per request: implement URLSessionDelegate.urlSession(_:didReceive:completionHandler:) for the host (not recommended).
+{{/insecure}}
+{{#noRedirects}}
+// To stop at a redirect, implement URLSessionTaskDelegate.urlSession(_:task:willPerformHTTPRedirection:newRequest:completionHandler:) and pass nil.
+{{/noRedirects}}
+
+let semaphore = DispatchSemaphore(value: 0)
+URLSession.shared.dataTask(with: request) { data, response, error in
+    if let error = error { print("error: \(error)") }
+    if let http = response as? HTTPURLResponse { print(http.statusCode) }
+    if let data = data, let text = String(data: data, encoding: .utf8) { print(text) }
+    semaphore.signal()
+}.resume()
+semaphore.wait()

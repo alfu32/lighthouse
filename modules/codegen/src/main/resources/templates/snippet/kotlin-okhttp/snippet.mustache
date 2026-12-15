@@ -1,0 +1,74 @@
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+{{#hasTimeout}}
+import java.util.concurrent.TimeUnit
+{{/hasTimeout}}
+
+fun main() {
+    val client = OkHttpClient.Builder()
+{{#noRedirects}}
+        .followRedirects(false)
+{{/noRedirects}}
+{{#hasTimeout}}
+        .callTimeout({{timeoutMs}}, TimeUnit.MILLISECONDS)
+{{/hasTimeout}}
+        .build()
+{{#isText}}
+    val body = "{{#kt}}{{body}}{{/kt}}".toRequestBody({{#contentType}}"{{#kt}}{{contentType}}{{/kt}}".toMediaType(){{/contentType}}{{^contentType}}null{{/contentType}})
+{{/isText}}
+{{#isForm}}
+    val body = FormBody.Builder()
+{{#form}}
+        .add("{{#kt}}{{name}}{{/kt}}", "{{#kt}}{{value}}{{/kt}}")
+{{/form}}
+        .build()
+{{/isForm}}
+{{#isMultipart}}
+    val body = MultipartBody.Builder()
+        .setType(MultipartBody.FORM)
+{{#parts}}
+{{#isFile}}
+        .addFormDataPart("{{#kt}}{{name}}{{/kt}}", "{{#kt}}{{fileName}}{{/kt}}", File("{{#kt}}{{filePath}}{{/kt}}").asRequestBody({{#hasContentType}}"{{#kt}}{{contentType}}{{/kt}}".toMediaType(){{/hasContentType}}))
+{{/isFile}}
+{{^isFile}}
+        .addFormDataPart("{{#kt}}{{name}}{{/kt}}", "{{#kt}}{{value}}{{/kt}}")
+{{/isFile}}
+{{/parts}}
+        .build()
+{{/isMultipart}}
+{{#isFile}}
+    val body = File("{{#kt}}{{filePath}}{{/kt}}").asRequestBody({{#contentType}}"{{#kt}}{{contentType}}{{/kt}}".toMediaType(){{/contentType}})
+{{/isFile}}
+{{^hasBody}}
+{{#hasBodyMethod}}
+    val body = ByteArray(0).toRequestBody()
+{{/hasBodyMethod}}
+{{/hasBody}}
+    val request = Request.Builder()
+        .url("{{#kt}}{{url}}{{/kt}}")
+{{#headers}}
+        .addHeader("{{#kt}}{{name}}{{/kt}}", "{{#kt}}{{value}}{{/kt}}")
+{{/headers}}
+{{#hasBody}}
+        .method("{{method}}", body)
+{{/hasBody}}
+{{^hasBody}}
+{{#hasBodyMethod}}
+        .method("{{method}}", body)
+{{/hasBodyMethod}}
+{{^hasBodyMethod}}
+        .method("{{method}}", null)
+{{/hasBodyMethod}}
+{{/hasBody}}
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}

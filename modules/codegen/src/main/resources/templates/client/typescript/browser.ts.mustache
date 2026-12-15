@@ -1,0 +1,49 @@
+import { DEFAULTS, OAuthClient, OAuthError, type OAuthConfig } from './oauth-client';
+
+/**
+ * Browser adapter: redirect to the authorization server (code + PKCE) and finish the login on return.
+ * Tokens stay in memory (never localStorage); only state + verifier live in sessionStorage during the redirect.
+ */
+export class BrowserOAuth {
+  readonly client: OAuthClient;
+  private readonly storage: Storage;
+
+  constructor(config: OAuthConfig, private readonly redirectUri: string = DEFAULTS.redirectUri, storage: Storage = sessionStorage) {
+    this.client = new OAuthClient(config);
+    this.storage = storage;
+  }
+{{#hasAuthorizationCode}}
+
+  async login(navigate: (url: string) => void = (u) => location.assign(u)): Promise<void> {
+    const { url, state, verifier } = await this.client.authorizationUrl(this.redirectUri);
+    this.storage.setItem('lh.oauth.state', state);
+    this.storage.setItem('lh.oauth.verifier', verifier);
+    navigate(url);
+  }
+
+  /** Call on the redirect page. Returns false when the URL is not an OAuth redirect. */
+  async handleRedirect(href: string = location.href): Promise<boolean> {
+    const u = new URL(href);
+    const error = u.searchParams.get('error');
+    if (error) throw new OAuthError(error, u.searchParams.get('error_description') ?? '');
+    const code = u.searchParams.get('code');
+    if (!code) return false;
+    const state = this.storage.getItem('lh.oauth.state');
+    const verifier = this.storage.getItem('lh.oauth.verifier');
+    this.storage.removeItem('lh.oauth.state');
+    this.storage.removeItem('lh.oauth.verifier');
+    if (!state || u.searchParams.get('state') !== state || !verifier) throw new OAuthError('invalid_state', 'state mismatch');
+    await this.client.exchangeCode(code, verifier, this.redirectUri);
+    return true;
+  }
+{{/hasAuthorizationCode}}
+{{^hasAuthorizationCode}}
+
+  // This definition has no authorization_code grant, so there is no browser redirect flow to run.
+{{/hasAuthorizationCode}}
+
+  /** `fetch` that carries the bearer token. */
+  get fetch(): typeof fetch {
+    return this.client.fetch;
+  }
+}

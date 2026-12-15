@@ -1,0 +1,117 @@
+package main
+
+import (
+{{#isMultipart}}
+	"bytes"
+{{/isMultipart}}
+{{#insecure}}
+	"crypto/tls"
+{{/insecure}}
+	"fmt"
+	"io"
+{{#isMultipart}}
+	"mime/multipart"
+{{/isMultipart}}
+	"net/http"
+{{#isFile}}
+	"os"
+{{/isFile}}
+{{#isMultipart}}
+	"os"
+{{/isMultipart}}
+{{#isTextual}}
+	"strings"
+{{/isTextual}}
+{{#hasTimeout}}
+	"time"
+{{/hasTimeout}}
+)
+
+func main() {
+{{#isTextual}}
+	body := strings.NewReader("{{#dq}}{{body}}{{/dq}}")
+{{/isTextual}}
+{{#isFile}}
+	body, err := os.Open("{{#dq}}{{filePath}}{{/dq}}")
+	if err != nil {
+		panic(err)
+	}
+	defer body.Close()
+{{/isFile}}
+{{#isMultipart}}
+	payload := &bytes.Buffer{}
+	writer := multipart.NewWriter(payload)
+{{#parts}}
+{{#isFile}}
+	{
+		f, err := os.Open("{{#dq}}{{filePath}}{{/dq}}")
+		if err != nil {
+			panic(err)
+		}
+		defer f.Close()
+		part, _ := writer.CreateFormFile("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{fileName}}{{/dq}}")
+		io.Copy(part, f)
+	}
+{{/isFile}}
+{{^isFile}}
+	_ = writer.WriteField("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}")
+{{/isFile}}
+{{/parts}}
+	if err := writer.Close(); err != nil {
+		panic(err)
+	}
+{{/isMultipart}}
+{{#hasBody}}
+{{#isMultipart}}
+	req, err := http.NewRequest("{{method}}", "{{#dq}}{{url}}{{/dq}}", payload)
+{{/isMultipart}}
+{{^isMultipart}}
+	req, err := http.NewRequest("{{method}}", "{{#dq}}{{url}}{{/dq}}", body)
+{{/isMultipart}}
+{{/hasBody}}
+{{^hasBody}}
+	req, err := http.NewRequest("{{method}}", "{{#dq}}{{url}}{{/dq}}", nil)
+{{/hasBody}}
+	if err != nil {
+		panic(err)
+	}
+{{#headers}}
+	req.Header.Add("{{#dq}}{{name}}{{/dq}}", "{{#dq}}{{value}}{{/dq}}")
+{{/headers}}
+{{#contentType}}
+	req.Header.Set("Content-Type", "{{#dq}}{{contentType}}{{/dq}}")
+{{/contentType}}
+{{#isMultipart}}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+{{/isMultipart}}
+
+{{^hasClientOptions}}
+	client := &http.Client{}
+{{/hasClientOptions}}
+{{#hasClientOptions}}
+	client := &http.Client{
+{{/hasClientOptions}}
+{{#hasTimeout}}
+		Timeout: {{timeoutMs}} * time.Millisecond,
+{{/hasTimeout}}
+{{#insecure}}
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
+{{/insecure}}
+{{#noRedirects}}
+		CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse },
+{{/noRedirects}}
+{{#hasClientOptions}}
+	}
+{{/hasClientOptions}}
+	res, err := client.Do(req)
+	if err != nil {
+		panic(err)
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(res.Body)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.StatusCode)
+	fmt.Println(string(data))
+}

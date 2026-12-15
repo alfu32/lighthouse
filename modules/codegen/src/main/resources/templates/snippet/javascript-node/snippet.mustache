@@ -1,0 +1,76 @@
+import http from 'node:http';
+import https from 'node:https';
+{{#isFile}}
+import { readFileSync } from 'node:fs';
+{{/isFile}}
+{{#isMultipart}}
+import { readFileSync } from 'node:fs';
+{{/isMultipart}}
+
+const url = new URL('{{#sq}}{{url}}{{/sq}}');
+const client = url.protocol === 'https:' ? https : http;
+{{#isTextual}}
+const body = Buffer.from('{{#sq}}{{body}}{{/sq}}');
+{{/isTextual}}
+{{#isFile}}
+const body = readFileSync('{{#sq}}{{filePath}}{{/sq}}');
+{{/isFile}}
+{{#isMultipart}}
+const boundary = '----LighthouseBoundary';
+const body = Buffer.concat([
+{{#parts}}
+{{#isFile}}
+  Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="{{#raw}}{{name}}{{/raw}}"; filename="{{#raw}}{{fileName}}{{/raw}}"\r\nContent-Type: {{#hasContentType}}{{#raw}}{{contentType}}{{/raw}}{{/hasContentType}}{{^hasContentType}}application/octet-stream{{/hasContentType}}\r\n\r\n`),
+  readFileSync('{{#sq}}{{filePath}}{{/sq}}'),
+  Buffer.from('\r\n'),
+{{/isFile}}
+{{^isFile}}
+  Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="{{#raw}}{{name}}{{/raw}}"\r\n\r\n` + '{{#sq}}{{value}}{{/sq}}' + '\r\n'),
+{{/isFile}}
+{{/parts}}
+  Buffer.from(`--${boundary}--\r\n`),
+]);
+{{/isMultipart}}
+
+const req = client.request(
+  url,
+  {
+    method: '{{method}}',
+    headers: {
+{{#headers}}
+      '{{#sq}}{{name}}{{/sq}}': '{{#sq}}{{value}}{{/sq}}',
+{{/headers}}
+{{#contentType}}
+      'Content-Type': '{{#sq}}{{contentType}}{{/sq}}',
+{{/contentType}}
+{{#isMultipart}}
+      'Content-Type': `multipart/form-data; boundary=${boundary}`,
+{{/isMultipart}}
+{{#hasBody}}
+      'Content-Length': body.length,
+{{/hasBody}}
+    },
+{{#insecure}}
+    rejectUnauthorized: false,
+{{/insecure}}
+{{#hasTimeout}}
+    timeout: {{timeoutMs}},
+{{/hasTimeout}}
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+{{#hasBody}}
+req.write(body);
+{{/hasBody}}
+req.end();

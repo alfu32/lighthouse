@@ -1,0 +1,181 @@
+##### get-simple
+
+const response = await fetch('https://api.example.com/ping', {
+  method: 'GET',
+  headers: {
+    'X-Trace': 'abc',
+  },
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### get-query-path
+
+const response = await fetch('https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx', {
+  method: 'GET',
+  headers: {
+  },
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### post-json-bearer
+
+const response = await fetch('https://api.example.com/orders', {
+  method: 'POST',
+  headers: {
+    'X-Custom': 'v1',
+    'Authorization': 'Bearer tok-123',
+    'Content-Type': 'application/json',
+  },
+  body: '{\n  "name": "Ada \\"Lovelace\\"",\n  "price": "$5",\n  "note": "café ✓",\n  "path": "C:\\\\tmp"\n}',
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### post-form
+
+const response = await fetch('https://api.example.com/login', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/x-www-form-urlencoded',
+  },
+  body: new URLSearchParams([
+    ['a', '1'],
+    ['b', 'x y&z'],
+    ['c', 'é'],
+  ]),
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### multipart
+import { readFile } from 'node:fs/promises';
+
+const form = new FormData();
+form.append('title', 'hello');
+form.append('file', new Blob([await readFile('/tmp/lh-upload.txt')], { type: 'text/plain' }), 'lh-upload.txt');
+
+const response = await fetch('https://api.example.com/upload', {
+  method: 'POST',
+  headers: {
+  },
+  body: form,
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### put-file
+import { readFile } from 'node:fs/promises';
+
+const response = await fetch('https://api.example.com/blob', {
+  method: 'PUT',
+  headers: {
+    'Content-Type': 'text/plain',
+  },
+  body: await readFile('/tmp/lh-upload.txt'),
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### basic-auth
+
+const response = await fetch('https://api.example.com/secure', {
+  method: 'GET',
+  headers: {
+    'Authorization': 'Basic YWRhOnB3LTQ1Ng==',
+  },
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### apikey-query
+
+const response = await fetch('https://api.example.com/data?api_key=key-789', {
+  method: 'GET',
+  headers: {
+  },
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### apikey-header
+
+const response = await fetch('https://api.example.com/data', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': 'key-789',
+  },
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### delete-no-body
+
+const response = await fetch('https://api.example.com/orders/7', {
+  method: 'DELETE',
+  headers: {
+  },
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### patch-text
+
+const response = await fetch('https://api.example.com/orders/7', {
+  method: 'PATCH',
+  headers: {
+    'Content-Type': 'text/plain',
+  },
+  body: 'line1\nline2 \'quoted\' $HOME `tick`',
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### flags
+
+const response = await fetch('https://api.example.com/slow', {
+  method: 'GET',
+  redirect: 'manual',
+  signal: AbortSignal.timeout(2500),
+  // TLS verification cannot be disabled per request with fetch; run Node with NODE_TLS_REJECT_UNAUTHORIZED=0 (not recommended).
+  headers: {
+  },
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### unresolved
+
+const response = await fetch('https://api.example.com/x/{{id}}', {
+  method: 'GET',
+  headers: {
+    'X-Env': '{{env}}',
+  },
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### secrets-hidden
+
+const response = await fetch('https://api.example.com/s', {
+  method: 'GET',
+  headers: {
+    'X-Secret': '<redacted>',
+    'X-Ref': '{{token}}',
+    'Authorization': 'Bearer <token>',
+  },
+});
+console.log(response.status);
+console.log(await response.text());
+
+##### oauth2
+
+const response = await fetch('https://api.example.com/me', {
+  method: 'GET',
+  headers: {
+    'Authorization': 'Bearer <access_token>',
+  },
+});
+console.log(response.status);
+console.log(await response.text());

@@ -2,6 +2,7 @@ package lh.storage
 
 import kotlinx.serialization.Serializable
 import lh.model.AuthSpec
+import lh.model.Body
 import lh.model.FORMAT_VERSION
 import lh.model.KeyValue
 import lh.model.Scripts
@@ -54,6 +55,10 @@ data class CollectionConfig(
     val allowProcessEnv: Boolean = false,
     /** Opt-in `.env` file at the collection root (FR-ENV-06). */
     val loadDotEnv: Boolean = false,
+    /** Default request body inherited by requests that opt in (HttpSpec.inheritBody). */
+    val body: Body? = null,
+    /** Default query parameters added to every HTTP request; a request's own parameter of the same name replaces them. */
+    val query: List<KeyValue> = emptyList(),
 )
 
 /**
@@ -70,6 +75,13 @@ data class FolderMeta(
     val vars: List<KeyValue> = emptyList(),
     val scripts: Scripts = Scripts(),
     val order: Map<String, Int> = emptyMap(),
+    /**
+     * Default request body inherited by requests that opt in (HttpSpec.inheritBody). `null` inherits from the parent level;
+     * an explicit [Body.None] stops inheritance at this folder.
+     */
+    val body: Body? = null,
+    /** Default query parameters (see [CollectionConfig.query]); an inner entry replaces an outer one of the same name, a disabled entry removes it. */
+    val query: List<KeyValue> = emptyList(),
 )
 
 /** A saved response used by mocks and docs (FR-WS-06). */

@@ -1,0 +1,8 @@
+name: ruby
+kind: snippet
+language: ruby
+title: "Ruby (Net::HTTP)"
+description: "Ruby (Net::HTTP) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.rb

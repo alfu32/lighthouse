@@ -61,8 +61,14 @@
                 "timeoutMs": null,
                 "verifyTls": null,
                 "proxy": null
-              }
+              },
+              "inheritBody": false
             },
+            "graphql": null,
+            "grpc": null,
+            "websocket": null,
+            "sse": null,
+            "net": null,
             "auth": {
               "type": "inherit"
             },
@@ -88,7 +94,9 @@
         "post": null,
         "tests": null
       },
-      "vars": []
+      "vars": [],
+      "body": null,
+      "query": []
     }
   },
   "environments": [],

@@ -1,0 +1,54 @@
+require 'net/http'
+require 'uri'
+{{#insecure}}
+require 'openssl'
+{{/insecure}}
+
+uri = URI('{{#php}}{{url}}{{/php}}')
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = uri.scheme == 'https'
+{{#insecure}}
+http.verify_mode = OpenSSL::SSL::VERIFY_NONE
+{{/insecure}}
+{{#hasTimeout}}
+http.read_timeout = {{timeoutSec}}
+http.open_timeout = {{timeoutSec}}
+{{/hasTimeout}}
+
+request = Net::HTTP::{{methodPascal}}.new(uri)
+{{#headers}}
+request['{{#php}}{{name}}{{/php}}'] = '{{#php}}{{value}}{{/php}}'
+{{/headers}}
+{{#contentType}}
+request['Content-Type'] = '{{#php}}{{contentType}}{{/php}}'
+{{/contentType}}
+{{#isText}}
+request.body = '{{#php}}{{body}}{{/php}}'
+{{/isText}}
+{{#isForm}}
+request.set_form([
+{{#form}}
+  ['{{#php}}{{name}}{{/php}}', '{{#php}}{{value}}{{/php}}'],
+{{/form}}
+], 'application/x-www-form-urlencoded')
+{{/isForm}}
+{{#isMultipart}}
+request.set_form([
+{{#parts}}
+{{#isFile}}
+  ['{{#php}}{{name}}{{/php}}', File.open('{{#php}}{{filePath}}{{/php}}'), { filename: '{{#php}}{{fileName}}{{/php}}'{{#hasContentType}}, content_type: '{{#php}}{{contentType}}{{/php}}'{{/hasContentType}} }],
+{{/isFile}}
+{{^isFile}}
+  ['{{#php}}{{name}}{{/php}}', '{{#php}}{{value}}{{/php}}'],
+{{/isFile}}
+{{/parts}}
+], 'multipart/form-data')
+{{/isMultipart}}
+{{#isFile}}
+request.body_stream = File.open('{{#php}}{{filePath}}{{/php}}', 'rb')
+request['Content-Length'] = File.size('{{#php}}{{filePath}}{{/php}}').to_s
+{{/isFile}}
+
+response = http.request(request)
+puts response.code
+puts response.body

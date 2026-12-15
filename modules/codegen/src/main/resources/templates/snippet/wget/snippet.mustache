@@ -1,0 +1,28 @@
+{{#isMultipart}}
+# wget cannot send multipart/form-data; use the cURL snippet for this request.
+{{/isMultipart}}
+wget --quiet \
+  --method {{method}} \
+{{#insecure}}
+  --no-check-certificate \
+{{/insecure}}
+{{#hasTimeout}}
+  --timeout={{timeoutSec}} \
+{{/hasTimeout}}
+{{#noRedirects}}
+  --max-redirect=0 \
+{{/noRedirects}}
+{{#headers}}
+  --header '{{#sh}}{{name}}: {{value}}{{/sh}}' \
+{{/headers}}
+{{#contentType}}
+  --header 'Content-Type: {{#sh}}{{contentType}}{{/sh}}' \
+{{/contentType}}
+{{#isTextual}}
+  --body-data '{{#sh}}{{body}}{{/sh}}' \
+{{/isTextual}}
+{{#isFile}}
+  --body-file '{{#sh}}{{filePath}}{{/sh}}' \
+{{/isFile}}
+  --output-document - \
+  '{{#sh}}{{url}}{{/sh}}'

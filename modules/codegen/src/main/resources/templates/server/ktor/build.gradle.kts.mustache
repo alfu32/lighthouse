@@ -1,0 +1,24 @@
+plugins {
+    kotlin("jvm") version "2.2.0"
+    application
+}
+
+repositories { mavenCentral() }
+
+val ktor = "3.2.3"
+
+dependencies {
+    implementation("io.ktor:ktor-server-core:$ktor")
+    implementation("io.ktor:ktor-server-netty:$ktor")
+    implementation("io.ktor:ktor-server-auth:$ktor")
+    implementation("io.ktor:ktor-server-auth-jwt:$ktor")
+    implementation("io.ktor:ktor-server-cors:$ktor")
+    implementation("io.ktor:ktor-server-status-pages:$ktor")
+    runtimeOnly("ch.qos.logback:logback-classic:1.5.18")
+    testImplementation("io.ktor:ktor-server-test-host:$ktor")
+    testImplementation(kotlin("test"))
+}
+
+kotlin { jvmToolchain(21) }
+application { mainClass.set("{{package}}.ApplicationKt") }
+tasks.test { useJUnitPlatform() }

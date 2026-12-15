@@ -1,0 +1,58 @@
+=== oauth.definition.yaml ===
+name: export-api
+tokenUrl: https://login.example.com/oauth/token
+deviceAuthorizationUrl: https://login.example.com/oauth/device
+grants:
+  - client_credentials
+  - device_code
+clients:
+  - id: cli
+    clientId: cli
+    grants:
+      - device_code
+    scopes:
+      - admin
+  - id: svc
+    clientId: svc
+    authMethod: client_secret_post
+    grants:
+      - client_credentials
+    scopes:
+      - export:read
+      - export:write
+scopes:
+  - name: admin
+  - name: export:read
+  - name: export:write
+operations:
+  - method: DELETE
+    path: /admin/cache
+    name: Admin
+    scopes:
+      - admin
+  - method: GET
+    path: /export/{kind}
+    name: Export
+    scopes:
+      - export:read
+      - export:write
+tokenPlacement: query
+=== registration/client-registration.json ===
+[
+  {
+    "client_name": "cli",
+    "redirect_uris": [],
+    "grant_types": ["urn:ietf:params:oauth:grant-type:device_code"],
+    "response_types": [],
+    "token_endpoint_auth_method": "none",
+    "scope": "admin"
+  },
+  {
+    "client_name": "svc",
+    "redirect_uris": [],
+    "grant_types": ["client_credentials"],
+    "response_types": [],
+    "token_endpoint_auth_method": "client_secret_post",
+    "scope": "export:read export:write"
+  }
+]

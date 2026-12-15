@@ -1,0 +1,160 @@
+package {{package}}
+
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.security.config.Customizer
+import org.springframework.http.HttpMethod
+import org.springframework.security.authentication.AnonymousAuthenticationToken
+import org.springframework.security.authorization.AuthorizationDecision
+import org.springframework.security.authorization.AuthorizationManager
+import org.springframework.security.config.annotation.web.builders.HttpSecurity
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity
+import org.springframework.security.config.http.SessionCreationPolicy
+import org.springframework.security.core.AuthenticationException
+import org.springframework.security.core.GrantedAuthority
+import org.springframework.security.core.authority.SimpleGrantedAuthority
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException
+import org.springframework.security.oauth2.core.OAuth2Error
+import org.springframework.security.oauth2.core.OAuth2TokenValidator
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm
+import org.springframework.security.oauth2.jwt.Jwt
+import org.springframework.security.oauth2.jwt.JwtClaimValidator
+import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.security.oauth2.jwt.JwtValidators
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
+import org.springframework.security.oauth2.jwt.SupplierJwtDecoder
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter
+import org.springframework.security.web.SecurityFilterChain
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext
+import org.springframework.web.cors.CorsConfiguration
+import org.springframework.web.cors.CorsConfigurationSource
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource
+
+/** Asymmetric algorithms only: `none` and HMAC tokens are never accepted. */
+val ALLOWED_ALGORITHMS = setOf(
+    SignatureAlgorithm.RS256, SignatureAlgorithm.RS384, SignatureAlgorithm.RS512,
+    SignatureAlgorithm.PS256, SignatureAlgorithm.PS384, SignatureAlgorithm.PS512,
+    SignatureAlgorithm.ES256, SignatureAlgorithm.ES384, SignatureAlgorithm.ES512,
+)
+
+/** iss, exp (required), nbf and, when configured, aud. */
+fun jwtValidator(issuer: String, audience: String): OAuth2TokenValidator<Jwt> {
+    val validators = mutableListOf(
+        JwtValidators.createDefaultWithIssuer(issuer),
+        JwtClaimValidator<Any?>("exp") { it != null },
+    )
+    if (audience.isNotBlank()) {
+        validators += OAuth2TokenValidator<Jwt> { jwt ->
+            if (jwt.audience?.contains(audience) == true) OAuth2TokenValidatorResult.success()
+            else OAuth2TokenValidatorResult.failure(OAuth2Error("invalid_token", "The required audience is missing", null))
+        }
+    }
+    return DelegatingOAuth2TokenValidator(validators)
+}
+
+fun scopesOf(jwt: Jwt): List<String> {
+    val out = mutableListOf<String>()
+    jwt.getClaimAsString("scope")?.let { out += it.split(' ').filter(String::isNotBlank) }
+    when (val scp = jwt.claims["scp"]) {
+        is String -> out += scp.split(' ').filter(String::isNotBlank)
+        is Collection<*> -> out += scp.map { it.toString() }
+    }
+    return out
+}
+
+fun rolesOf(jwt: Jwt): List<String> {
+    val out = mutableListOf<String>()
+    (jwt.claims["realm_access"] as? Map<*, *>)?.get("roles")?.let { r -> if (r is Collection<*>) out += r.map { it.toString() } }
+    (jwt.claims["roles"] as? Collection<*>)?.let { out += it.map { r -> r.toString() } }
+    return out
+}
+
+/** Any one of [scopes] (when given) and any one of [roles] (when given), for an authenticated caller. */
+fun guard(scopes: List<String>, roles: List<String>): AuthorizationManager<RequestAuthorizationContext> =
+    AuthorizationManager { auth, _ ->
+        val a = auth.get()
+        val granted = a.authorities.map { it.authority }.toSet()
+        AuthorizationDecision(
+            a != null && a.isAuthenticated && a !is AnonymousAuthenticationToken &&
+                (scopes.isEmpty() || scopes.any { "SCOPE_$it" in granted }) &&
+                (roles.isEmpty() || roles.any { "ROLE_$it" in granted }),
+        )
+    }
+
+private fun problem(res: HttpServletResponse, status: Int, title: String, detail: String, www: String) {
+    res.status = status
+    res.contentType = "application/problem+json"
+    res.setHeader("WWW-Authenticate", www)
+    res.writer.write("""{"type":"about:blank","title":"$title","status":$status,"detail":"$detail"}""")
+}
+
+@Configuration
+@EnableWebSecurity
+class SecurityConfig {
+    @Bean
+    fun filterChain(http: HttpSecurity): SecurityFilterChain {
+        val entryPoint = { _: HttpServletRequest, res: HttpServletResponse, e: AuthenticationException ->
+            val hasToken = e is OAuth2AuthenticationException
+            problem(res, 401, "Unauthorized", if (hasToken) "invalid token" else "missing bearer token", """Bearer realm="{{project}}"""" + if (hasToken) """, error="invalid_token"""" else "")
+        }
+        val denied = { req: HttpServletRequest, res: HttpServletResponse, _: Exception ->
+            problem(res, 403, "Forbidden", "insufficient scope or role", """Bearer realm="{{project}}", error="insufficient_scope"""")
+        }
+        val converter = JwtAuthenticationConverter().apply {
+            setJwtGrantedAuthoritiesConverter { jwt ->
+                (scopesOf(jwt).map { SimpleGrantedAuthority("SCOPE_$it") } + rolesOf(jwt).map { SimpleGrantedAuthority("ROLE_$it") }) as Collection<GrantedAuthority>
+            }
+        }
+        http
+            .cors(Customizer.withDefaults()) // uses the bean named corsConfigurationSource
+            .csrf { it.disable() }
+            .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
+            .authorizeHttpRequests { a ->
+                a.requestMatchers(HttpMethod.GET, "/health").permitAll()
+{{#routes}}
+                a.requestMatchers(HttpMethod.valueOf("{{method}}"), "{{path}}").{{#public}}permitAll(){{/public}}{{#protected}}access(guard(listOf({{scopesJson}}), listOf({{rolesJson}}))){{/protected}}
+{{/routes}}
+                a.anyRequest().authenticated()
+            }
+            .exceptionHandling { e ->
+                e.authenticationEntryPoint { req, res, ex -> entryPoint(req, res, ex) }
+                e.accessDeniedHandler { req, res, ex -> denied(req, res, ex) }
+            }
+            .oauth2ResourceServer { rs ->
+                rs.jwt { it.jwtAuthenticationConverter(converter) }
+                rs.authenticationEntryPoint { req, res, ex -> entryPoint(req, res, ex) }
+                rs.accessDeniedHandler { req, res, ex -> denied(req, res, ex) }
+            }
+        return http.build()
+    }
+
+    /**
+     * JWKS is fetched lazily (first request) and cached by Nimbus (5 min; an unknown `kid` triggers a refetch).
+     * Set `OAUTH_JWKS_URI` to skip OIDC discovery.
+     */
+    @Bean
+    fun jwtDecoder(
+        @Value("\${app.oauth.issuer}") issuer: String,
+        @Value("\${app.oauth.audience:}") audience: String,
+        @Value("\${app.oauth.jwk-set-uri:}") jwkSetUri: String,
+    ): JwtDecoder = SupplierJwtDecoder {
+        val builder = if (jwkSetUri.isNotBlank()) NimbusJwtDecoder.withJwkSetUri(jwkSetUri) else NimbusJwtDecoder.withIssuerLocation(issuer)
+        builder.jwsAlgorithms { it.addAll(ALLOWED_ALGORITHMS) }.build().also { it.setJwtValidator(jwtValidator(issuer, audience)) }
+    }
+
+    @Bean
+    fun corsConfigurationSource(@Value("\${app.cors.allowed-origins:}") origins: List<String>): CorsConfigurationSource {
+        val cfg = CorsConfiguration().apply {
+            allowedOrigins = origins.filter { it.isNotBlank() }
+            allowedMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+            allowedHeaders = listOf("Authorization", "Content-Type")
+            maxAge = 600
+        }
+        return UrlBasedCorsConfigurationSource().apply { registerCorsConfiguration("/**", cfg) }
+    }
+}

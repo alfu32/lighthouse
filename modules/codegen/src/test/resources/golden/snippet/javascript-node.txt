@@ -1,0 +1,475 @@
+##### get-simple
+import http from 'node:http';
+import https from 'node:https';
+
+const url = new URL('https://api.example.com/ping');
+const client = url.protocol === 'https:' ? https : http;
+
+const req = client.request(
+  url,
+  {
+    method: 'GET',
+    headers: {
+      'X-Trace': 'abc',
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.end();
+
+##### get-query-path
+import http from 'node:http';
+import https from 'node:https';
+
+const url = new URL('https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx');
+const client = url.protocol === 'https:' ? https : http;
+
+const req = client.request(
+  url,
+  {
+    method: 'GET',
+    headers: {
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.end();
+
+##### post-json-bearer
+import http from 'node:http';
+import https from 'node:https';
+
+const url = new URL('https://api.example.com/orders');
+const client = url.protocol === 'https:' ? https : http;
+const body = Buffer.from('{\n  "name": "Ada \\"Lovelace\\"",\n  "price": "$5",\n  "note": "café ✓",\n  "path": "C:\\\\tmp"\n}');
+
+const req = client.request(
+  url,
+  {
+    method: 'POST',
+    headers: {
+      'X-Custom': 'v1',
+      'Authorization': 'Bearer tok-123',
+      'Content-Type': 'application/json',
+      'Content-Length': body.length,
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.write(body);
+req.end();
+
+##### post-form
+import http from 'node:http';
+import https from 'node:https';
+
+const url = new URL('https://api.example.com/login');
+const client = url.protocol === 'https:' ? https : http;
+const body = Buffer.from('a=1&b=x%20y%26z&c=%C3%A9');
+
+const req = client.request(
+  url,
+  {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Content-Length': body.length,
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.write(body);
+req.end();
+
+##### multipart
+import http from 'node:http';
+import https from 'node:https';
+import { readFileSync } from 'node:fs';
+
+const url = new URL('https://api.example.com/upload');
+const client = url.protocol === 'https:' ? https : http;
+const boundary = '----LighthouseBoundary';
+const body = Buffer.concat([
+  Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="title"\r\n\r\n` + 'hello' + '\r\n'),
+  Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="lh-upload.txt"\r\nContent-Type: text/plain\r\n\r\n`),
+  readFileSync('/tmp/lh-upload.txt'),
+  Buffer.from('\r\n'),
+  Buffer.from(`--${boundary}--\r\n`),
+]);
+
+const req = client.request(
+  url,
+  {
+    method: 'POST',
+    headers: {
+      'Content-Type': `multipart/form-data; boundary=${boundary}`,
+      'Content-Length': body.length,
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.write(body);
+req.end();
+
+##### put-file
+import http from 'node:http';
+import https from 'node:https';
+import { readFileSync } from 'node:fs';
+
+const url = new URL('https://api.example.com/blob');
+const client = url.protocol === 'https:' ? https : http;
+const body = readFileSync('/tmp/lh-upload.txt');
+
+const req = client.request(
+  url,
+  {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'text/plain',
+      'Content-Length': body.length,
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.write(body);
+req.end();
+
+##### basic-auth
+import http from 'node:http';
+import https from 'node:https';
+
+const url = new URL('https://api.example.com/secure');
+const client = url.protocol === 'https:' ? https : http;
+
+const req = client.request(
+  url,
+  {
+    method: 'GET',
+    headers: {
+      'Authorization': 'Basic YWRhOnB3LTQ1Ng==',
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.end();
+
+##### apikey-query
+import http from 'node:http';
+import https from 'node:https';
+
+const url = new URL('https://api.example.com/data?api_key=key-789');
+const client = url.protocol === 'https:' ? https : http;
+
+const req = client.request(
+  url,
+  {
+    method: 'GET',
+    headers: {
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.end();
+
+##### apikey-header
+import http from 'node:http';
+import https from 'node:https';
+
+const url = new URL('https://api.example.com/data');
+const client = url.protocol === 'https:' ? https : http;
+
+const req = client.request(
+  url,
+  {
+    method: 'GET',
+    headers: {
+      'X-Api-Key': 'key-789',
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.end();
+
+##### delete-no-body
+import http from 'node:http';
+import https from 'node:https';
+
+const url = new URL('https://api.example.com/orders/7');
+const client = url.protocol === 'https:' ? https : http;
+
+const req = client.request(
+  url,
+  {
+    method: 'DELETE',
+    headers: {
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.end();
+
+##### patch-text
+import http from 'node:http';
+import https from 'node:https';
+
+const url = new URL('https://api.example.com/orders/7');
+const client = url.protocol === 'https:' ? https : http;
+const body = Buffer.from('line1\nline2 \'quoted\' $HOME `tick`');
+
+const req = client.request(
+  url,
+  {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'text/plain',
+      'Content-Length': body.length,
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.write(body);
+req.end();
+
+##### flags
+import http from 'node:http';
+import https from 'node:https';
+
+const url = new URL('https://api.example.com/slow');
+const client = url.protocol === 'https:' ? https : http;
+
+const req = client.request(
+  url,
+  {
+    method: 'GET',
+    headers: {
+    },
+    rejectUnauthorized: false,
+    timeout: 2500,
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.end();
+
+##### unresolved
+import http from 'node:http';
+import https from 'node:https';
+
+const url = new URL('https://api.example.com/x/{{id}}');
+const client = url.protocol === 'https:' ? https : http;
+
+const req = client.request(
+  url,
+  {
+    method: 'GET',
+    headers: {
+      'X-Env': '{{env}}',
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.end();
+
+##### secrets-hidden
+import http from 'node:http';
+import https from 'node:https';
+
+const url = new URL('https://api.example.com/s');
+const client = url.protocol === 'https:' ? https : http;
+
+const req = client.request(
+  url,
+  {
+    method: 'GET',
+    headers: {
+      'X-Secret': '<redacted>',
+      'X-Ref': '{{token}}',
+      'Authorization': 'Bearer <token>',
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.end();
+
+##### oauth2
+import http from 'node:http';
+import https from 'node:https';
+
+const url = new URL('https://api.example.com/me');
+const client = url.protocol === 'https:' ? https : http;
+
+const req = client.request(
+  url,
+  {
+    method: 'GET',
+    headers: {
+      'Authorization': 'Bearer <access_token>',
+    },
+  },
+  (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      console.log(res.statusCode);
+      console.log(Buffer.concat(chunks).toString());
+    });
+  },
+);
+req.on('error', (e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
+req.end();

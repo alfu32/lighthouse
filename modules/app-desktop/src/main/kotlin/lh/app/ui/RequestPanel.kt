@@ -2,6 +2,9 @@ package lh.app.ui
 
 import kotlinx.coroutines.Job
 import lh.app.vm.AppController
+import lh.app.vm.HeaderOverrides
+import lh.app.vm.InheritedView
+import lh.app.vm.InheritedViews
 import lh.app.vm.KeyValueRows
 import lh.app.vm.RequestTabModel
 import lh.app.vm.ResponseState
@@ -15,7 +18,6 @@ import lh.model.AuthSpec
 import lh.model.Body
 import lh.model.HttpSpec
 import lh.model.KeyValue
-import lh.model.MultipartPart
 import lh.model.Request
 import lh.model.Scripts
 import lh.vars.VariableContext
@@ -30,6 +32,7 @@ import javax.swing.BorderFactory
 import javax.swing.Box
 import javax.swing.BoxLayout
 import javax.swing.JButton
+import javax.swing.JCheckBox
 import javax.swing.JComboBox
 import javax.swing.JFileChooser
 import javax.swing.JLabel
@@ -63,18 +66,27 @@ class RequestPanel(
     private val queryTable = KeyValueTable(keyHeader = "Query parameter")
     private val pathTable = KeyValueTable(keyHeader = "Path variable (:name)")
     private val headersTable = KeyValueTable(keyHeader = "Header")
-    private val inheritedLabel = JLabel(" ")
+    private val inheritedHeaders = InheritedHeadersPanel(
+        onOverride = { h -> editHttp { it.copy(headers = HeaderOverrides.override(it.headers, h.header.key, h.header.value)) } },
+        onDisable = { h -> editHttp { it.copy(headers = HeaderOverrides.disable(it.headers, h.header.key)) } },
+        onRestore = { h -> editHttp { it.copy(headers = HeaderOverrides.restore(it.headers, h.header.key)) } },
+    )
     private val varsTable = KeyValueTable(keyHeader = "Request variable")
+    private val inheritedQuery = InheritedHeadersPanel(
+        noun = "query parameter",
+        onOverride = { h -> editHttp { it.copy(query = HeaderOverrides.override(it.query, h.header.key, h.header.value, ignoreCase = false)) } },
+        onDisable = { h -> editHttp { it.copy(query = HeaderOverrides.disable(it.query, h.header.key, ignoreCase = false)) } },
+        onRestore = { h -> editHttp { it.copy(query = HeaderOverrides.restore(it.query, h.header.key, ignoreCase = false)) } },
+    )
+    private val inheritedVars = InheritedVarsPanel()
+    private val inheritedScripts = InheritedScriptsPanel()
+    private val scriptTabs = JTabbedPane(JTabbedPane.BOTTOM)
     private val assertions = AssertionTable()
 
     // body
-    private val bodyTypes = arrayOf("None", "JSON", "XML", "Text", "Form URL-encoded", "Multipart", "Binary file")
-    private val bodyTypeBox = JComboBox(bodyTypes)
-    private val bodyCards = JPanel(CardLayout())
-    private val bodyEditor = Themes.newEditor("json")
-    private val formTable = KeyValueTable(keyHeader = "Field")
-    private val multipartTable = KeyValueTable(keyHeader = "Part", valueHeader = "Value  (prefix @ to attach a file path)")
-    private val binaryField = JTextField()
+    private val bodyPanel = BodyEditorPanel()
+    private val bodyEditor get() = bodyPanel.editor
+    private val inheritBodyCheck = JCheckBox("Inherit from folder/collection").apply { toolTipText = "When this request has no body of its own, send the default body of its folder or collection" }
 
     // auth
     private val authTypes = arrayOf("Inherit from parent", "No auth", "Basic", "Bearer token", "API key", "OAuth 2.0")
@@ -112,6 +124,8 @@ class RequestPanel(
         }
         // keep variable highlighting in sync with environment switches
         controller.workspace.activeEnvironments.collectOnEdt(controller.scope) { render(tab.draft) }
+        // collection/folder settings saved elsewhere change what this request inherits
+        controller.workspace.collections.collectOnEdt(controller.scope) { render(tab.draft) }
     }
 
     fun focusUrl() { urlField.requestFocusInWindow() }
@@ -137,33 +151,22 @@ class RequestPanel(
     }
 
     private fun buildTabs(): JTabbedPane = JTabbedPane().apply {
-        addTab("Params", JSplitPane(JSplitPane.VERTICAL_SPLIT, queryTable, pathTable).apply { resizeWeight = 0.65; border = null })
-        addTab("Headers", JPanel(BorderLayout()).apply {
-            add(headersTable, BorderLayout.CENTER)
-            add(inheritedLabel.apply { border = BorderFactory.createEmptyBorder(4, 6, 4, 6); foreground = Themes.muted() }, BorderLayout.SOUTH)
-        })
+        addTab("Params", JSplitPane(JSplitPane.VERTICAL_SPLIT,
+            JSplitPane(JSplitPane.VERTICAL_SPLIT, queryTable, pathTable).apply { resizeWeight = 0.65; border = null }, inheritedQuery).apply { resizeWeight = 0.7; border = null })
+        addTab("Headers", JSplitPane(JSplitPane.VERTICAL_SPLIT, headersTable, inheritedHeaders).apply { resizeWeight = 0.55; border = null })
         addTab("Body", buildBody())
         addTab("Auth", buildAuth())
-        addTab("Scripts", JTabbedPane(JTabbedPane.BOTTOM).apply {
+        addTab("Scripts", scriptTabs.apply {
             addTab("Pre-request", preEditor); addTab("Post-response", postEditor); addTab("Tests", testsEditor)
+            addTab("Inherited", inheritedScripts)
         })
         addTab("Assertions", assertions)
-        addTab("Variables", varsTable)
+        addTab("Variables", JSplitPane(JSplitPane.VERTICAL_SPLIT, varsTable, inheritedVars).apply { resizeWeight = 0.55; border = null })
     }
 
     private fun buildBody(): JPanel {
-        bodyCards.add(JLabel("This request has no body.", JLabel.CENTER), "none")
-        bodyCards.add(bodyEditor, "editor")
-        bodyCards.add(formTable, "form")
-        bodyCards.add(multipartTable, "multipart")
-        bodyCards.add(JPanel(FlowLayout(FlowLayout.LEFT)).apply {
-            add(JLabel("File:")); binaryField.columns = 40; add(binaryField)
-            add(JButton("Browse…").apply { addActionListener { chooseFile()?.let { binaryField.text = it } } })
-        }, "file")
-        return JPanel(BorderLayout()).apply {
-            add(JPanel(FlowLayout(FlowLayout.LEFT)).apply { add(JLabel("Body type:")); add(bodyTypeBox) }, BorderLayout.NORTH)
-            add(bodyCards, BorderLayout.CENTER)
-        }
+        bodyPanel.toolbar.add(inheritBodyCheck)
+        return bodyPanel
     }
 
     private fun buildAuth(): JPanel {
@@ -221,15 +224,8 @@ class RequestPanel(
         varsTable.onChange = { rows -> if (!updating) tab.update { it.copy(vars = rows) } }
         assertions.onChange = { rows -> if (!updating) tab.update { it.copy(assertions = rows) } }
 
-        bodyTypeBox.addActionListener { if (!updating) editHttp { it.copy(body = bodyForType(bodyTypeBox.selectedIndex, it.body)) } }
-        bodyEditor.onTextChanged = { text -> editHttp { h -> (h.body as? Body.Text)?.let { h.copy(body = it.copy(content = text)) } ?: h } }
-        formTable.onChange = { rows -> editHttp { it.copy(body = Body.Form(rows)) } }
-        multipartTable.onChange = { rows ->
-            editHttp { it.copy(body = Body.Multipart(rows.map { r ->
-                if (r.value.startsWith("@")) MultipartPart(r.key, filePath = r.value.drop(1), enabled = r.enabled) else MultipartPart(r.key, value = r.value, enabled = r.enabled)
-            })) }
-        }
-        onText(binaryField) { p -> editHttp { it.copy(body = Body.File(p)) } }
+        bodyPanel.onChange = { b -> editHttp { it.copy(body = b ?: Body.None) } }
+        inheritBodyCheck.addActionListener { editHttp { it.copy(inheritBody = inheritBodyCheck.isSelected) } }
 
         authTypeBox.addActionListener { if (!updating) tab.update { it.copy(auth = authForType(authTypeBox.selectedIndex, it.auth)) } }
         onText(basicUser) { pushAuth() }; onText(basicPass) { pushAuth() }; onText(bearerToken) { pushAuth() }
@@ -320,19 +316,6 @@ class RequestPanel(
         tab.update { it.copy(auth = a) }
     }
 
-    private fun bodyForType(index: Int, old: Body): Body {
-        val text = (old as? Body.Text)?.content.orEmpty()
-        return when (index) {
-            0 -> Body.None
-            1 -> Body.Text("application/json", text)
-            2 -> Body.Text("application/xml", text)
-            3 -> Body.Text("text/plain", text)
-            4 -> old as? Body.Form ?: Body.Form(emptyList())
-            5 -> old as? Body.Multipart ?: Body.Multipart(emptyList())
-            else -> old as? Body.File ?: Body.File("")
-        }
-    }
-
     private fun authForType(index: Int, old: AuthSpec): AuthSpec = when (index) {
         0 -> AuthSpec.Inherit
         1 -> AuthSpec.NoAuth
@@ -361,28 +344,8 @@ class RequestPanel(
             varsTable.setRows(r.vars)
             assertions.setRows(r.assertions)
 
-            val body = http.body
-            val bodyIndex = when (body) {
-                Body.None -> 0
-                is Body.Text -> if ("json" in body.contentType.lowercase()) 1 else if ("xml" in body.contentType.lowercase()) 2 else 3
-                is Body.Form -> 4
-                is Body.Multipart -> 5
-                is Body.File -> 6
-            }
-            if (bodyTypeBox.selectedIndex != bodyIndex) bodyTypeBox.selectedIndex = bodyIndex
-            (bodyCards.layout as CardLayout).show(bodyCards, when (body) {
-                Body.None -> "none"; is Body.Text -> "editor"; is Body.Form -> "form"; is Body.Multipart -> "multipart"; is Body.File -> "file"
-            })
-            when (body) {
-                is Body.Text -> {
-                    bodyEditor.setLanguage(when (bodyIndex) { 1 -> "json"; 2 -> "xml"; else -> "plain" })
-                    if (bodyEditor.getText() != body.content) bodyEditor.setText(body.content)
-                }
-                is Body.Form -> formTable.setRows(body.fields)
-                is Body.Multipart -> multipartTable.setRows(body.parts.map { KeyValue(it.name, if (it.filePath != null) "@" + it.filePath else it.value.orEmpty(), it.enabled) })
-                is Body.File -> setIfChanged(binaryField, body.path)
-                Body.None -> Unit
-            }
+            bodyPanel.load(http.body)
+            inheritBodyCheck.isSelected = http.inheritBody
 
             val auth = r.auth
             val authIndex = when (auth) {
@@ -414,9 +377,13 @@ class RequestPanel(
         updateKpDiagnostics()
         val inheritsOauth = eff.auth is AuthSpec.OAuth2 && tab.draft.auth is AuthSpec.Inherit
         inheritedOauthTokens.isVisible = inheritsOauth
-        inheritNote.text = if (inheritsOauth) "Inherited: OAuth 2.0 from ${eff.authOrigin}. Tokens are shared with the folder/collection." else "Uses the auth defined by the folder or collection."
-        val inherited = eff.inheritedHeaders
-        inheritedLabel.text = if (inherited.isEmpty()) " " else "Inherited: " + inherited.joinToString("   ") { "${it.key}: ${it.value}" }
+        val view = InheritedViews.forTab(controller, tab)
+        inheritNote.text = when {
+            inheritsOauth -> "Inherited: OAuth 2.0 from ${InheritedView.originLabel(eff.authOrigin)}. Tokens are shared with the folder/collection."
+            tab.draft.auth is AuthSpec.Inherit -> "Resolves to: " + InheritedViews.describeAuth(view.auth.auth) + " — from ${InheritedView.originLabel(view.auth.origin)}."
+            else -> "Uses the auth defined by the folder or collection."
+        }
+        refreshInherited(view)
         val prepared = runCatching { controller.prepare(tab) }.getOrNull()
         val notes = buildList {
             prepared?.unresolved?.takeIf { it.isNotEmpty() }?.let { add("Unresolved variables: " + it.joinToString(", ")) }
@@ -425,6 +392,17 @@ class RequestPanel(
         noticeLabel.text = if (notes.isEmpty()) " " else notes.joinToString("   ")
         noticeLabel.isVisible = notes.isNotEmpty()
         listOf(bodyEditor, preEditor, postEditor, testsEditor).forEach { it.repaint() }
+    }
+
+    /** Read-only presentation of what the collection and folders contribute (FR-WS-05). */
+    private fun refreshInherited(view: InheritedView = InheritedViews.forTab(controller, tab)) {
+        inheritedHeaders.setData(view.headers)
+        inheritedQuery.setData(view.query)
+        inheritedVars.setData(view.vars)
+        inheritedScripts.setData(view.scripts)
+        scriptTabs.setTitleAt(scriptTabs.indexOfComponent(inheritedScripts), if (view.inheritedScriptCount == 0) "Inherited" else "Inherited (${view.inheritedScriptCount})")
+        val http = tab.draft.http
+        bodyPanel.showInherited(view.body, active = http?.inheritBody == true && (http.body == Body.None))
     }
 
     private fun chooseFile(): String? {

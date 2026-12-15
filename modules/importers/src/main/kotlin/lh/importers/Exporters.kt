@@ -68,17 +68,39 @@ object CurlExporter {
         return Exported(text, d.toList())
     }
 
-    /** All requests of a collection, one command per request, separated by blank lines. */
+    /** [chain] is root-first (collection, then folders outwards-in). Mirrors the storage module's inheritance rules for HTTP requests. */
+    internal fun applyInherited(request: Request, chain: List<ImportedFolder>): Request {
+        val http = request.http ?: return request
+        fun merge(lists: List<List<KeyValue>>, norm: (String) -> String): List<KeyValue> {
+            val out = LinkedHashMap<String, KeyValue>()
+            for (l in lists) for (kv in l) if (kv.enabled) out[norm(kv.key)] = kv else out.remove(norm(kv.key))
+            return out.values.toList()
+        }
+        val headers = merge(chain.map { it.headers } + listOf(http.headers)) { it.lowercase() }
+        val inheritedQuery = merge(chain.map { it.query }) { it }
+        val ownNames = http.query.mapTo(HashSet()) { it.key }
+        val query = inheritedQuery.filterNot { it.key in ownNames } + http.query
+        val auth = if (request.auth is AuthSpec.Inherit) chain.asReversed().firstOrNull { it.auth !is AuthSpec.Inherit }?.auth ?: AuthSpec.Inherit else request.auth
+        val body = when {
+            http.body !is Body.None -> http.body
+            http.inheritBody -> chain.asReversed().firstOrNull { it.body != null }?.body ?: Body.None
+            else -> Body.None
+        }
+        return request.copy(auth = auth, http = http.copy(headers = headers, query = query, body = body, inheritBody = false))
+    }
+
+    /** All requests of a collection, one command per request, separated by blank lines. Inherited settings are folded in. */
     fun export(collection: ImportedCollection): Exported {
         val diags = mutableListOf<Diagnostic>()
         val cmds = mutableListOf<String>()
-        fun walk(f: ImportedFolder): Unit = f.items.forEach {
+        // curl has no inheritance: fold collection/folder headers, auth, query and the default body into each command.
+        fun walk(f: ImportedFolder, inherited: List<ImportedFolder>): Unit = f.items.forEach {
             when (it) {
-                is ImportedFolder -> walk(it)
-                is ImportedRequest -> export(it.request).let { e -> diags += e.diagnostics; if (e.text.isNotEmpty()) cmds += "# ${it.request.name}\n${e.text}" }
+                is ImportedFolder -> walk(it, inherited + it)
+                is ImportedRequest -> export(applyInherited(it.request, inherited)).let { e -> diags += e.diagnostics; if (e.text.isNotEmpty()) cmds += "# ${it.request.name}\n${e.text}" }
             }
         }
-        walk(collection.root)
+        walk(collection.root, listOf(collection.root))
         return Exported(cmds.joinToString("\n\n"), diags)
     }
 }
@@ -124,6 +146,8 @@ object PostmanExporter {
             f.vars.forEach { v -> add(buildJsonObject { put("key", v.key); put("value", v.value); if (!v.enabled) put("disabled", true) }) }
         })
         if (f.headers.isNotEmpty()) d.warn(where, "folder-level headers have no Postman equivalent and were not exported")
+        if (f.query.isNotEmpty()) d.warn(where, "folder-level query parameters have no Postman equivalent and were not exported")
+        if (f.body != null) d.warn(where, "folder-level default body has no Postman equivalent and was not exported")
     }
 
     private fun items(items: List<ImportedItem>, path: String, d: Diagnostics): JsonArray = buildJsonArray {
@@ -376,6 +400,8 @@ object BrunoExporter {
 
     private fun folderSettings(f: ImportedFolder, isRoot: Boolean, seq: Int, d: Diagnostics): String {
         val sb = StringBuilder()
+        if (f.query.isNotEmpty()) d.warn(f.name, "folder-level query parameters have no Bruno equivalent and were not exported")
+        if (f.body != null) d.warn(f.name, "folder-level default body has no Bruno equivalent and was not exported")
         if (!isRoot) sb.append("meta {\n  name: ${f.name}\n  seq: ${f.seq ?: seq}\n}\n\n")
         sb.append(dict("headers", f.headers))
         when (val a = f.auth) {

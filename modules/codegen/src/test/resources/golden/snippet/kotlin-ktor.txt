@@ -1,0 +1,462 @@
+##### get-simple
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/ping") {
+        method = HttpMethod.parse("GET")
+        header("X-Trace", "abc")
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### get-query-path
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx") {
+        method = HttpMethod.parse("GET")
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### post-json-bearer
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/orders") {
+        method = HttpMethod.parse("POST")
+        header("X-Custom", "v1")
+        header("Authorization", "Bearer tok-123")
+        contentType(ContentType.parse("application/json"))
+        setBody("{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"\$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}")
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### post-form
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/login") {
+        method = HttpMethod.parse("POST")
+        setBody(FormDataContent(Parameters.build {
+            append("a", "1")
+            append("b", "x y&z")
+            append("c", "é")
+        }))
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### multipart
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/upload") {
+        method = HttpMethod.parse("POST")
+        setBody(MultiPartFormDataContent(formData {
+            append("title", "hello")
+            append("file", File("/tmp/lh-upload.txt").readBytes(), Headers.build {
+                append(HttpHeaders.ContentDisposition, "filename=\"lh-upload.txt\"")
+                append(HttpHeaders.ContentType, "text/plain")
+            })
+        }))
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### put-file
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/blob") {
+        method = HttpMethod.parse("PUT")
+        contentType(ContentType.parse("text/plain"))
+        setBody(File("/tmp/lh-upload.txt").readBytes())
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### basic-auth
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/secure") {
+        method = HttpMethod.parse("GET")
+        header("Authorization", "Basic YWRhOnB3LTQ1Ng==")
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### apikey-query
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/data?api_key=key-789") {
+        method = HttpMethod.parse("GET")
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### apikey-header
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/data") {
+        method = HttpMethod.parse("GET")
+        header("X-Api-Key", "key-789")
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### delete-no-body
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/orders/7") {
+        method = HttpMethod.parse("DELETE")
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### patch-text
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/orders/7") {
+        method = HttpMethod.parse("PATCH")
+        contentType(ContentType.parse("text/plain"))
+        setBody("line1\nline2 'quoted' \$HOME `tick`")
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### flags
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/slow") {
+        method = HttpMethod.parse("GET")
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### unresolved
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/x/{{id}}") {
+        method = HttpMethod.parse("GET")
+        header("X-Env", "{{env}}")
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### secrets-hidden
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/s") {
+        method = HttpMethod.parse("GET")
+        header("X-Secret", "<redacted>")
+        header("X-Ref", "{{token}}")
+        header("Authorization", "Bearer <token>")
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}
+
+##### oauth2
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.Parameters
+import io.ktor.http.contentType
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+fun main() = runBlocking {
+    val client = HttpClient(CIO)
+    val response = client.request("https://api.example.com/me") {
+        method = HttpMethod.parse("GET")
+        header("Authorization", "Bearer <access_token>")
+    }
+    println(response.status.value)
+    println(response.bodyAsText())
+    client.close()
+}

@@ -1,0 +1,18 @@
+name: python
+kind: client
+language: python
+title: Python (requests)
+description: Token acquisition (per configured grant), cache, refresh, PKCE, OIDC discovery and a requests auth hook.
+options:
+  module: oauth_client
+files:
+  - template: oauth_client.py.mustache
+    output: "{{module}}.py"
+  - template: test_oauth_client.py.mustache
+    output: "test_{{module}}.py"
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example
+  - template: requirements.txt.mustache
+    output: requirements.txt

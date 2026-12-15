@@ -1,0 +1,8 @@
+name: swift
+kind: snippet
+language: swift
+title: "Swift (URLSession)"
+description: "Swift (URLSession) request snippet"
+files:
+  - template: snippet.mustache
+    output: main.swift

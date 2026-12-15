@@ -1,0 +1,58 @@
+{
+  "realm": "{{realm}}",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "accessTokenLifespan": 300,
+  "roles": {
+    "realm": [
+{{#roles}}
+      { "name": "{{name}}" }{{^-last}},{{/-last}}
+{{/roles}}
+    ]
+  },
+  "clientScopes": [
+{{#scopes}}
+    {
+      "name": "{{name}}",
+      "description": "{{description}}",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "true" }
+    }{{^-last}},{{/-last}}
+{{/scopes}}
+  ],
+  "clients": [
+{{#clients}}
+    {
+      "clientId": "{{clientId}}",
+      "name": "{{clientId}}",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": {{isPublic}},
+{{^isPublic}}
+      "clientAuthenticatorType": "client-secret",
+      "secret": "{{secretRef}}",
+{{/isPublic}}
+      "standardFlowEnabled": {{standardFlow}},
+      "directAccessGrantsEnabled": {{directGrants}},
+      "serviceAccountsEnabled": {{serviceAccounts}},
+      "implicitFlowEnabled": false,
+      "redirectUris": [{{#redirectUris}}"{{uri}}"{{^-last}}, {{/-last}}{{/redirectUris}}],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "oauth2.device.authorization.grant.enabled": "{{deviceGrant}}"
+      },
+      "defaultClientScopes": ["openid"{{#scopes}}, "{{.}}"{{/scopes}}]{{#hasAudience}},
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "{{audience}}", "access.token.claim": "true", "id.token.claim": "false" }
+        }
+      ]{{/hasAudience}}
+    }{{^-last}},{{/-last}}
+{{/clients}}
+  ]
+}

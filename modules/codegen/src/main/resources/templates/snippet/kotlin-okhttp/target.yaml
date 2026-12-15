@@ -1,0 +1,8 @@
+name: kotlin-okhttp
+kind: snippet
+language: kotlin
+title: "Kotlin (OkHttp)"
+description: "Kotlin (OkHttp) request snippet"
+files:
+  - template: snippet.mustache
+    output: Request.kt

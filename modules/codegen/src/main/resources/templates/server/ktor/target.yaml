@@ -1,0 +1,22 @@
+name: ktor
+kind: server
+language: kotlin
+title: Ktor
+description: Resource server on ktor-server-auth-jwt with JWKS caching and rate limiting, scope/role guards, problem+json, CORS and /health.
+options:
+  package: com.example.api
+files:
+  - template: Application.kt.mustache
+    output: "src/main/kotlin/{{pkgPath}}/Application.kt"
+  - template: Security.kt.mustache
+    output: "src/main/kotlin/{{pkgPath}}/Security.kt"
+  - template: ApiTest.kt.mustache
+    output: "src/test/kotlin/{{pkgPath}}/ApiTest.kt"
+  - template: build.gradle.kts.mustache
+    output: build.gradle.kts
+  - template: settings.gradle.kts.mustache
+    output: settings.gradle.kts
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example

@@ -1,0 +1,8 @@
+name: go
+kind: snippet
+language: go
+title: "Go (net/http)"
+description: "Go (net/http) request snippet"
+files:
+  - template: snippet.mustache
+    output: main.go

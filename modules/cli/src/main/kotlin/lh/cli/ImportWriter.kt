@@ -25,7 +25,7 @@ object ImportWriter {
             if (repo.isCollection(target)) throw ConfigError("a collection already exists in $target")
             repo.create(target, c.name)
             val root = c.root
-            repo.saveConfig(target, CollectionConfig(name = c.name, description = root.description, auth = root.auth, headers = root.headers, vars = root.vars, scripts = root.scripts))
+            repo.saveConfig(target, CollectionConfig(name = c.name, description = root.description, auth = root.auth, headers = root.headers, vars = root.vars, scripts = root.scripts, body = root.body, query = root.query))
             requests += writeFolder(repo, target, "", root)
         } else if (!repo.isCollection(target)) {
             repo.create(target, target.fileName?.toString() ?: "collection")
@@ -54,7 +54,7 @@ object ImportWriter {
             }
             is ImportedFolder -> {
                 val path = repo.newFolderPath(folderPath, item.name)
-                repo.createFolder(root, path, FolderMeta(name = item.name, docs = item.description, auth = item.auth, headers = item.headers, vars = item.vars, scripts = item.scripts))
+                repo.createFolder(root, path, FolderMeta(name = item.name, docs = item.description, auth = item.auth, headers = item.headers, vars = item.vars, scripts = item.scripts, body = item.body, query = item.query))
                 entryNames += path.substringAfterLast('/')
                 count += writeFolder(repo, root, path, item)
             }

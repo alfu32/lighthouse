@@ -83,6 +83,8 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
     private val runnerPanel by lazy { RunnerPanel(controller) }
     private val mockPanel by lazy { MockPanel(controller) }
     private val keePassPanel by lazy { KeePassPanel(controller) }
+    private val gitModel = lh.app.git.GitModel()
+    private val gitPanel by lazy { lh.app.git.GitPanel(controller, gitModel) }
     private val builtViews = HashSet<String>()
 
     init {
@@ -109,7 +111,8 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
         contentPane.add(views, BorderLayout.CENTER)
         contentPane.add(JPanel(BorderLayout()).apply {
             border = BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Themes.muted()), BorderFactory.createEmptyBorder(3, 8, 3, 8))
-            add(statusLeft, BorderLayout.WEST); add(statusRight, BorderLayout.EAST)
+            add(statusLeft, BorderLayout.WEST)
+            add(JPanel(FlowLayout(FlowLayout.RIGHT, 14, 0)).apply { add(lh.app.git.GitStatusLabel(controller, gitModel)); add(statusRight) }, BorderLayout.EAST)
         }, BorderLayout.SOUTH)
         jMenuBar = buildMenu()
 
@@ -119,7 +122,8 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
         }
         controller.tabs.collectOnEdt(controller.scope) { syncTabs(it) }
         controller.activeTab.collectOnEdt(controller.scope) { onActiveChanged(it) }
-        controller.workspace.activeRoot.collectOnEdt(controller.scope) { refreshEnvBox(); refreshStatusRight() }
+        controller.workspace.activeRoot.collectOnEdt(controller.scope) { refreshEnvBox(); refreshStatusRight(); gitModel.setRoot(it) }
+        gitModel.startPolling()
         controller.workspace.collections.collectOnEdt(controller.scope) { refreshEnvBox(); refreshStatusRight() }
         controller.workspace.activeEnvironments.collectOnEdt(controller.scope) { refreshEnvBox(); refreshStatusRight() }
         envBox.addActionListener {
@@ -159,7 +163,7 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
         add(JPanel(FlowLayout(FlowLayout.LEFT, 10, 0)).apply {
             add(JLabel("Lighthouse").apply { font = font.deriveFont(Font.BOLD, 15f) })
             val group = ButtonGroup()
-            listOf("requests" to "Requests", "runner" to "Runner", "mocks" to "Mocks", "keepass" to "KeePass").forEach { (id, label) ->
+            listOf("requests" to "Requests", "runner" to "Runner", "mocks" to "Mocks", "git" to "Git", "keepass" to "KeePass").forEach { (id, label) ->
                 val b = javax.swing.JToggleButton(label, id == "requests").apply {
                     putClientProperty("JButton.buttonType", "toolBar"); isFocusable = false
                     name = "view-$id"
@@ -257,6 +261,7 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
             add(item("Requests", "ctrl alt 1") { showView("requests") })
             add(item("Collection runner", "ctrl alt 2") { showView("runner") })
             add(item("Mock servers", "ctrl alt 3") { showView("mocks") })
+            add(item("Git", "ctrl alt 5") { showView("git") })
             add(item("KeePass", "ctrl alt 4") { showView("keepass") })
             addSeparator()
             add(item("Command palette…", "ctrl K") { palette() })
@@ -341,6 +346,7 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
         if (builtViews.add(id)) when (id) {
             "runner" -> views.add(runnerPanel, id)
             "mocks" -> views.add(mockPanel, id)
+            "git" -> views.add(gitPanel, id)
             "keepass" -> views.add(keePassPanel, id)
         }
         (views.layout as CardLayout).show(views, id)
@@ -483,6 +489,7 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
         add(Command("view-requests", "Go to: Requests", "View") { showView("requests") })
         add(Command("view-runner", "Go to: Collection runner", "View") { showView("runner") })
         add(Command("view-mocks", "Go to: Mock servers", "View") { showView("mocks") })
+        add(Command("view-git", "Go to: Git", "View") { showView("git") })
         add(Command("view-keepass", "Go to: KeePass", "View") { showView("keepass") })
         controller.workspace.activeRoot.value?.let { r -> controller.secrets.session(r)?.let { kp ->
             add(Command("kp-lock", "KeePass: lock now", "KeePass") { kp.lock() })
@@ -550,6 +557,7 @@ class MainFrame(val controller: AppController) : JFrame("Lighthouse"), UiActions
         }
         controller.updateSettings { it.copy(windowWidth = width, windowHeight = height, sidebarWidth = mainSplit.dividerLocation) }
         if (builtViews.contains("mocks")) mockPanel.dispose()
+        gitModel.close()
         controller.close()
         dispose()
         System.exit(0)

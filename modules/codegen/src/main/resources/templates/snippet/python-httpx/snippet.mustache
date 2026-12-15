@@ -1,0 +1,57 @@
+import httpx
+
+response = httpx.request(
+    "{{method}}",
+    "{{#dq}}{{url}}{{/dq}}",
+{{#hasHeaders}}
+    headers={
+{{#headers}}
+        "{{#dq}}{{name}}{{/dq}}": "{{#dq}}{{value}}{{/dq}}",
+{{/headers}}
+{{#contentType}}
+        "Content-Type": "{{#dq}}{{contentType}}{{/dq}}",
+{{/contentType}}
+    },
+{{/hasHeaders}}
+{{^hasHeaders}}
+{{#contentType}}
+    headers={"Content-Type": "{{#dq}}{{contentType}}{{/dq}}"},
+{{/contentType}}
+{{/hasHeaders}}
+{{#isText}}
+    content="{{#dq}}{{body}}{{/dq}}".encode("utf-8"),
+{{/isText}}
+{{#isForm}}
+    data={
+{{#form}}
+        "{{#dq}}{{name}}{{/dq}}": "{{#dq}}{{value}}{{/dq}}",
+{{/form}}
+    },
+{{/isForm}}
+{{#isMultipart}}
+    files=[
+{{#parts}}
+{{#isFile}}
+        ("{{#dq}}{{name}}{{/dq}}", ("{{#dq}}{{fileName}}{{/dq}}", open("{{#dq}}{{filePath}}{{/dq}}", "rb"){{#hasContentType}}, "{{#dq}}{{contentType}}{{/dq}}"{{/hasContentType}})),
+{{/isFile}}
+{{^isFile}}
+        ("{{#dq}}{{name}}{{/dq}}", (None, "{{#dq}}{{value}}{{/dq}}")),
+{{/isFile}}
+{{/parts}}
+    ],
+{{/isMultipart}}
+{{#isFile}}
+    content=open("{{#dq}}{{filePath}}{{/dq}}", "rb"),
+{{/isFile}}
+{{^noRedirects}}
+    follow_redirects=True,
+{{/noRedirects}}
+{{#hasTimeout}}
+    timeout={{timeoutSec}},
+{{/hasTimeout}}
+{{#insecure}}
+    verify=False,
+{{/insecure}}
+)
+print(response.status_code)
+print(response.text)

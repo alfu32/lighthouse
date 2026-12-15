@@ -37,8 +37,14 @@
                 "timeoutMs": 30000,
                 "verifyTls": false,
                 "proxy": null
-              }
+              },
+              "inheritBody": false
             },
+            "graphql": null,
+            "grpc": null,
+            "websocket": null,
+            "sse": null,
+            "net": null,
             "auth": {
               "type": "basic",
               "username": "admin",
@@ -66,7 +72,9 @@
         "post": null,
         "tests": null
       },
-      "vars": []
+      "vars": [],
+      "body": null,
+      "query": []
     }
   },
   "environments": [],

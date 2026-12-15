@@ -1,0 +1,139 @@
+package {{package}}
+
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+/** Offline tests: a fake identity provider answers inside an OkHttp interceptor, no sockets involved. */
+class OAuthClientTest {
+    class Call(val url: String, val headers: Map<String, String>, val body: String)
+
+    private class Idp {
+        val calls = mutableListOf<Call>()
+        var now = 1_000_000L
+        val fake = Interceptor { chain ->
+            val req = chain.request()
+            val buf = Buffer()
+            req.body?.writeTo(buf)
+            calls += Call(req.url.toString(), req.headers.toMultimap().mapValues { it.value.first() }, buf.readUtf8())
+            val n = calls.count { it.url.startsWith("https://idp.test/token") }
+            val json = if (req.url.encodedPath == "/token") """{"access_token":"at-$n","refresh_token":"rt-$n","expires_in":60,"token_type":"Bearer"}""" else "ok"
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(json.toResponseBody("application/json".toMediaType())).build()
+        }
+        val http: OkHttpClient = OkHttpClient.Builder().addInterceptor(fake).build()
+    }
+
+    private fun client(idp: Idp, authMethod: ClientAuthMethod? = null) = OAuthClient(
+        OAuthConfig(
+            clientId = "test-client", clientSecret = "not-a-real-secret", scope = "{{defaultScope}}",
+            tokenUrl = "https://idp.test/token", authorizationUrl = "https://idp.test/authorize", issuer = null,
+            authMethod = authMethod ?: OAuthConfig(clientId = "").authMethod, http = idp.http, clock = { idp.now },
+        ),
+    )
+
+    @Test
+    fun pkceChallengeIsS256OfTheVerifier() {
+        val (verifier, challenge) = Pkce.pair()
+        assertEquals(Pkce.challenge(verifier), challenge)
+        assertTrue(verifier.length >= 43)
+        // RFC 7636 appendix B test vector
+        assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", Pkce.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
+    }
+
+    @Test
+    fun cachedTokenIsReusedAndRefreshedNearExpiry() {
+        val idp = Idp(); val c = client(idp)
+        c.setTokens(TokenSet("old", refreshToken = "rt-old", expiresAt = idp.now + 10_000))
+        assertEquals("at-1", c.token())
+        assertTrue("grant_type=refresh_token" in idp.calls[0].body)
+        assertTrue("refresh_token=rt-old" in idp.calls[0].body)
+        assertEquals("at-1", c.token())
+        assertEquals(1, idp.calls.size)
+        idp.now += 3_600_000
+        assertEquals("at-2", c.token())
+    }
+
+    @Test
+    fun clientAuthenticationGoesToTheRightPlace() {
+        val idp = Idp()
+        listOf(ClientAuthMethod.CLIENT_SECRET_BASIC, ClientAuthMethod.CLIENT_SECRET_POST, ClientAuthMethod.NONE).forEach { m ->
+            idp.calls.clear()
+            val c = client(idp, m)
+            c.setTokens(TokenSet("old", refreshToken = "r", expiresAt = idp.now - 1))
+            c.token()
+            val call = idp.calls[0]
+            when (m) {
+                ClientAuthMethod.CLIENT_SECRET_BASIC -> { assertTrue(call.headers["authorization"]!!.startsWith("Basic ")); assertTrue("client_secret" !in call.body) }
+                ClientAuthMethod.CLIENT_SECRET_POST -> assertTrue("client_secret=not-a-real-secret" in call.body)
+                ClientAuthMethod.NONE -> { assertTrue("client_secret" !in call.body); assertTrue("authorization" !in call.headers) }
+            }
+        }
+    }
+
+    @Test
+    fun interceptorAttachesTheToken() {
+        val idp = Idp(); val c = client(idp)
+        c.setTokens(TokenSet("tok", expiresAt = idp.now + 600_000))
+        // the fake IdP must be the last interceptor, so the OAuth interceptor runs before it
+        OkHttpClient.Builder().addInterceptor(c.interceptor()).addInterceptor(idp.fake).build().newCall(Request.Builder().url("https://api.test/orders").build()).execute().close()
+        val call = idp.calls.last()
+{{#tokenInQuery}}
+        assertTrue("{{tokenQueryParam}}=tok" in call.url)
+{{/tokenInQuery}}
+{{^tokenInQuery}}
+        assertEquals("{{tokenHeaderPrefix}} tok", call.headers["authorization"])
+{{/tokenInQuery}}
+    }
+
+    @Test
+    fun errorResponseThrows() {
+        val failing = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(400).message("Bad")
+                .body("""{"error":"invalid_client","error_description":"nope"}""".toResponseBody("application/json".toMediaType())).build()
+        }).build()
+        val c = OAuthClient(OAuthConfig(clientId = "x", tokenUrl = "https://idp.test/token", issuer = null, http = failing))
+        c.setTokens(TokenSet("old", refreshToken = "r", expiresAt = 0))
+        assertEquals("invalid_client", assertFailsWith<OAuthException> { c.refresh() }.error)
+    }
+{{#hasClientCredentials}}
+
+    @Test
+    fun clientCredentialsIsTheDefaultAcquisition() {
+        val idp = Idp(); val c = client(idp)
+        assertEquals("at-1", c.token())
+        assertTrue("grant_type=client_credentials" in idp.calls[0].body)
+    }
+{{/hasClientCredentials}}
+{{#hasAuthorizationCode}}
+
+    @Test
+    fun authorizationRequestCarriesPkceAndState() {
+        val r = client(Idp()).authorizationRequest("http://127.0.0.1:8765/callback")
+        assertTrue("code_challenge_method=S256" in r.url)
+        assertTrue("state=${r.state}" in r.url)
+        assertTrue("response_type=code" in r.url)
+        assertTrue(r.verifier !in r.url)
+    }
+
+    @Test
+    fun exchangeCodeSendsTheVerifier() {
+        val idp = Idp()
+        client(idp).exchangeCode("abc", "ver", "http://127.0.0.1:8765/callback")
+        assertTrue("grant_type=authorization_code" in idp.calls[0].body)
+        assertTrue("code_verifier=ver" in idp.calls[0].body)
+        assertNotEquals("", idp.calls[0].body)
+    }
+{{/hasAuthorizationCode}}
+}

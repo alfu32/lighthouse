@@ -11,7 +11,7 @@ Release: R1 / R2 / R3 (see 01 §7). Every requirement is testable; acceptance cr
 | FR-WS-02 | One request = one human-readable YAML file (`*.req.yaml`), stable key order, no volatile fields (timestamps, ids) so Git diffs are minimal. | P0 | R1 |
 | FR-WS-03 | Saves are atomic (write temp + rename); the app never leaves a half-written file. File watcher reloads external changes (e.g. after `git pull`) and prompts on conflict with unsaved edits. | P0 | R1 |
 | FR-WS-04 | Ordering of requests/folders is stored in folder metadata (`_folder.yaml`) with explicit `seq`, tolerant to merge conflicts. | P1 | R1 |
-| FR-WS-05 | Folder-level and collection-level inheritance of: auth, headers, variables, scripts, base URL. | P0 | R1 |
+| FR-WS-05 | Folder-level and collection-level inheritance of: auth, headers, query parameters, default body (a request opts in with `inheritBody`; an explicit `none` at a folder stops the walk), variables, scripts, base URL. Nearest level wins (request > inner folder > outer folder > collection); header and query names merge case-insensitively / by name and a disabled row removes the inherited one; scripts run pre outer→inner, post/tests inner→outer. Applies to every protocol that carries headers (HTTP, GraphQL, WebSocket, SSE, gRPC metadata); raw TCP/UDP has none. The editor shows where each effective value comes from. | P0 | R1 |
 | FR-WS-06 | Request **examples** (saved responses) stored beside the request; used by mocks and docs. | P1 | R1 |
 | FR-WS-07 | Format is versioned (`format: 1`); migrations are automatic and one-way with backup. | P0 | R1 |
 | FR-WS-08 | Multiple collections open at once; recent list; workspace search (name, URL, body text). | P0 | R1 |

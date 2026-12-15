@@ -1,0 +1,8 @@
+name: curl
+kind: snippet
+language: shell
+title: "cURL"
+description: "cURL request snippet"
+files:
+  - template: snippet.mustache
+    output: request.sh

@@ -13,6 +13,7 @@ dependencies {
     implementation(projects.mockEngine)
     implementation(projects.coreAuth)
     implementation(projects.scriptQuickjs)
+    implementation(projects.git)
     implementation(libs.kotlinx.coroutines.core)
     implementation("com.formdev:flatlaf:3.7.2")
 }
@@ -44,8 +45,21 @@ tasks.register<Test>("guiTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     systemProperty("lh.gui.test", "true")
-    filter { includeTestsMatching("lh.app.MainFrameSmokeTest") }
+    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest") }
     useJUnitPlatform()
 }
 
 tasks.withType<Test> { jvmArgs("--enable-native-access=ALL-UNNAMED") }
+
+// Renders the folder settings window and the request editor's inherited view.
+//   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:settingsShots
+tasks.register<JavaExec>("settingsShots") {
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = testRuntime
+    mainClass.set("lh.app.SettingsScreenshotKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    val dir = layout.projectDirectory.dir("docs").asFile.absolutePath
+    val theme = providers.gradleProperty("shot.theme").orElse("light")
+    args("$dir/folder-settings.png", "$dir/inherited.png", theme.get())
+}

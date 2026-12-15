@@ -41,8 +41,14 @@
                 "timeoutMs": 2500,
                 "verifyTls": null,
                 "proxy": null
-              }
+              },
+              "inheritBody": false
             },
+            "graphql": null,
+            "grpc": null,
+            "websocket": null,
+            "sse": null,
+            "net": null,
             "auth": {
               "type": "none"
             },
@@ -140,8 +146,14 @@
                     "timeoutMs": null,
                     "verifyTls": null,
                     "proxy": null
-                  }
+                  },
+                  "inheritBody": false
                 },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
                 "auth": {
                   "type": "inherit"
                 },
@@ -180,8 +192,14 @@
                     "timeoutMs": null,
                     "verifyTls": null,
                     "proxy": null
-                  }
+                  },
+                  "inheritBody": false
                 },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
                 "auth": {
                   "type": "basic",
                   "username": "admin",
@@ -250,8 +268,14 @@
                     "timeoutMs": null,
                     "verifyTls": null,
                     "proxy": null
-                  }
+                  },
+                  "inheritBody": false
                 },
+                "graphql": null,
+                "grpc": null,
+                "websocket": null,
+                "sse": null,
+                "net": null,
                 "auth": {
                   "type": "apikey",
                   "name": "X-API-Key",
@@ -287,7 +311,9 @@
             "post": null,
             "tests": null
           },
-          "vars": []
+          "vars": [],
+          "body": null,
+          "query": []
         },
         {
           "type": "request",
@@ -312,8 +338,14 @@
                 "timeoutMs": null,
                 "verifyTls": null,
                 "proxy": null
-              }
+              },
+              "inheritBody": false
             },
+            "graphql": null,
+            "grpc": null,
+            "websocket": null,
+            "sse": null,
+            "net": null,
             "auth": {
               "type": "oauth2",
               "config": {
@@ -377,8 +409,14 @@
                 "timeoutMs": null,
                 "verifyTls": null,
                 "proxy": null
-              }
+              },
+              "inheritBody": false
             },
+            "graphql": null,
+            "grpc": null,
+            "websocket": null,
+            "sse": null,
+            "net": null,
             "auth": {
               "type": "inherit"
             },
@@ -425,7 +463,9 @@
           "enabled": true,
           "secret": false
         }
-      ]
+      ],
+      "body": null,
+      "query": []
     }
   },
   "environments": [

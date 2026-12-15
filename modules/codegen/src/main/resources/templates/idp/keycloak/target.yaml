@@ -1,0 +1,10 @@
+name: keycloak
+kind: idp
+language: json
+title: Keycloak realm
+description: Realm import file (clients, API scopes, roles, audience mapper). Client secrets are Keycloak ${ENV} placeholders.
+files:
+  - template: realm.json.mustache
+    output: keycloak/{{realm}}-realm.json
+  - template: README.md.mustache
+    output: keycloak/README.md

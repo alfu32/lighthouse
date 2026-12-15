@@ -48,7 +48,7 @@ class ImportService(
                 root = target.dir.toAbsolutePath().normalize()
                 Files.createDirectories(root)
                 val f = imported.root
-                val config = CollectionConfig(name = imported.name, description = f.description, auth = f.auth, headers = f.headers, vars = f.vars, scripts = f.scripts)
+                val config = CollectionConfig(name = imported.name, description = f.description, auth = f.auth, headers = f.headers, vars = f.vars, scripts = f.scripts, body = f.body, query = f.query)
                 if (repo.isCollection(root)) throw IllegalArgumentException("a collection already exists in $root")
                 repo.saveConfig(root, config)
                 lh.storage.GitIgnore.ensure(root)
@@ -105,7 +105,7 @@ class ImportService(
     }
 
     private fun folderMeta(name: String, f: ImportedFolder) =
-        FolderMeta(name = name, docs = f.description, auth = f.auth, headers = f.headers, vars = f.vars, scripts = f.scripts)
+        FolderMeta(name = name, docs = f.description, auth = f.auth, headers = f.headers, vars = f.vars, scripts = f.scripts, body = f.body, query = f.query)
 
     private fun uniqueFolder(root: Path, parent: String, name: String): String {
         val base = Layout.slug(name, "folder")

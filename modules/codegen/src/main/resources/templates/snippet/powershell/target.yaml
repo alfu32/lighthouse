@@ -1,0 +1,8 @@
+name: powershell
+kind: snippet
+language: powershell
+title: "PowerShell (Invoke-RestMethod)"
+description: "PowerShell (Invoke-RestMethod) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.ps1

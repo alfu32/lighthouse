@@ -1,0 +1,62 @@
+import axios from 'axios';
+{{#insecure}}
+import https from 'node:https';
+{{/insecure}}
+{{#isFile}}
+import { readFile } from 'node:fs/promises';
+{{/isFile}}
+{{#isMultipart}}
+import { readFile } from 'node:fs/promises';
+{{/isMultipart}}
+{{#isMultipart}}
+
+const form = new FormData();
+{{#parts}}
+{{#isFile}}
+form.append('{{#sq}}{{name}}{{/sq}}', new Blob([await readFile('{{#sq}}{{filePath}}{{/sq}}')]{{#hasContentType}}, { type: '{{#sq}}{{contentType}}{{/sq}}' }{{/hasContentType}}), '{{#sq}}{{fileName}}{{/sq}}');
+{{/isFile}}
+{{^isFile}}
+form.append('{{#sq}}{{name}}{{/sq}}', '{{#sq}}{{value}}{{/sq}}');
+{{/isFile}}
+{{/parts}}
+{{/isMultipart}}
+
+const response = await axios.request({
+  method: '{{methodLower}}',
+  url: '{{#sq}}{{url}}{{/sq}}',
+  headers: {
+{{#headers}}
+    '{{#sq}}{{name}}{{/sq}}': '{{#sq}}{{value}}{{/sq}}',
+{{/headers}}
+{{#contentType}}
+    'Content-Type': '{{#sq}}{{contentType}}{{/sq}}',
+{{/contentType}}
+  },
+{{#isText}}
+  data: '{{#sq}}{{body}}{{/sq}}',
+{{/isText}}
+{{#isForm}}
+  data: new URLSearchParams([
+{{#form}}
+    ['{{#sq}}{{name}}{{/sq}}', '{{#sq}}{{value}}{{/sq}}'],
+{{/form}}
+  ]),
+{{/isForm}}
+{{#isMultipart}}
+  data: form,
+{{/isMultipart}}
+{{#isFile}}
+  data: await readFile('{{#sq}}{{filePath}}{{/sq}}'),
+{{/isFile}}
+{{#noRedirects}}
+  maxRedirects: 0,
+{{/noRedirects}}
+{{#hasTimeout}}
+  timeout: {{timeoutMs}},
+{{/hasTimeout}}
+{{#insecure}}
+  httpsAgent: new https.Agent({ rejectUnauthorized: false }),
+{{/insecure}}
+});
+console.log(response.status);
+console.log(response.data);

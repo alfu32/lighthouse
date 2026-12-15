@@ -22,6 +22,11 @@ data class Request(
     val name: String,
     val protocol: String = "http",
     val http: HttpSpec? = null,
+    val graphql: GraphQlSpec? = null,
+    val grpc: GrpcSpec? = null,
+    val websocket: WebSocketSpec? = null,
+    val sse: SseSpec? = null,
+    val net: NetSpec? = null,
     val auth: AuthSpec = AuthSpec.Inherit,
     val vars: List<KeyValue> = emptyList(),
     val scripts: Scripts = Scripts(),
@@ -42,6 +47,8 @@ data class HttpSpec(
     val pathParams: List<KeyValue> = emptyList(),
     val body: Body = Body.None,
     val options: HttpOptions = HttpOptions(),
+    /** When true and [body] is none, use the nearest folder/collection default body. */
+    val inheritBody: Boolean = false,
 ) : ProtocolSpec
 
 /** Per-request transport overrides; null means "use engine/collection default". */

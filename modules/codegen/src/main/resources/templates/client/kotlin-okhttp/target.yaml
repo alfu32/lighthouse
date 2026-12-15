@@ -1,0 +1,20 @@
+name: kotlin-okhttp
+kind: client
+language: kotlin
+title: Kotlin (OkHttp)
+description: Synchronous OAuth client with token cache, refresh, PKCE, OIDC discovery, an OkHttp interceptor and a 401 authenticator.
+options:
+  package: com.example.oauth
+files:
+  - template: OAuthClient.kt.mustache
+    output: "src/main/kotlin/{{pkgPath}}/OAuthClient.kt"
+  - template: OAuthClientTest.kt.mustache
+    output: "src/test/kotlin/{{pkgPath}}/OAuthClientTest.kt"
+  - template: build.gradle.kts.mustache
+    output: build.gradle.kts
+  - template: settings.gradle.kts.mustache
+    output: settings.gradle.kts
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example

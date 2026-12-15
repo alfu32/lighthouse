@@ -1,0 +1,371 @@
+##### get-simple
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val request = Request.Builder()
+        .url("https://api.example.com/ping")
+        .addHeader("X-Trace", "abc")
+        .method("GET", null)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### get-query-path
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val request = Request.Builder()
+        .url("https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx")
+        .method("GET", null)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### post-json-bearer
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val body = "{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"\$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}".toRequestBody("application/json".toMediaType())
+    val request = Request.Builder()
+        .url("https://api.example.com/orders")
+        .addHeader("X-Custom", "v1")
+        .addHeader("Authorization", "Bearer tok-123")
+        .method("POST", body)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### post-form
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val body = FormBody.Builder()
+        .add("a", "1")
+        .add("b", "x y&z")
+        .add("c", "é")
+        .build()
+    val request = Request.Builder()
+        .url("https://api.example.com/login")
+        .method("POST", body)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### multipart
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val body = MultipartBody.Builder()
+        .setType(MultipartBody.FORM)
+        .addFormDataPart("title", "hello")
+        .addFormDataPart("file", "lh-upload.txt", File("/tmp/lh-upload.txt").asRequestBody("text/plain".toMediaType()))
+        .build()
+    val request = Request.Builder()
+        .url("https://api.example.com/upload")
+        .method("POST", body)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### put-file
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val body = File("/tmp/lh-upload.txt").asRequestBody("text/plain".toMediaType())
+    val request = Request.Builder()
+        .url("https://api.example.com/blob")
+        .method("PUT", body)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### basic-auth
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val request = Request.Builder()
+        .url("https://api.example.com/secure")
+        .addHeader("Authorization", "Basic YWRhOnB3LTQ1Ng==")
+        .method("GET", null)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### apikey-query
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val request = Request.Builder()
+        .url("https://api.example.com/data?api_key=key-789")
+        .method("GET", null)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### apikey-header
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val request = Request.Builder()
+        .url("https://api.example.com/data")
+        .addHeader("X-Api-Key", "key-789")
+        .method("GET", null)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### delete-no-body
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val body = ByteArray(0).toRequestBody()
+    val request = Request.Builder()
+        .url("https://api.example.com/orders/7")
+        .method("DELETE", body)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### patch-text
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val body = "line1\nline2 'quoted' \$HOME `tick`".toRequestBody("text/plain".toMediaType())
+    val request = Request.Builder()
+        .url("https://api.example.com/orders/7")
+        .method("PATCH", body)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### flags
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .followRedirects(false)
+        .callTimeout(2500, TimeUnit.MILLISECONDS)
+        .build()
+    val request = Request.Builder()
+        .url("https://api.example.com/slow")
+        .method("GET", null)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### unresolved
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val request = Request.Builder()
+        .url("https://api.example.com/x/{{id}}")
+        .addHeader("X-Env", "{{env}}")
+        .method("GET", null)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### secrets-hidden
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val request = Request.Builder()
+        .url("https://api.example.com/s")
+        .addHeader("X-Secret", "<redacted>")
+        .addHeader("X-Ref", "{{token}}")
+        .addHeader("Authorization", "Bearer <token>")
+        .method("GET", null)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}
+
+##### oauth2
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+fun main() {
+    val client = OkHttpClient.Builder()
+        .build()
+    val request = Request.Builder()
+        .url("https://api.example.com/me")
+        .addHeader("Authorization", "Bearer <access_token>")
+        .method("GET", null)
+        .build()
+    client.newCall(request).execute().use { response ->
+        println(response.code)
+        println(response.body.string())
+    }
+}

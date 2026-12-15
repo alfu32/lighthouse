@@ -1,0 +1,140 @@
+package {{package}}
+
+import com.nimbusds.jose.JWSAlgorithm
+import com.nimbusds.jose.JWSHeader
+import com.nimbusds.jose.crypto.RSASSASigner
+import com.nimbusds.jose.jwk.RSAKey
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator
+import com.nimbusds.jwt.JWTClaimsSet
+import com.nimbusds.jwt.SignedJWT
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
+import org.springframework.http.HttpMethod
+import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import java.util.Date
+
+@SpringBootTest(properties = ["app.oauth.issuer=$ISS", "app.oauth.audience=$AUD", "app.cors.allowed-origins=http://localhost:3000"])
+@AutoConfigureMockMvc
+@Import(ApiTest.Keys::class)
+class ApiTest(@Autowired private val mvc: MockMvc) {
+    @TestConfiguration
+    class Keys {
+        @Bean
+        @Primary
+        fun testDecoder(): JwtDecoder =
+            NimbusJwtDecoder.withPublicKey(KEY.toRSAPublicKey()).build().also { it.setJwtValidator(jwtValidator(ISS, AUD)) }
+    }
+
+    data class Op(val method: String, val path: String, val scopes: List<String>, val roles: List<String>, val public: Boolean)
+
+    companion object {
+        val KEY: RSAKey = RSAKeyGenerator(2048).keyID("k1").generate()
+        val OTHER: RSAKey = RSAKeyGenerator(2048).keyID("k1").generate()
+
+        val OPERATIONS = listOf(
+{{#routes}}
+            Op("{{method}}", "{{path}}"{{#pathParams}}.replace("{{placeholder}}", "1"){{/pathParams}}, listOf({{scopesJson}}), listOf({{rolesJson}}), {{public}}),
+{{/routes}}
+        )
+
+        fun token(
+            scope: String, roles: List<String> = emptyList(), iss: String = ISS, aud: String? = AUD, exp: Long? = System.currentTimeMillis() + 300_000,
+            nbf: Long? = null, key: RSAKey = KEY, kid: String = "k1",
+        ): String {
+            val c = JWTClaimsSet.Builder().issuer(iss).subject("u1").claim("scope", scope)
+            aud?.let { c.audience(it) }
+            exp?.let { c.expirationTime(Date(it)) }
+            nbf?.let { c.notBeforeTime(Date(it)) }
+            if (roles.isNotEmpty()) c.claim("realm_access", mapOf("roles" to roles))
+            return SignedJWT(JWSHeader.Builder(JWSAlgorithm.RS256).keyID(kid).build(), c.build()).also { it.sign(RSASSASigner(key)) }.serialize()
+        }
+    }
+
+    private fun call(op: Op, token: String? = null) =
+        mvc.perform(request(HttpMethod.valueOf(op.method), op.path).apply { token?.let { header("Authorization", "Bearer $it") } })
+
+    private val firstProtected get() = OPERATIONS.firstOrNull { !it.public }
+
+    @Test
+    fun healthIsPublic() {
+        mvc.perform(request(HttpMethod.GET, "/health")).andExpect(status().isOk).andExpect(jsonPath("$.status").value("UP"))
+    }
+
+    @Test
+    fun missingTokenIs401ProblemJson() {
+        OPERATIONS.filter { !it.public }.forEach { op ->
+            call(op).andExpect(status().isUnauthorized)
+                .andExpect(header().string("Content-Type", "application/problem+json"))
+                .andExpect(header().string("WWW-Authenticate", org.hamcrest.Matchers.startsWith("Bearer")))
+                .andExpect(jsonPath("$.status").value(401))
+        }
+    }
+
+    @Test
+    fun validTokenWithRequiredScopeAndRolePasses() {
+        OPERATIONS.forEach { op -> call(op, token(op.scopes.joinToString(" "), op.roles)).andExpect(status().isOk) }
+    }
+
+    @Test
+    fun missingScopeOrRoleIs403ProblemJson() {
+        OPERATIONS.filter { !it.public }.forEach { op ->
+            if (op.scopes.isNotEmpty()) {
+                call(op, token("unrelated", op.roles)).andExpect(status().isForbidden)
+                    .andExpect(header().string("Content-Type", "application/problem+json"))
+                    .andExpect(header().string("WWW-Authenticate", org.hamcrest.Matchers.containsString("insufficient_scope")))
+            }
+            if (op.roles.isNotEmpty()) call(op, token(op.scopes.joinToString(" "))).andExpect(status().isForbidden)
+        }
+    }
+
+    @Test
+    fun badTokensAreRejected() {
+        val op = firstProtected ?: return
+        val scope = op.scopes.joinToString(" ")
+        val now = System.currentTimeMillis()
+        mapOf(
+            "expired" to token(scope, op.roles, exp = now - 3_600_000),
+            "not yet valid" to token(scope, op.roles, nbf = now + 3_600_000),
+            "wrong issuer" to token(scope, op.roles, iss = "https://evil.test"),
+            "wrong audience" to token(scope, op.roles, aud = "someone-else"),
+            "no audience" to token(scope, op.roles, aud = null),
+            "wrong key" to token(scope, op.roles, key = OTHER),
+            "no exp" to token(scope, op.roles, exp = null),
+            "garbage" to "not.a.jwt",
+        ).forEach { (name, t) -> assertEquals(401, call(op, t).andReturn().response.status, name) }
+    }
+
+    @Test
+    fun unsignedTokenIsRejected() {
+        val op = firstProtected ?: return
+        val enc = java.util.Base64.getUrlEncoder().withoutPadding()
+        val none = enc.encodeToString("""{"alg":"none"}""".toByteArray()) + "." +
+            enc.encodeToString("""{"iss":"$ISS","aud":"$AUD","exp":${System.currentTimeMillis() / 1000 + 300},"scope":"${op.scopes.joinToString(" ")}"}""".toByteArray()) + "."
+        assertEquals(401, call(op, none).andReturn().response.status)
+    }
+
+    @Test
+    fun corsPreflightAnswersAllowedOriginsOnly() {
+        mvc.perform(options("/health").header("Origin", "http://localhost:3000").header("Access-Control-Request-Method", "GET"))
+            .andExpect(status().isOk).andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:3000"))
+        mvc.perform(options("/health").header("Origin", "http://evil.test").header("Access-Control-Request-Method", "GET"))
+            .andExpect(status().isForbidden)
+    }
+}
+
+const val ISS = "https://idp.test/realms/test"
+const val AUD = "test-audience"

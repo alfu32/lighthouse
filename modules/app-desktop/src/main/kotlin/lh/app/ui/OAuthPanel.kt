@@ -29,7 +29,10 @@ import javax.swing.JTextField
 import javax.swing.text.JTextComponent
 
 /** The OAuth 2.0 / OIDC settings form of a request (FR-OAUTH-01..04). Edits write straight into the request's [AuthSpec.OAuth2]. */
-class OAuthForm(private val tab: RequestTabModel) : JPanel(GridBagLayout()), javax.swing.Scrollable {
+class OAuthForm(private val read: () -> AuthSpec, private val write: (AuthSpec) -> Unit) : JPanel(GridBagLayout()), javax.swing.Scrollable {
+    /** The form of a request tab. */
+    constructor(tab: RequestTabModel) : this({ tab.draft.auth }, { a -> tab.update { it.copy(auth = a) } })
+
     private class Row(val key: String, val label: JLabel, val comp: Component, val grants: Set<String>?)
 
     private val grantBox = JComboBox(GRANTS.toTypedArray())
@@ -135,7 +138,7 @@ class OAuthForm(private val tab: RequestTabModel) : JPanel(GridBagLayout()), jav
 
     private fun push() {
         if (updating) return
-        val old = (tab.draft.auth as? AuthSpec.OAuth2)?.config.orEmpty()
+        val old = (read() as? AuthSpec.OAuth2)?.config.orEmpty()
         val m = LinkedHashMap(old)
         m["grant_type"] = GRANT_KEYS[grantBox.selectedIndex]
         fields.forEach { (k, f) -> val v = if (f is JPasswordField) String(f.password) else f.text; if (v.isBlank()) m.remove(k) else m[k] = v.trim().let { t -> if (k == "client_secret" || k == "password") v else t } }
@@ -147,7 +150,7 @@ class OAuthForm(private val tab: RequestTabModel) : JPanel(GridBagLayout()), jav
                 k == "token_placement" -> if (v == "header") m.remove(k) else m[k] = v
             }
         }
-        if (m != old) { current = m; tab.update { it.copy(auth = AuthSpec.OAuth2(m)) } }
+        if (m != old) { current = m; write(AuthSpec.OAuth2(m)) }
     }
 
     companion object {

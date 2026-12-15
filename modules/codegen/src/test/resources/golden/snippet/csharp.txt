@@ -1,0 +1,224 @@
+##### get-simple
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("GET"), "https://api.example.com/ping");
+request.Headers.TryAddWithoutValidation("X-Trace", "abc");
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### get-query-path
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("GET"), "https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx");
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### post-json-bearer
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("POST"), "https://api.example.com/orders");
+request.Headers.TryAddWithoutValidation("X-Custom", "v1");
+request.Headers.TryAddWithoutValidation("Authorization", "Bearer tok-123");
+request.Content = new StringContent("{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}", Encoding.UTF8, "application/json");
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### post-form
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("POST"), "https://api.example.com/login");
+request.Content = new FormUrlEncodedContent(new[]
+{
+    new KeyValuePair<string, string>("a", "1"),
+    new KeyValuePair<string, string>("b", "x y&z"),
+    new KeyValuePair<string, string>("c", "é"),
+});
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### multipart
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("POST"), "https://api.example.com/upload");
+var content = new MultipartFormDataContent();
+content.Add(new StringContent("hello"), "title");
+content.Add(new ByteArrayContent(File.ReadAllBytes("/tmp/lh-upload.txt")), "file", "lh-upload.txt");
+request.Content = content;
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### put-file
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("PUT"), "https://api.example.com/blob");
+request.Content = new ByteArrayContent(File.ReadAllBytes("/tmp/lh-upload.txt"));
+request.Content.Headers.TryAddWithoutValidation("Content-Type", "text/plain");
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### basic-auth
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("GET"), "https://api.example.com/secure");
+request.Headers.TryAddWithoutValidation("Authorization", "Basic YWRhOnB3LTQ1Ng==");
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### apikey-query
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("GET"), "https://api.example.com/data?api_key=key-789");
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### apikey-header
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("GET"), "https://api.example.com/data");
+request.Headers.TryAddWithoutValidation("X-Api-Key", "key-789");
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### delete-no-body
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("DELETE"), "https://api.example.com/orders/7");
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### patch-text
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("PATCH"), "https://api.example.com/orders/7");
+request.Content = new StringContent("line1\nline2 'quoted' $HOME `tick`", Encoding.UTF8, "text/plain");
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### flags
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var handler = new HttpClientHandler
+{
+    AllowAutoRedirect = false,
+    ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
+};
+var client = new HttpClient(handler);
+client.Timeout = TimeSpan.FromMilliseconds(2500);
+var request = new HttpRequestMessage(new HttpMethod("GET"), "https://api.example.com/slow");
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### unresolved
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("GET"), "https://api.example.com/x/{{id}}");
+request.Headers.TryAddWithoutValidation("X-Env", "{{env}}");
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### secrets-hidden
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("GET"), "https://api.example.com/s");
+request.Headers.TryAddWithoutValidation("X-Secret", "<redacted>");
+request.Headers.TryAddWithoutValidation("X-Ref", "{{token}}");
+request.Headers.TryAddWithoutValidation("Authorization", "Bearer <token>");
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+
+##### oauth2
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+
+var client = new HttpClient();
+var request = new HttpRequestMessage(new HttpMethod("GET"), "https://api.example.com/me");
+request.Headers.TryAddWithoutValidation("Authorization", "Bearer <access_token>");
+var response = await client.SendAsync(request);
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());

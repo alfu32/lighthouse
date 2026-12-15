@@ -105,6 +105,7 @@ class CollectionsPanel(private val controller: AppController, private val action
                 if (e.keyCode == java.awt.event.KeyEvent.VK_ENTER && n is Node.Req) controller.openRequest(n.root, n.path, preview = false)
                 if (e.keyCode == java.awt.event.KeyEvent.VK_DELETE && n != null) delete(n)
                 if (e.keyCode == java.awt.event.KeyEvent.VK_F2 && n != null) rename(n)
+                if (e.keyCode == java.awt.event.KeyEvent.VK_ENTER && e.isAltDown && (n is Node.Col || n is Node.Folder)) openSettings(n)
             }
         })
         search.document.addDocumentListener(object : DocumentListener {
@@ -155,12 +156,14 @@ class CollectionsPanel(private val controller: AppController, private val action
                 add(item("New folder") { newFolder(n.root, "") })
                 add(item("Import into this collection…") { actions.importDialog(n.root) })
                 add(item("Environments…") { actions.manageEnvironments(n.root) })
+                add(item("Settings…") { openSettings(n) })
                 addSeparator()
                 add(item("Close collection") { controller.closeTabsFor(n.root); controller.workspace.close(n.root); controller.persistSession() })
             }
             is Node.Folder -> {
                 add(item("New request") { newRequest(n.root, n.path) })
                 add(item("New folder") { newFolder(n.root, n.path) })
+                add(item("Settings…") { openSettings(n) })
                 addSeparator()
                 add(item("Rename…") { rename(n) }); add(item("Move to…") { move(n) }); add(item("Delete") { delete(n) })
             }
@@ -170,6 +173,15 @@ class CollectionsPanel(private val controller: AppController, private val action
                 add(item("Rename…") { rename(n) }); add(item("Duplicate") { duplicate(n) })
                 add(item("Move to…") { move(n) }); add(item("Delete") { delete(n) })
             }
+        }
+    }
+
+    /** Opens the collection/folder settings window (inherited headers, body, auth, scripts, variables). */
+    fun openSettings(n: Any) {
+        when (n) {
+            is Node.Col -> ScopeSettingsDialog.open(this, controller, n.root)
+            is Node.Folder -> ScopeSettingsDialog.open(this, controller, n.root, n.path)
+            else -> Unit
         }
     }
 

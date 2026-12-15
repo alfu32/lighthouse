@@ -1,0 +1,8 @@
+name: php
+kind: snippet
+language: php
+title: "PHP (cURL)"
+description: "PHP (cURL) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.php

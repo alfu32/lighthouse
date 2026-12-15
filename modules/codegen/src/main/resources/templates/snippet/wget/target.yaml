@@ -1,0 +1,8 @@
+name: wget
+kind: snippet
+language: shell
+title: "wget"
+description: "wget request snippet"
+files:
+  - template: snippet.mustache
+    output: request.sh

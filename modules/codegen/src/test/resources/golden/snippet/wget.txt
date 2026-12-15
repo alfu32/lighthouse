@@ -1,0 +1,117 @@
+##### get-simple
+wget --quiet \
+  --method GET \
+  --header 'X-Trace: abc' \
+  --output-document - \
+  'https://api.example.com/ping'
+
+##### get-query-path
+wget --quiet \
+  --method GET \
+  --output-document - \
+  'https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx'
+
+##### post-json-bearer
+wget --quiet \
+  --method POST \
+  --header 'X-Custom: v1' \
+  --header 'Authorization: Bearer tok-123' \
+  --header 'Content-Type: application/json' \
+  --body-data '{
+  "name": "Ada \"Lovelace\"",
+  "price": "$5",
+  "note": "café ✓",
+  "path": "C:\\tmp"
+}' \
+  --output-document - \
+  'https://api.example.com/orders'
+
+##### post-form
+wget --quiet \
+  --method POST \
+  --header 'Content-Type: application/x-www-form-urlencoded' \
+  --body-data 'a=1&b=x%20y%26z&c=%C3%A9' \
+  --output-document - \
+  'https://api.example.com/login'
+
+##### multipart
+# wget cannot send multipart/form-data; use the cURL snippet for this request.
+wget --quiet \
+  --method POST \
+  --output-document - \
+  'https://api.example.com/upload'
+
+##### put-file
+wget --quiet \
+  --method PUT \
+  --header 'Content-Type: text/plain' \
+  --body-file '/tmp/lh-upload.txt' \
+  --output-document - \
+  'https://api.example.com/blob'
+
+##### basic-auth
+wget --quiet \
+  --method GET \
+  --header 'Authorization: Basic YWRhOnB3LTQ1Ng==' \
+  --output-document - \
+  'https://api.example.com/secure'
+
+##### apikey-query
+wget --quiet \
+  --method GET \
+  --output-document - \
+  'https://api.example.com/data?api_key=key-789'
+
+##### apikey-header
+wget --quiet \
+  --method GET \
+  --header 'X-Api-Key: key-789' \
+  --output-document - \
+  'https://api.example.com/data'
+
+##### delete-no-body
+wget --quiet \
+  --method DELETE \
+  --output-document - \
+  'https://api.example.com/orders/7'
+
+##### patch-text
+wget --quiet \
+  --method PATCH \
+  --header 'Content-Type: text/plain' \
+  --body-data 'line1
+line2 '\''quoted'\'' $HOME `tick`' \
+  --output-document - \
+  'https://api.example.com/orders/7'
+
+##### flags
+wget --quiet \
+  --method GET \
+  --no-check-certificate \
+  --timeout=3 \
+  --max-redirect=0 \
+  --output-document - \
+  'https://api.example.com/slow'
+
+##### unresolved
+wget --quiet \
+  --method GET \
+  --header 'X-Env: {{env}}' \
+  --output-document - \
+  'https://api.example.com/x/{{id}}'
+
+##### secrets-hidden
+wget --quiet \
+  --method GET \
+  --header 'X-Secret: <redacted>' \
+  --header 'X-Ref: {{token}}' \
+  --header 'Authorization: Bearer <token>' \
+  --output-document - \
+  'https://api.example.com/s'
+
+##### oauth2
+wget --quiet \
+  --method GET \
+  --header 'Authorization: Bearer <access_token>' \
+  --output-document - \
+  'https://api.example.com/me'

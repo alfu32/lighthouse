@@ -1,0 +1,8 @@
+name: registration
+kind: idp
+language: json
+title: OIDC client registration (RFC 7591)
+description: One dynamic client registration request per client; no client secrets (the server issues them).
+files:
+  - template: registration.json.mustache
+    output: registration/client-registration.json

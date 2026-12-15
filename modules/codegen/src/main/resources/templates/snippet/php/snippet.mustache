@@ -1,0 +1,53 @@
+<?php
+
+$curl = curl_init();
+curl_setopt_array($curl, [
+    CURLOPT_URL => '{{#php}}{{url}}{{/php}}',
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_CUSTOMREQUEST => '{{method}}',
+{{^noRedirects}}
+    CURLOPT_FOLLOWLOCATION => true,
+{{/noRedirects}}
+{{#hasTimeout}}
+    CURLOPT_TIMEOUT_MS => {{timeoutMs}},
+{{/hasTimeout}}
+{{#insecure}}
+    CURLOPT_SSL_VERIFYPEER => false,
+    CURLOPT_SSL_VERIFYHOST => 0,
+{{/insecure}}
+    CURLOPT_HTTPHEADER => [
+{{#headers}}
+        '{{#php}}{{name}}: {{value}}{{/php}}',
+{{/headers}}
+{{#contentType}}
+        'Content-Type: {{#php}}{{contentType}}{{/php}}',
+{{/contentType}}
+    ],
+{{#isTextual}}
+    CURLOPT_POSTFIELDS => '{{#php}}{{body}}{{/php}}',
+{{/isTextual}}
+{{#isMultipart}}
+    CURLOPT_POSTFIELDS => [
+{{#parts}}
+{{#isFile}}
+        '{{#php}}{{name}}{{/php}}' => new CURLFile('{{#php}}{{filePath}}{{/php}}'{{#hasContentType}}, '{{#php}}{{contentType}}{{/php}}'{{/hasContentType}}{{^hasContentType}}, null{{/hasContentType}}, '{{#php}}{{fileName}}{{/php}}'),
+{{/isFile}}
+{{^isFile}}
+        '{{#php}}{{name}}{{/php}}' => '{{#php}}{{value}}{{/php}}',
+{{/isFile}}
+{{/parts}}
+    ],
+{{/isMultipart}}
+{{#isFile}}
+    CURLOPT_POSTFIELDS => file_get_contents('{{#php}}{{filePath}}{{/php}}'),
+{{/isFile}}
+]);
+$response = curl_exec($curl);
+if ($response === false) {
+    fwrite(STDERR, curl_error($curl) . PHP_EOL);
+    exit(1);
+}
+$status = curl_getinfo($curl, CURLINFO_HTTP_CODE);
+curl_close($curl);
+echo $status . PHP_EOL;
+echo $response . PHP_EOL;

@@ -28,8 +28,14 @@
                 "timeoutMs": 2500,
                 "verifyTls": false,
                 "proxy": "http://proxy.local:3128"
-              }
+              },
+              "inheritBody": false
             },
+            "graphql": null,
+            "grpc": null,
+            "websocket": null,
+            "sse": null,
+            "net": null,
             "auth": {
               "type": "inherit"
             },
@@ -55,7 +61,9 @@
         "post": null,
         "tests": null
       },
-      "vars": []
+      "vars": [],
+      "body": null,
+      "query": []
     }
   },
   "environments": [],

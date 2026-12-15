@@ -1,0 +1,41 @@
+curl --request {{method}} \
+{{^noRedirects}}
+  --location \
+{{/noRedirects}}
+{{#insecure}}
+  --insecure \
+{{/insecure}}
+{{#hasTimeout}}
+  --max-time {{timeoutSec}} \
+{{/hasTimeout}}
+{{#headers}}
+  --header '{{#sh}}{{name}}: {{value}}{{/sh}}' \
+{{/headers}}
+{{#isText}}
+{{#contentType}}
+  --header 'Content-Type: {{#sh}}{{contentType}}{{/sh}}' \
+{{/contentType}}
+  --data-raw '{{#sh}}{{body}}{{/sh}}' \
+{{/isText}}
+{{#isForm}}
+{{#form}}
+  --data-urlencode '{{#sh}}{{name}}={{value}}{{/sh}}' \
+{{/form}}
+{{/isForm}}
+{{#isMultipart}}
+{{#parts}}
+{{#isFile}}
+  --form '{{#sh}}{{name}}=@{{filePath}}{{#hasContentType}};type={{contentType}}{{/hasContentType}}{{/sh}}' \
+{{/isFile}}
+{{^isFile}}
+  --form-string '{{#sh}}{{name}}={{value}}{{/sh}}' \
+{{/isFile}}
+{{/parts}}
+{{/isMultipart}}
+{{#isFile}}
+{{#contentType}}
+  --header 'Content-Type: {{#sh}}{{contentType}}{{/sh}}' \
+{{/contentType}}
+  --data-binary '@{{#sh}}{{filePath}}{{/sh}}' \
+{{/isFile}}
+  --url '{{#sh}}{{url}}{{/sh}}'

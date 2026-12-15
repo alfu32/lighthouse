@@ -1,0 +1,9 @@
+app:
+  oauth:
+    issuer: ${OAUTH_ISSUER:{{issuer}}}
+    audience: ${OAUTH_AUDIENCE:{{audience}}}
+    jwk-set-uri: ${OAUTH_JWKS_URI:}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+server:
+  port: ${PORT:8080}

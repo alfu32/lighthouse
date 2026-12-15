@@ -1,0 +1,27 @@
+{{#hasHeaders}}
+$headers = @{
+{{#headers}}
+    '{{#ps}}{{name}}{{/ps}}' = '{{#ps}}{{value}}{{/ps}}'
+{{/headers}}
+}
+
+{{/hasHeaders}}
+{{#isMultipart}}
+$form = @{
+{{#parts}}
+{{#isFile}}
+    '{{#ps}}{{name}}{{/ps}}' = Get-Item -Path '{{#ps}}{{filePath}}{{/ps}}'
+{{/isFile}}
+{{^isFile}}
+    '{{#ps}}{{name}}{{/ps}}' = '{{#ps}}{{value}}{{/ps}}'
+{{/isFile}}
+{{/parts}}
+}
+
+{{/isMultipart}}
+{{#isTextual}}
+$body = '{{#ps}}{{body}}{{/ps}}'
+
+{{/isTextual}}
+$response = Invoke-RestMethod -Uri '{{#ps}}{{url}}{{/ps}}' -Method {{method}}{{#hasHeaders}} -Headers $headers{{/hasHeaders}}{{#contentType}} -ContentType '{{#ps}}{{contentType}}{{/ps}}'{{/contentType}}{{#isTextual}} -Body $body{{/isTextual}}{{#isMultipart}} -Form $form{{/isMultipart}}{{#isFile}} -InFile '{{#ps}}{{filePath}}{{/ps}}'{{/isFile}}{{#insecure}} -SkipCertificateCheck{{/insecure}}{{#hasTimeout}} -TimeoutSec {{timeoutSec}}{{/hasTimeout}}{{#noRedirects}} -MaximumRedirection 0{{/noRedirects}}
+$response | ConvertTo-Json -Depth 10

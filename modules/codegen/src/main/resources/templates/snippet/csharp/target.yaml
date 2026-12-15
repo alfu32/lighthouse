@@ -1,0 +1,8 @@
+name: csharp
+kind: snippet
+language: csharp
+title: "C# (HttpClient)"
+description: "C# (HttpClient) request snippet"
+files:
+  - template: snippet.mustache
+    output: Program.cs

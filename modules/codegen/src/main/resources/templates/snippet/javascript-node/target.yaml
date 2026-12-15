@@ -1,0 +1,8 @@
+name: javascript-node
+kind: snippet
+language: javascript
+title: "JavaScript (Node http/https)"
+description: "JavaScript (Node http/https) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.mjs

@@ -3,6 +3,7 @@ package lh.importers
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import lh.model.AuthSpec
+import lh.model.Body
 import lh.model.Environment
 import lh.model.KeyValue
 import lh.model.Request
@@ -54,6 +55,10 @@ data class ImportedFolder(
     val auth: AuthSpec = AuthSpec.Inherit,
     val scripts: Scripts = Scripts(),
     val vars: List<KeyValue> = emptyList(),
+    /** Default body for requests that opt in (`HttpSpec.inheritBody`). No source format has it; Lighthouse-native only. */
+    val body: Body? = null,
+    /** Default query parameters. No source format has it; Lighthouse-native only. */
+    val query: List<KeyValue> = emptyList(),
 ) : ImportedItem
 
 @Serializable

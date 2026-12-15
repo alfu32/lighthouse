@@ -1,0 +1,8 @@
+name: kotlin-ktor
+kind: snippet
+language: kotlin
+title: "Kotlin (Ktor)"
+description: "Kotlin (Ktor) request snippet"
+files:
+  - template: snippet.mustache
+    output: Request.kt

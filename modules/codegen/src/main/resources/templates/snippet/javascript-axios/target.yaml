@@ -1,0 +1,8 @@
+name: javascript-axios
+kind: snippet
+language: javascript
+title: "JavaScript (axios)"
+description: "JavaScript (axios) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.mjs

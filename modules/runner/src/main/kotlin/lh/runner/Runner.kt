@@ -23,6 +23,7 @@ import lh.report.ReportCollector
 import lh.report.RunReport
 import lh.storage.EffectiveRequest
 import lh.storage.Inheritance
+import lh.storage.ProtocolInheritance
 import lh.storage.RequestItem
 import lh.vars.DynamicVariables
 import lh.vars.EnvFile
@@ -219,8 +220,11 @@ class Runner(
         suspend fun log(level: String, text: String) = emit(ExecEvent.Log(level, redactor().redact(text)))
         suspend fun fail(msg: String): ItemControl { emit(ExecEvent.Failed(redactor().redact(msg))); emit(ExecEvent.Completed); return ItemControl() }
 
-        val http: HttpSpec = eff.request.http ?: return fail("request '${item.name}' has no ${eff.request.protocol} specification")
-        val engine = engines[eff.request.protocol] ?: return fail("no protocol engine for '${eff.request.protocol}'")
+        val protocol = eff.request.protocol
+        if (!ProtocolInheritance.hasSpec(eff.request)) return fail("request '${item.name}' has no $protocol specification")
+        val engine = engines[protocol] ?: return fail("no protocol engine for '$protocol'")
+        val http: HttpSpec? = eff.request.http.takeIf { protocol == "http" }
+        val wired = ProtocolInheritance.supportsHeaders(protocol)
 
         val trusted = options.scriptsTrusted && nested == 0
         if (!options.scriptsTrusted && nested == 0 && (eff.preScripts + eff.postScripts + eff.testScripts).isNotEmpty()) log("warn", "scripts skipped: collection is not trusted (pass --trust or set LH_TRUST=1)")
@@ -244,8 +248,9 @@ class Runner(
         // ---- raw request as scripts see it (variables not yet interpolated) --------------------------------
         var headers: List<KeyValue> = eff.headers.filter { it.enabled }
         var urlRaw = eff.url
-        var method = http.method
-        var body: Body = http.body
+        var method = ProtocolInheritance.method(eff.request)
+        // HTTP: own body, else the folder/collection default when the request opts in (resolved by Inheritance); SSE keeps its own body.
+        var body: Body = if (protocol == "sse") eff.request.sse?.body ?: Body.None else eff.body
         val rawView = ScriptRequestView(method, urlRaw, headers.map { it.key to it.value }, (body as? Body.Text)?.content)
 
         val pre = runScripts(ScriptPhase.PRE_REQUEST, scriptsOf(eff.preScripts), rawView, null) ?: run { emit(ExecEvent.Completed); return ItemControl(nextSet = nextSet, next = next) }
@@ -262,9 +267,11 @@ class Runner(
         val unresolved = linkedSetOf<String>()
         fun i(s: String): String { val r = ctx.interpolate(s); unresolved += r.unresolved; unresolved += r.cyclic; return r.text }
 
-        var url = i(urlRaw)
-        http.pathParams.filter { it.enabled }.forEach { p -> url = UrlTools.substitutePathParam(url, p.key.removePrefix(":"), i(p.value)) }
-        url = UrlTools.appendQuery(url, http.query.filter { it.enabled }.map { i(it.key) to i(it.value) })
+        var url = if (protocol == "net") urlRaw else i(urlRaw)
+        if (http != null) {
+            http.pathParams.filter { it.enabled }.forEach { p -> url = UrlTools.substitutePathParam(url, p.key.removePrefix(":"), i(p.value)) }
+            url = UrlTools.appendQuery(url, eff.query.filter { it.enabled }.map { i(it.key) to i(it.value) })
+        }
 
         val resolvedHeaders = headers.map { it.copy(key = i(it.key), value = i(it.value)) }
         val resolvedBody: Body = when (val b = body) {
@@ -278,9 +285,10 @@ class Runner(
         }
 
         // ---- auth --------------------------------------------------------------------------------------------
-        val ar = AuthRequest(method, url, resolvedHeaders.map { it.key to it.value }.toMutableList(), (resolvedBody as? Body.Text)?.content?.toByteArray())
+        // gRPC targets are `host:port`; auth sees a synthetic http URL and cannot change the target.
+        val ar = AuthRequest(method, if (protocol == "grpc") "http://$url" else url, resolvedHeaders.map { it.key to it.value }.toMutableList(), (resolvedBody as? Body.Text)?.content?.toByteArray())
         try {
-            auth.apply(eff.auth, ar, ::i)
+            if (wired) auth.apply(eff.auth, ar, ::i)
         } catch (e: CancellationException) { throw e
         } catch (e: OAuthException) { return fail("auth failed: ${e.message}")
         } catch (e: Exception) { return fail("auth failed: ${e.message ?: e::class.simpleName}") }
@@ -299,11 +307,22 @@ class Runner(
         }
         if (unresolved.isNotEmpty()) log("warn", "unresolved variable(s): ${unresolved.joinToString(", ")}")
 
-        val spec = http.copy(
-            method = method, url = ar.url, headers = ar.headers.map { KeyValue(it.first, it.second) }, query = emptyList(), pathParams = emptyList(),
-            body = resolvedBody, options = http.options.copy(timeoutMs = http.options.timeoutMs ?: options.timeoutMs),
-        )
-        val resolved = ResolvedRequest(eff.request.copy(http = spec), ctx.snapshot())
+        val finalHeaders = ar.headers.map { KeyValue(it.first, it.second) }
+        val finalUrl = if (protocol == "grpc") url else ar.url
+        val sent: lh.model.Request = when {
+            http != null -> eff.request.copy(http = http.copy(
+                method = method, url = finalUrl, headers = finalHeaders, query = emptyList(), pathParams = emptyList(),
+                body = resolvedBody, options = http.options.copy(timeoutMs = http.options.timeoutMs ?: options.timeoutMs),
+            ))
+            else -> {
+                // Every other protocol: interpolate the whole spec, then put the resolved address and headers (with auth) back.
+                val base = SpecInterpolation.interpolate(eff.request, ::i)
+                val wiredReq = if (wired) ProtocolInheritance.withWire(base, finalUrl, finalHeaders) else base
+                if (protocol == "sse") wiredReq.copy(sse = wiredReq.sse?.copy(method = method, body = resolvedBody)) else wiredReq
+            }
+        }
+        val resolved = ResolvedRequest(sent, ctx.snapshot())
+        val wireUrl = finalUrl; val wireMethod = method; val wireHeaders = finalHeaders; val wireBody = resolvedBody
 
         // ---- send --------------------------------------------------------------------------------------------
         var response: HttpResponse? = null
@@ -328,7 +347,7 @@ class Runner(
         }
 
         // ---- post-response, assertions, tests ------------------------------------------------------------------
-        val sentView = ScriptRequestView(spec.method, spec.url, spec.headers.map { it.key to it.value }, (spec.body as? Body.Text)?.content)
+        val sentView = ScriptRequestView(wireMethod, wireUrl, wireHeaders.map { it.key to it.value }, (wireBody as? Body.Text)?.content)
         val respView = ScriptResponseView(r.status, r.statusText, r.headers, String(r.body, StandardCharsets.UTF_8), r.timings.totalMs)
         suspend fun emitTests(tests: List<ScriptTest>) = tests.forEach { emit(ExecEvent.TestResult(redactor().redact(it.name), it.passed, it.message?.let { m -> redactor().redact(m) })) }
 

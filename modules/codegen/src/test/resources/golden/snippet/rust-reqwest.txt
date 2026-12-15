@@ -1,0 +1,236 @@
+##### get-simple
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::GET, "https://api.example.com/ping")
+        .header("X-Trace", "abc")
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### get-query-path
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::GET, "https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx")
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### post-json-bearer
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::POST, "https://api.example.com/orders")
+        .header("X-Custom", "v1")
+        .header("Authorization", "Bearer tok-123")
+        .header("Content-Type", "application/json")
+        .body("{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}")
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### post-form
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::POST, "https://api.example.com/login")
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .body("a=1&b=x%20y%26z&c=%C3%A9")
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### multipart
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::POST, "https://api.example.com/upload")
+        .multipart(
+            reqwest::blocking::multipart::Form::new()
+                .text("title", "hello")
+                .file("file", "/tmp/lh-upload.txt")?
+        )
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### put-file
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::PUT, "https://api.example.com/blob")
+        .header("Content-Type", "text/plain")
+        .body(std::fs::read("/tmp/lh-upload.txt")?)
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### basic-auth
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::GET, "https://api.example.com/secure")
+        .header("Authorization", "Basic YWRhOnB3LTQ1Ng==")
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### apikey-query
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::GET, "https://api.example.com/data?api_key=key-789")
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### apikey-header
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::GET, "https://api.example.com/data")
+        .header("X-Api-Key", "key-789")
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### delete-no-body
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::DELETE, "https://api.example.com/orders/7")
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### patch-text
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::PATCH, "https://api.example.com/orders/7")
+        .header("Content-Type", "text/plain")
+        .body("line1\nline2 'quoted' $HOME `tick`")
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### flags
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+use std::time::Duration;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .danger_accept_invalid_certs(true)
+        .timeout(Duration::from_millis(2500))
+        .build()?;
+    let response = client
+        .request(reqwest::Method::GET, "https://api.example.com/slow")
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### unresolved
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::GET, "https://api.example.com/x/{{id}}")
+        .header("X-Env", "{{env}}")
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### secrets-hidden
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::GET, "https://api.example.com/s")
+        .header("X-Secret", "<redacted>")
+        .header("X-Ref", "{{token}}")
+        .header("Authorization", "Bearer <token>")
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}
+
+##### oauth2
+// Cargo.toml: reqwest = { version = "0.12", features = ["blocking", "multipart"] }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = reqwest::blocking::Client::builder()
+        .build()?;
+    let response = client
+        .request(reqwest::Method::GET, "https://api.example.com/me")
+        .header("Authorization", "Bearer <access_token>")
+        .send()?;
+    println!("{}", response.status().as_u16());
+    println!("{}", response.text()?);
+    Ok(())
+}

@@ -1,0 +1,8 @@
+name: python-requests
+kind: snippet
+language: python
+title: "Python (requests)"
+description: "Python (requests) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.py

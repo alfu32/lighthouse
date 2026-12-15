@@ -110,6 +110,8 @@ fun main(args: Array<String>) {
         "find" -> demoFind(frame, controller)
         "runner" -> demoRunner(frame, controller, oc.root)
         "mocks" -> demoMocks(frame, controller, oc.root)
+        "git" -> demoGit(frame, controller, oc.root)
+        "git-conflict" -> demoGitConflict(frame, controller, oc.root)
         "oauth" -> demoOAuth(frame, controller, oc.root, server.address.port)
         "kp-highlight" -> demoHighlight(frame, controller, oc.root)
         "response" -> Unit

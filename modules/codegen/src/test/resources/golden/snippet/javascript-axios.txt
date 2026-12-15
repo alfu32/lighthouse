@@ -1,0 +1,212 @@
+##### get-simple
+import axios from 'axios';
+
+const response = await axios.request({
+  method: 'get',
+  url: 'https://api.example.com/ping',
+  headers: {
+    'X-Trace': 'abc',
+  },
+});
+console.log(response.status);
+console.log(response.data);
+
+##### get-query-path
+import axios from 'axios';
+
+const response = await axios.request({
+  method: 'get',
+  url: 'https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx',
+  headers: {
+  },
+});
+console.log(response.status);
+console.log(response.data);
+
+##### post-json-bearer
+import axios from 'axios';
+
+const response = await axios.request({
+  method: 'post',
+  url: 'https://api.example.com/orders',
+  headers: {
+    'X-Custom': 'v1',
+    'Authorization': 'Bearer tok-123',
+    'Content-Type': 'application/json',
+  },
+  data: '{\n  "name": "Ada \\"Lovelace\\"",\n  "price": "$5",\n  "note": "café ✓",\n  "path": "C:\\\\tmp"\n}',
+});
+console.log(response.status);
+console.log(response.data);
+
+##### post-form
+import axios from 'axios';
+
+const response = await axios.request({
+  method: 'post',
+  url: 'https://api.example.com/login',
+  headers: {
+    'Content-Type': 'application/x-www-form-urlencoded',
+  },
+  data: new URLSearchParams([
+    ['a', '1'],
+    ['b', 'x y&z'],
+    ['c', 'é'],
+  ]),
+});
+console.log(response.status);
+console.log(response.data);
+
+##### multipart
+import axios from 'axios';
+import { readFile } from 'node:fs/promises';
+
+const form = new FormData();
+form.append('title', 'hello');
+form.append('file', new Blob([await readFile('/tmp/lh-upload.txt')], { type: 'text/plain' }), 'lh-upload.txt');
+
+const response = await axios.request({
+  method: 'post',
+  url: 'https://api.example.com/upload',
+  headers: {
+  },
+  data: form,
+});
+console.log(response.status);
+console.log(response.data);
+
+##### put-file
+import axios from 'axios';
+import { readFile } from 'node:fs/promises';
+
+const response = await axios.request({
+  method: 'put',
+  url: 'https://api.example.com/blob',
+  headers: {
+    'Content-Type': 'text/plain',
+  },
+  data: await readFile('/tmp/lh-upload.txt'),
+});
+console.log(response.status);
+console.log(response.data);
+
+##### basic-auth
+import axios from 'axios';
+
+const response = await axios.request({
+  method: 'get',
+  url: 'https://api.example.com/secure',
+  headers: {
+    'Authorization': 'Basic YWRhOnB3LTQ1Ng==',
+  },
+});
+console.log(response.status);
+console.log(response.data);
+
+##### apikey-query
+import axios from 'axios';
+
+const response = await axios.request({
+  method: 'get',
+  url: 'https://api.example.com/data?api_key=key-789',
+  headers: {
+  },
+});
+console.log(response.status);
+console.log(response.data);
+
+##### apikey-header
+import axios from 'axios';
+
+const response = await axios.request({
+  method: 'get',
+  url: 'https://api.example.com/data',
+  headers: {
+    'X-Api-Key': 'key-789',
+  },
+});
+console.log(response.status);
+console.log(response.data);
+
+##### delete-no-body
+import axios from 'axios';
+
+const response = await axios.request({
+  method: 'delete',
+  url: 'https://api.example.com/orders/7',
+  headers: {
+  },
+});
+console.log(response.status);
+console.log(response.data);
+
+##### patch-text
+import axios from 'axios';
+
+const response = await axios.request({
+  method: 'patch',
+  url: 'https://api.example.com/orders/7',
+  headers: {
+    'Content-Type': 'text/plain',
+  },
+  data: 'line1\nline2 \'quoted\' $HOME `tick`',
+});
+console.log(response.status);
+console.log(response.data);
+
+##### flags
+import axios from 'axios';
+import https from 'node:https';
+
+const response = await axios.request({
+  method: 'get',
+  url: 'https://api.example.com/slow',
+  headers: {
+  },
+  maxRedirects: 0,
+  timeout: 2500,
+  httpsAgent: new https.Agent({ rejectUnauthorized: false }),
+});
+console.log(response.status);
+console.log(response.data);
+
+##### unresolved
+import axios from 'axios';
+
+const response = await axios.request({
+  method: 'get',
+  url: 'https://api.example.com/x/{{id}}',
+  headers: {
+    'X-Env': '{{env}}',
+  },
+});
+console.log(response.status);
+console.log(response.data);
+
+##### secrets-hidden
+import axios from 'axios';
+
+const response = await axios.request({
+  method: 'get',
+  url: 'https://api.example.com/s',
+  headers: {
+    'X-Secret': '<redacted>',
+    'X-Ref': '{{token}}',
+    'Authorization': 'Bearer <token>',
+  },
+});
+console.log(response.status);
+console.log(response.data);
+
+##### oauth2
+import axios from 'axios';
+
+const response = await axios.request({
+  method: 'get',
+  url: 'https://api.example.com/me',
+  headers: {
+    'Authorization': 'Bearer <access_token>',
+  },
+});
+console.log(response.status);
+console.log(response.data);

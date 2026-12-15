@@ -1,0 +1,57 @@
+{{#isFile}}
+import { readFile } from 'node:fs/promises';
+{{/isFile}}
+{{#isMultipart}}
+import { readFile } from 'node:fs/promises';
+{{/isMultipart}}
+{{#isMultipart}}
+
+const form = new FormData();
+{{#parts}}
+{{#isFile}}
+form.append('{{#sq}}{{name}}{{/sq}}', new Blob([await readFile('{{#sq}}{{filePath}}{{/sq}}')]{{#hasContentType}}, { type: '{{#sq}}{{contentType}}{{/sq}}' }{{/hasContentType}}), '{{#sq}}{{fileName}}{{/sq}}');
+{{/isFile}}
+{{^isFile}}
+form.append('{{#sq}}{{name}}{{/sq}}', '{{#sq}}{{value}}{{/sq}}');
+{{/isFile}}
+{{/parts}}
+{{/isMultipart}}
+
+const response = await fetch('{{#sq}}{{url}}{{/sq}}', {
+  method: '{{method}}',
+{{#noRedirects}}
+  redirect: 'manual',
+{{/noRedirects}}
+{{#hasTimeout}}
+  signal: AbortSignal.timeout({{timeoutMs}}),
+{{/hasTimeout}}
+{{#insecure}}
+  // TLS verification cannot be disabled per request with fetch; run Node with NODE_TLS_REJECT_UNAUTHORIZED=0 (not recommended).
+{{/insecure}}
+  headers: {
+{{#headers}}
+    '{{#sq}}{{name}}{{/sq}}': '{{#sq}}{{value}}{{/sq}}',
+{{/headers}}
+{{#contentType}}
+    'Content-Type': '{{#sq}}{{contentType}}{{/sq}}',
+{{/contentType}}
+  },
+{{#isText}}
+  body: '{{#sq}}{{body}}{{/sq}}',
+{{/isText}}
+{{#isForm}}
+  body: new URLSearchParams([
+{{#form}}
+    ['{{#sq}}{{name}}{{/sq}}', '{{#sq}}{{value}}{{/sq}}'],
+{{/form}}
+  ]),
+{{/isForm}}
+{{#isMultipart}}
+  body: form,
+{{/isMultipart}}
+{{#isFile}}
+  body: await readFile('{{#sq}}{{filePath}}{{/sq}}'),
+{{/isFile}}
+});
+console.log(response.status);
+console.log(await response.text());

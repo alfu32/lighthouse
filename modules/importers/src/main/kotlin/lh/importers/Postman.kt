@@ -115,14 +115,17 @@ private class PostmanReader(val d: Diagnostics) {
             val name = o["name"].str() ?: "Untitled ${i + 1}"
             val p = "$path/$name"
             when {
-                o["item"] is JsonArray -> ImportedFolder(
-                    name = name,
-                    description = description(o["description"]),
-                    items = items(o["item"].arr(), p),
-                    auth = auth(o["auth"], p) ?: AuthSpec.Inherit,
-                    scripts = events(o["event"], p),
-                    vars = variables(o["variable"]),
-                )
+                o["item"] is JsonArray -> {
+                    if (o["protocolProfileBehavior"] != null) d.warn(p, "folder property 'protocolProfileBehavior' is not supported and was ignored")
+                    ImportedFolder(
+                        name = name,
+                        description = description(o["description"]),
+                        items = items(o["item"].arr(), p),
+                        auth = auth(o["auth"], p) ?: AuthSpec.Inherit,
+                        scripts = events(o["event"], p),
+                        vars = variables(o["variable"]),
+                    )
+                }
                 o["request"] != null -> request(o, name, p)
                 else -> { d.warn(p, "item has neither 'item' nor 'request'; skipped"); null }
             }

@@ -1,0 +1,8 @@
+name: rust-reqwest
+kind: snippet
+language: rust
+title: "Rust (reqwest)"
+description: "Rust (reqwest) request snippet"
+files:
+  - template: snippet.mustache
+    output: main.rs

@@ -126,6 +126,10 @@ private fun List<BruBlock>.list(name: String) = (firstOrNull { it.name == name }
 private fun BruDict?.map(): Map<String, String> = this?.entries?.filter { it.enabled }?.associate { it.key to it.value }.orEmpty()
 private fun BruDict?.kv(): List<KeyValue> = this?.entries?.map { KeyValue(it.key, it.value, it.enabled) }.orEmpty()
 
+/** Blocks Bruno allows in `folder.bru` / `collection.bru` that Lighthouse maps (headers, auth, vars, scripts, docs). */
+private val FOLDER_KNOWN = setOf("meta", "headers", "auth", "vars:pre-request", "vars:post-response", "script:pre-request", "script:post-response", "tests", "docs")
+private val FOLDER_KNOWN_PREFIXES = listOf("auth:")
+
 private val KNOWN = setOf(
     "meta", "headers", "query", "params:query", "params:path", "vars:pre-request", "vars:post-response", "vars:secret",
     "assert", "script:pre-request", "script:post-response", "tests", "docs", "auth",
@@ -376,6 +380,8 @@ object BrunoImporter : Importer {
                 scripts = mapper.scripts(blocks, mapper.postResponseVarsScript(blocks, where))
                 vars = blocks.dict("vars:pre-request").kv()
                 docs = blocks.text("docs")?.takeIf { it.isNotBlank() }
+                blocks.filter { b -> b.name !in FOLDER_KNOWN && FOLDER_KNOWN_PREFIXES.none { b.name.startsWith(it) } }
+                    .forEach { d.warn(where, "block '${it.name}' is not supported at ${if (isRoot) "collection" else "folder"} level and was ignored") }
             } catch (e: BruParseException) { d.error(where, e.message ?: "parse error") }
         }
 

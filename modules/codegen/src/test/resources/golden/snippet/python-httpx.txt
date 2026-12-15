@@ -1,0 +1,205 @@
+##### get-simple
+import httpx
+
+response = httpx.request(
+    "GET",
+    "https://api.example.com/ping",
+    headers={
+        "X-Trace": "abc",
+    },
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)
+
+##### get-query-path
+import httpx
+
+response = httpx.request(
+    "GET",
+    "https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx",
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)
+
+##### post-json-bearer
+import httpx
+
+response = httpx.request(
+    "POST",
+    "https://api.example.com/orders",
+    headers={
+        "X-Custom": "v1",
+        "Authorization": "Bearer tok-123",
+        "Content-Type": "application/json",
+    },
+    content="{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}".encode("utf-8"),
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)
+
+##### post-form
+import httpx
+
+response = httpx.request(
+    "POST",
+    "https://api.example.com/login",
+    headers={"Content-Type": "application/x-www-form-urlencoded"},
+    data={
+        "a": "1",
+        "b": "x y&z",
+        "c": "é",
+    },
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)
+
+##### multipart
+import httpx
+
+response = httpx.request(
+    "POST",
+    "https://api.example.com/upload",
+    files=[
+        ("title", (None, "hello")),
+        ("file", ("lh-upload.txt", open("/tmp/lh-upload.txt", "rb"), "text/plain")),
+    ],
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)
+
+##### put-file
+import httpx
+
+response = httpx.request(
+    "PUT",
+    "https://api.example.com/blob",
+    headers={"Content-Type": "text/plain"},
+    content=open("/tmp/lh-upload.txt", "rb"),
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)
+
+##### basic-auth
+import httpx
+
+response = httpx.request(
+    "GET",
+    "https://api.example.com/secure",
+    headers={
+        "Authorization": "Basic YWRhOnB3LTQ1Ng==",
+    },
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)
+
+##### apikey-query
+import httpx
+
+response = httpx.request(
+    "GET",
+    "https://api.example.com/data?api_key=key-789",
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)
+
+##### apikey-header
+import httpx
+
+response = httpx.request(
+    "GET",
+    "https://api.example.com/data",
+    headers={
+        "X-Api-Key": "key-789",
+    },
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)
+
+##### delete-no-body
+import httpx
+
+response = httpx.request(
+    "DELETE",
+    "https://api.example.com/orders/7",
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)
+
+##### patch-text
+import httpx
+
+response = httpx.request(
+    "PATCH",
+    "https://api.example.com/orders/7",
+    headers={"Content-Type": "text/plain"},
+    content="line1\nline2 'quoted' $HOME `tick`".encode("utf-8"),
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)
+
+##### flags
+import httpx
+
+response = httpx.request(
+    "GET",
+    "https://api.example.com/slow",
+    timeout=3,
+    verify=False,
+)
+print(response.status_code)
+print(response.text)
+
+##### unresolved
+import httpx
+
+response = httpx.request(
+    "GET",
+    "https://api.example.com/x/{{id}}",
+    headers={
+        "X-Env": "{{env}}",
+    },
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)
+
+##### secrets-hidden
+import httpx
+
+response = httpx.request(
+    "GET",
+    "https://api.example.com/s",
+    headers={
+        "X-Secret": "<redacted>",
+        "X-Ref": "{{token}}",
+        "Authorization": "Bearer <token>",
+    },
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)
+
+##### oauth2
+import httpx
+
+response = httpx.request(
+    "GET",
+    "https://api.example.com/me",
+    headers={
+        "Authorization": "Bearer <access_token>",
+    },
+    follow_redirects=True,
+)
+print(response.status_code)
+print(response.text)

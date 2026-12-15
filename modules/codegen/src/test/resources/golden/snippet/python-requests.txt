@@ -1,0 +1,192 @@
+##### get-simple
+import requests
+
+response = requests.request(
+    "GET",
+    "https://api.example.com/ping",
+    headers={
+        "X-Trace": "abc",
+    },
+)
+print(response.status_code)
+print(response.text)
+
+##### get-query-path
+import requests
+
+response = requests.request(
+    "GET",
+    "https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx",
+)
+print(response.status_code)
+print(response.text)
+
+##### post-json-bearer
+import requests
+
+response = requests.request(
+    "POST",
+    "https://api.example.com/orders",
+    headers={
+        "X-Custom": "v1",
+        "Authorization": "Bearer tok-123",
+        "Content-Type": "application/json",
+    },
+    data="{\n  \"name\": \"Ada \\\"Lovelace\\\"\",\n  \"price\": \"$5\",\n  \"note\": \"café ✓\",\n  \"path\": \"C:\\\\tmp\"\n}".encode("utf-8"),
+)
+print(response.status_code)
+print(response.text)
+
+##### post-form
+import requests
+
+response = requests.request(
+    "POST",
+    "https://api.example.com/login",
+    headers={"Content-Type": "application/x-www-form-urlencoded"},
+    data=[
+        ("a", "1"),
+        ("b", "x y&z"),
+        ("c", "é"),
+    ],
+)
+print(response.status_code)
+print(response.text)
+
+##### multipart
+import requests
+
+response = requests.request(
+    "POST",
+    "https://api.example.com/upload",
+    files=[
+        ("title", (None, "hello")),
+        ("file", ("lh-upload.txt", open("/tmp/lh-upload.txt", "rb"), "text/plain")),
+    ],
+)
+print(response.status_code)
+print(response.text)
+
+##### put-file
+import requests
+
+response = requests.request(
+    "PUT",
+    "https://api.example.com/blob",
+    headers={"Content-Type": "text/plain"},
+    data=open("/tmp/lh-upload.txt", "rb"),
+)
+print(response.status_code)
+print(response.text)
+
+##### basic-auth
+import requests
+
+response = requests.request(
+    "GET",
+    "https://api.example.com/secure",
+    headers={
+        "Authorization": "Basic YWRhOnB3LTQ1Ng==",
+    },
+)
+print(response.status_code)
+print(response.text)
+
+##### apikey-query
+import requests
+
+response = requests.request(
+    "GET",
+    "https://api.example.com/data?api_key=key-789",
+)
+print(response.status_code)
+print(response.text)
+
+##### apikey-header
+import requests
+
+response = requests.request(
+    "GET",
+    "https://api.example.com/data",
+    headers={
+        "X-Api-Key": "key-789",
+    },
+)
+print(response.status_code)
+print(response.text)
+
+##### delete-no-body
+import requests
+
+response = requests.request(
+    "DELETE",
+    "https://api.example.com/orders/7",
+)
+print(response.status_code)
+print(response.text)
+
+##### patch-text
+import requests
+
+response = requests.request(
+    "PATCH",
+    "https://api.example.com/orders/7",
+    headers={"Content-Type": "text/plain"},
+    data="line1\nline2 'quoted' $HOME `tick`".encode("utf-8"),
+)
+print(response.status_code)
+print(response.text)
+
+##### flags
+import requests
+
+response = requests.request(
+    "GET",
+    "https://api.example.com/slow",
+    timeout=3,
+    verify=False,
+    allow_redirects=False,
+)
+print(response.status_code)
+print(response.text)
+
+##### unresolved
+import requests
+
+response = requests.request(
+    "GET",
+    "https://api.example.com/x/{{id}}",
+    headers={
+        "X-Env": "{{env}}",
+    },
+)
+print(response.status_code)
+print(response.text)
+
+##### secrets-hidden
+import requests
+
+response = requests.request(
+    "GET",
+    "https://api.example.com/s",
+    headers={
+        "X-Secret": "<redacted>",
+        "X-Ref": "{{token}}",
+        "Authorization": "Bearer <token>",
+    },
+)
+print(response.status_code)
+print(response.text)
+
+##### oauth2
+import requests
+
+response = requests.request(
+    "GET",
+    "https://api.example.com/me",
+    headers={
+        "Authorization": "Bearer <access_token>",
+    },
+)
+print(response.status_code)
+print(response.text)

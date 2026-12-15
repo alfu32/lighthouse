@@ -5,6 +5,12 @@ dependencies {
     implementation(projects.mockEngine)
     implementation(projects.secretsKeepass)
     implementation(projects.nativeBridge)
+    // Protocol engines are discovered through ServiceLoader (lh.exec.ProtocolEngine); the runner only sees the interface.
+    runtimeOnly(projects.protoGraphql)
+    runtimeOnly(projects.protoGrpc)
+    runtimeOnly(projects.protoWs)
+    runtimeOnly(projects.protoSse)
+    runtimeOnly(projects.protoNet)
     implementation(libs.clikt)
     implementation(libs.kotlinx.serialization.json)
 }

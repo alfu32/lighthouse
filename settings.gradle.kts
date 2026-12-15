@@ -13,5 +13,6 @@ val modules = listOf(
     "core-model", "core-vars", "storage", "native-bridge", "script-quickjs",
     "http-engine", "runner", "importers", "mock-engine", "cli",
     "core-auth", "reporters", "lh-editor", "app-desktop", "secrets-keepass",
+    "proto-graphql", "proto-grpc", "proto-ws", "proto-sse", "proto-net", "mock-idp", "codegen", "git",
 )
 modules.forEach { include(it); project(":$it").projectDir = file("modules/$it") }

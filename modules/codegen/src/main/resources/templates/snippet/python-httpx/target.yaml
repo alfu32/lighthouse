@@ -1,0 +1,8 @@
+name: python-httpx
+kind: snippet
+language: python
+title: "Python (httpx)"
+description: "Python (httpx) request snippet"
+files:
+  - template: snippet.mustache
+    output: request.py

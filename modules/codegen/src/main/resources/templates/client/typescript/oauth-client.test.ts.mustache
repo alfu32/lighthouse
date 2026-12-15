@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { OAuthClient, pkcePair } from '../src/oauth-client';
+
+interface Call { url: string; headers: Headers; body: string }
+
+function fakeIdp(now: { t: number }) {
+  const calls: Call[] = [];
+  const f = (async (input: any, init?: any) => {
+    const req = new Request(input, init);
+    const body = await req.text();
+    calls.push({ url: req.url, headers: req.headers, body });
+    if (req.url.startsWith('https://idp.test/')) {
+      const n = calls.filter((c) => c.url.startsWith('https://idp.test/token')).length;
+      return new Response(JSON.stringify({ access_token: `at-${n}`, refresh_token: `rt-${n}`, expires_in: 60, token_type: 'Bearer' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response('ok', { status: 200 });
+  }) as typeof fetch;
+  return { f, calls };
+}
+
+function make(now = { t: 1_000_000 }) {
+  const idp = fakeIdp(now);
+  const client = new OAuthClient({ clientId: 'test-client', clientSecret: 'not-a-real-secret', tokenUrl: 'https://idp.test/token', authorizationUrl: 'https://idp.test/authorize', fetch: idp.f, now: () => now.t });
+  return { client, idp, now };
+}
+
+test('pkce challenge is the S256 of the verifier', async () => {
+  const { verifier, challenge } = await pkcePair();
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  const expected = Buffer.from(digest).toString('base64url');
+  assert.equal(challenge, expected);
+  assert.ok(verifier.length >= 43);
+});
+
+test('cached token is reused and refreshed near expiry', async () => {
+  const { client, idp, now } = make();
+  client.setTokens({ accessToken: 'old', tokenType: 'Bearer', refreshToken: 'rt-old', expiresAt: now.t + 10_000 });
+  assert.equal(await client.token(), 'at-1');
+  assert.match(idp.calls[0].body, /grant_type=refresh_token/);
+  assert.match(idp.calls[0].body, /refresh_token=rt-old/);
+  assert.equal(await client.token(), 'at-1');
+  assert.equal(idp.calls.length, 1);
+  now.t += 3_600_000;
+  assert.equal(await client.token(), 'at-2');
+});
+
+test('concurrent token() calls share one request', async () => {
+  const { client, idp, now } = make();
+  client.setTokens({ accessToken: 'old', tokenType: 'Bearer', refreshToken: 'rt-old', expiresAt: now.t - 1 });
+  const all = await Promise.all([client.token(), client.token(), client.token()]);
+  assert.deepEqual(all, ['at-1', 'at-1', 'at-1']);
+  assert.equal(idp.calls.length, 1);
+});
+
+test('client authentication goes to the right place', async () => {
+  const { client, idp, now } = make();
+  client.setTokens({ accessToken: 'old', tokenType: 'Bearer', refreshToken: 'r', expiresAt: now.t - 1 });
+  await client.token();
+  const c = idp.calls[0];
+  const method: string = '{{client.authMethod}}';
+  if (method === 'client_secret_basic') {
+    assert.ok(c.headers.get('authorization')?.startsWith('Basic '));
+    assert.doesNotMatch(c.body, /client_secret/);
+  } else if (method === 'client_secret_post') {
+    assert.match(c.body, /client_secret=not-a-real-secret/);
+  } else {
+    assert.doesNotMatch(c.body, /client_secret/);
+  }
+});
+
+test('fetch middleware attaches the token', async () => {
+  const { client, idp, now } = make();
+  client.setTokens({ accessToken: 'tok', tokenType: 'Bearer', expiresAt: now.t + 600_000 });
+  await client.fetch('https://api.test/orders');
+  const call = idp.calls[idp.calls.length - 1];
+{{#tokenInQuery}}
+  assert.match(call.url, /{{tokenQueryParam}}=tok/);
+{{/tokenInQuery}}
+{{^tokenInQuery}}
+  assert.equal(call.headers.get('authorization'), '{{tokenHeaderPrefix}} tok');
+{{/tokenInQuery}}
+});
+{{#hasClientCredentials}}
+
+test('client_credentials is the default acquisition', async () => {
+  const { client, idp } = make();
+  assert.equal(await client.token(), 'at-1');
+  assert.match(idp.calls[0].body, /grant_type=client_credentials/);
+});
+{{/hasClientCredentials}}
+{{#hasAuthorizationCode}}
+
+test('authorization url carries PKCE and state', async () => {
+  const { client } = make();
+  const { url, state, verifier } = await client.authorizationUrl('http://127.0.0.1:8765/callback');
+  const q = new URL(url).searchParams;
+  assert.equal(q.get('code_challenge_method'), 'S256');
+  assert.equal(q.get('state'), state);
+  assert.equal(q.get('response_type'), 'code');
+  assert.ok(!url.includes(verifier));
+});
+
+test('exchangeCode sends the verifier', async () => {
+  const { client, idp } = make();
+  await client.exchangeCode('abc', 'ver', 'http://127.0.0.1:8765/callback');
+  assert.match(idp.calls[0].body, /grant_type=authorization_code/);
+  assert.match(idp.calls[0].body, /code_verifier=ver/);
+});
+{{/hasAuthorizationCode}}

@@ -1,0 +1,22 @@
+name: fastapi
+kind: server
+language: python
+title: FastAPI
+description: Resource server with JWKS-cached JWT validation, per-operation scope/role guards, problem+json errors, CORS and /health.
+files:
+  - template: security.py.mustache
+    output: app/security.py
+  - template: main.py.mustache
+    output: app/main.py
+  - template: init.py.mustache
+    output: app/__init__.py
+  - template: init.py.mustache
+    output: tests/__init__.py
+  - template: test_api.py.mustache
+    output: tests/test_api.py
+  - template: requirements.txt.mustache
+    output: requirements.txt
+  - template: README.md.mustache
+    output: README.md
+  - template: env.example.mustache
+    output: .env.example

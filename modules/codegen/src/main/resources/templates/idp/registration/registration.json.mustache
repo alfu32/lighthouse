@@ -1,0 +1,12 @@
+[
+{{#clients}}
+  {
+    "client_name": "{{clientId}}",
+    "redirect_uris": [{{#redirectUris}}"{{uri}}"{{^-last}}, {{/-last}}{{/redirectUris}}],
+    "grant_types": [{{#grantTypes}}"{{value}}"{{^-last}}, {{/-last}}{{/grantTypes}}],
+    "response_types": [{{#responseTypes}}"{{value}}"{{^-last}}, {{/-last}}{{/responseTypes}}],
+    "token_endpoint_auth_method": "{{authMethod}}",
+    "scope": "{{scopesCsv}}"
+  }{{^-last}},{{/-last}}
+{{/clients}}
+]

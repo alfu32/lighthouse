@@ -1,0 +1,102 @@
+##### get-simple
+curl --request GET \
+  --location \
+  --header 'X-Trace: abc' \
+  --url 'https://api.example.com/ping'
+
+##### get-query-path
+curl --request GET \
+  --location \
+  --url 'https://api.example.com/users/42?a=1&b=two%20words&c=%C3%A9%26%3Dx'
+
+##### post-json-bearer
+curl --request POST \
+  --location \
+  --header 'X-Custom: v1' \
+  --header 'Authorization: Bearer tok-123' \
+  --header 'Content-Type: application/json' \
+  --data-raw '{
+  "name": "Ada \"Lovelace\"",
+  "price": "$5",
+  "note": "café ✓",
+  "path": "C:\\tmp"
+}' \
+  --url 'https://api.example.com/orders'
+
+##### post-form
+curl --request POST \
+  --location \
+  --data-urlencode 'a=1' \
+  --data-urlencode 'b=x y&z' \
+  --data-urlencode 'c=é' \
+  --url 'https://api.example.com/login'
+
+##### multipart
+curl --request POST \
+  --location \
+  --form-string 'title=hello' \
+  --form 'file=@/tmp/lh-upload.txt;type=text/plain' \
+  --url 'https://api.example.com/upload'
+
+##### put-file
+curl --request PUT \
+  --location \
+  --header 'Content-Type: text/plain' \
+  --data-binary '@/tmp/lh-upload.txt' \
+  --url 'https://api.example.com/blob'
+
+##### basic-auth
+curl --request GET \
+  --location \
+  --header 'Authorization: Basic YWRhOnB3LTQ1Ng==' \
+  --url 'https://api.example.com/secure'
+
+##### apikey-query
+curl --request GET \
+  --location \
+  --url 'https://api.example.com/data?api_key=key-789'
+
+##### apikey-header
+curl --request GET \
+  --location \
+  --header 'X-Api-Key: key-789' \
+  --url 'https://api.example.com/data'
+
+##### delete-no-body
+curl --request DELETE \
+  --location \
+  --url 'https://api.example.com/orders/7'
+
+##### patch-text
+curl --request PATCH \
+  --location \
+  --header 'Content-Type: text/plain' \
+  --data-raw 'line1
+line2 '\''quoted'\'' $HOME `tick`' \
+  --url 'https://api.example.com/orders/7'
+
+##### flags
+curl --request GET \
+  --insecure \
+  --max-time 3 \
+  --url 'https://api.example.com/slow'
+
+##### unresolved
+curl --request GET \
+  --location \
+  --header 'X-Env: {{env}}' \
+  --url 'https://api.example.com/x/{{id}}'
+
+##### secrets-hidden
+curl --request GET \
+  --location \
+  --header 'X-Secret: <redacted>' \
+  --header 'X-Ref: {{token}}' \
+  --header 'Authorization: Bearer <token>' \
+  --url 'https://api.example.com/s'
+
+##### oauth2
+curl --request GET \
+  --location \
+  --header 'Authorization: Bearer <access_token>' \
+  --url 'https://api.example.com/me'
