@@ -139,7 +139,12 @@ internal object Transports {
             delay(timeoutMs)
             if (!finished.get()) { runCatching { stopOperation() }; ws.close(1000, "timeout"); finish() }
         }
-        awaitClose { if (finished.compareAndSet(false, true)) { runCatching { stopOperation() }; ws.cancel() } else ws.cancel() }
+        // Shut down gracefully: cancel() would drop the queued `complete`/`stop` and close frames, so the server never
+        // learns the operation ended. close() flushes them; OkHttp force-cancels a peer that never answers the close.
+        awaitClose {
+            if (finished.compareAndSet(false, true)) runCatching { stopOperation() }
+            runCatching { ws.close(1000, "done") }
+        }
     }
 
     /**

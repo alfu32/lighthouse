@@ -7,6 +7,9 @@ import lh.model.Request
 import lh.model.Scripts
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.lib.PersonIdent
+import org.eclipse.jgit.storage.file.WindowCacheConfig
+import org.eclipse.jgit.internal.storage.file.WindowCache
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
@@ -20,6 +23,12 @@ import kotlin.test.assertTrue
 
 class GitServiceTest {
     @TempDir lateinit var tmp: Path
+
+    /**
+     * JGit memory-maps pack files and keeps the mappings in a global cache even after a repository is closed. Windows
+     * cannot delete a mapped file, so @TempDir cleanup would fail. Resetting the cache releases the mappings.
+     */
+    @AfterEach fun releaseJGitFileWindows() { WindowCache.reconfigure(WindowCacheConfig()) }
 
     private val me = PersonIdent("Test User", "test@example.com")
 
@@ -140,7 +149,8 @@ class GitServiceTest {
         write(git.workspace, "a.req.yaml", req("a", url = "https://changed"))
         write(git.workspace, "new.req.yaml", req("new"))
         git.discard(listOf("a.req.yaml", "new.req.yaml"))
-        assertEquals(original, Files.readString(git.workspace.resolve("a.req.yaml")))
+        // Git for Windows defaults core.autocrlf=true, so the restored file may have CRLF endings: compare line-ending-neutral.
+        assertEquals(original.replace("\r\n", "\n"), Files.readString(git.workspace.resolve("a.req.yaml")).replace("\r\n", "\n"))
         assertFalse(Files.exists(git.workspace.resolve("new.req.yaml")))
         assertTrue(git.status().clean)
         git.close()
