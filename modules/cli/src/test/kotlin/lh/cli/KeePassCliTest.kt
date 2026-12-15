@@ -47,7 +47,7 @@ class KeePassCliTest {
     }
 
     private fun pwFile(content: String = masterPassword): Path =
-        Files.writeString(tmp.resolve("pw.txt"), content + "\n").also { Files.setPosixFilePermissions(it, PosixFilePermissions.fromString("rw-------")) }
+        Files.writeString(tmp.resolve("pw.txt"), content + "\n").also { runCatching { Files.setPosixFilePermissions(it, PosixFilePermissions.fromString("rw-------")) } } // POSIX-only; skipped on Windows
 
     private fun collection(base: String, vararg reqs: Request, vars: List<KeyValue> = emptyList(), auth: AuthSpec = AuthSpec.Inherit): Path {
         val root = tmp.resolve("col")
