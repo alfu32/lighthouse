@@ -85,6 +85,7 @@ tasks.withType<Test> {
     systemProperty("lh.smoke.dir", smokeDir.path)
     systemProperty("lh.smoke", smokeFlag.get())
     providers.gradleProperty("smoke.only").orNull?.let { systemProperty("lh.smoke.only", it) }
+    providers.gradleProperty("test.java").orNull?.let { executable = it }   // debug: run tests under a copied java.exe that has Windows page heap enabled via IFEO
     val traceFlag = providers.gradleProperty("trace").orElse("false")
     doFirst {
         smokeDir.mkdirs(); hsErrDir.mkdirs()

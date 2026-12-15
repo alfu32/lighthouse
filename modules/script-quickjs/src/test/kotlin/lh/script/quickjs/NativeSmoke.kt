@@ -73,7 +73,7 @@ object NativeSmoke {
     @JvmStatic
     fun main(args: Array<String>) {
         val sc = (args.firstOrNull() ?: "env")
-        p("scenario=$sc os=${System.getProperty("os.name")} arch=${System.getProperty("os.arch")} java=${System.getProperty("java.version")}")
+        p("scenario=$sc os=${System.getProperty("os.name")} arch=${System.getProperty("os.arch")} java=${System.getProperty("java.version")} MALLOC_PERTURB_=${System.getenv("MALLOC_PERTURB_")} LD_PRELOAD=${System.getenv("LD_PRELOAD")}")
         try { run(sc); p("SCENARIO $sc PASSED"); exitProcess(0) }
         catch (t: Throwable) { p("SCENARIO $sc FAILED: $t"); t.printStackTrace(System.out); exitProcess(1) }
     }
