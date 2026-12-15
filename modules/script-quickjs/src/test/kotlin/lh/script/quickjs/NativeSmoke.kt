@@ -7,6 +7,7 @@ import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.Linker
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.SegmentAllocator
+import java.lang.foreign.SymbolLookup
 import java.lang.foreign.ValueLayout.ADDRESS
 import java.lang.foreign.ValueLayout.JAVA_INT
 import java.lang.invoke.MethodHandles
@@ -55,7 +56,7 @@ object NativeSmoke {
         "memlimit", "stack", "engine-basic", "engine-hostfn", "engine-timeout", "engine-memory", "engine-stack",
         "soak-plain", "soak-host", "soak-host2",
         // Same engine test class as Gradle runs, replayed in a child JVM. Suffixes: -notrace (no lh.trace wrapper), -c1 (C1 only), -xint (interpreter only).
-        "crash-native", "crash-java", "junit-engine", "junit-engine-notrace", "junit-engine-notrace-c1", "junit-engine-notrace-xint", "soak-host2-notrace",
+        "crash-native", "crash-java", "crash-after-engine", "crash-after-engine-java", "junit-engine", "junit-engine-notrace", "junit-engine-notrace-c1", "junit-engine-notrace-xint", "soak-host2-notrace",
         // Gradle test executor conditions: -Xmx512m -ea, tiny heap (frequent GC), and explicit System.gc() every 50 runs.
         "junit-engine-notrace-xmx512", "soak-host2-notrace-xmx512", "soak-host2-notrace-xmx64", "soak-host2-notrace-gc", "soak-host2-notrace-xmx64-gc",
     )
@@ -99,6 +100,15 @@ object NativeSmoke {
         "junit-engine" -> junitEngine()
         // Deliberate faults: calibrate whether HotSpot's crash handler reports an AV inside the DLL / in Java on this runner.
         "crash-native" -> { p("about to call JS_NewPromiseCapability(ctx=0x10)"); Qjs.newPromiseCapability(MemorySegment.ofAddress(0x10), Arena.global()); p("UNREACHABLE: survived bad native call") }
+        "crash-after-engine", "crash-after-engine-java" -> {
+            // Does real engine activity displace HotSpot's unhandled-exception filter (=> no hs_err, exit code 0xC0000005)?
+            val f0 = Win.filterOwner(); p("UEF before engine: $f0")
+            soak(pool = 2, runs = 300, host = true)
+            val f1 = Win.filterOwner(); p("UEF after engine soak: $f1 (changed=${f0 != f1})")
+            if (sc == "crash-after-engine") { p("now: bad native call"); Qjs.newPromiseCapability(MemorySegment.ofAddress(0x10), Arena.global()) }
+            else { p("now: bad Java read"); MemorySegment.ofAddress(0x10).reinterpret(8).get(java.lang.foreign.ValueLayout.JAVA_LONG, 0) }
+            p("UNREACHABLE")
+        }
         "crash-java" -> { p("about to read address 0x10"); MemorySegment.ofAddress(0x10).reinterpret(8).get(java.lang.foreign.ValueLayout.JAVA_LONG, 0); p("UNREACHABLE") }
         else -> error("unknown scenario $sc")
     }
@@ -263,6 +273,28 @@ object NativeSmoke {
             }
             p("soak finished $runs runs")
         } finally { e.close() }
+    }
+
+    /** Windows only: identifies which module owns the process-wide unhandled-exception filter (HotSpot's should own it). */
+    private object Win {
+        private val k32 by lazy { SymbolLookup.libraryLookup("kernel32", Arena.global()) }
+        private val l = Linker.nativeLinker()
+        private val setUef by lazy { l.downcallHandle(k32.find("SetUnhandledExceptionFilter").get(), FunctionDescriptor.of(ADDRESS, ADDRESS)) }
+        private val getModEx by lazy { l.downcallHandle(k32.find("GetModuleHandleExW").get(), FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, ADDRESS)) }
+        private val getModName by lazy { l.downcallHandle(k32.find("GetModuleFileNameW").get(), FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT)) }
+        fun filterOwner(): String {
+            if (!System.getProperty("os.name").lowercase().startsWith("windows")) return "n/a"
+            val prev = setUef.invoke(MemorySegment.NULL) as MemorySegment      // read ...
+            setUef.invoke(prev)                                                 // ... and restore
+            if (prev.address() == 0L) return "NULL (no filter installed)"
+            Arena.ofConfined().use { a ->
+                val hmod = a.allocate(8); val name = a.allocate(1040)
+                val ok = getModEx.invoke(0x4 or 0x2, prev, hmod) as Int       // FROM_ADDRESS | UNCHANGED_REFCOUNT
+                if (ok == 0) return "0x${prev.address().toString(16)} (module lookup failed)"
+                val n = getModName.invoke(hmod.get(ADDRESS, 0), name, 520) as Int
+                return "0x${prev.address().toString(16)} in " + (0 until n).map { name.get(java.lang.foreign.ValueLayout.JAVA_CHAR, it * 2L) }.joinToString("")
+            }
+        }
     }
 
     private fun junitEngine() {

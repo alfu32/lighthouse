@@ -13,8 +13,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [control, procdump-full]
-        attempt: [1, 2]
+        mode: [calibrate, control]
+        attempt: [1, 2, 3]
+        exclude:
+          - { mode: calibrate, attempt: 2 }
+          - { mode: calibrate, attempt: 3 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -42,11 +45,29 @@ jobs:
           New-Item -ItemType Directory -Force C:\pd | Out-Null
           Invoke-WebRequest https://live.sysinternals.com/procdump64.exe -OutFile C:\pd\procdump64.exe
           & C:\pd\procdump64.exe -accepteula -ma -i C:\dumps 2>&1 | Out-String
+      - name: Start resource sampler (commit charge, memory, java.exe working sets/threads) every 2s
+        if: matrix.mode == 'control'
+        shell: pwsh
+        run: |
+          $script = @'
+          "ts,committedMB,commitLimitMB,availMB,javaProcs,javaPrivateMB,javaThreads" | Out-File C:\sampler.csv -Encoding ascii
+          while ($true) {
+            $os = Get-CimInstance Win32_OperatingSystem
+            $perf = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory
+            $j = Get-Process java -ErrorAction SilentlyContinue
+            $priv = ($j | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB
+            $thr = ($j | ForEach-Object { $_.Threads.Count } | Measure-Object -Sum).Sum
+            ("{0},{1},{2},{3},{4},{5},{6}" -f (Get-Date -Format HH:mm:ss), [int]($perf.CommittedBytes/1MB), [int]($perf.CommitLimit/1MB), [int]$perf.AvailableMBytes, $j.Count, [int]$priv, $thr) | Out-File C:\sampler.csv -Append -Encoding ascii
+            Start-Sleep -Seconds 2
+          }
+          '@
+          Set-Content C:\sampler.ps1 $script
+          Start-Process pwsh -ArgumentList '-NoProfile','-File','C:\sampler.ps1' -WindowStyle Hidden
       - name: "calibrate: does HotSpot report a deliberate AV in the DLL / in Java on this runner?"
         if: matrix.mode == 'calibrate'
         shell: bash
         continue-on-error: true
-        run: ./gradlew :script-quickjs:test --tests '*NativeSmokeTest*' -Psmoke.only=crash-native,crash-java --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
+        run: ./gradlew :script-quickjs:test --tests '*NativeSmokeTest*' -Psmoke.only=crash-native,crash-after-engine,crash-after-engine-java --no-build-cache -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" --console=plain
       - name: "gradle-jvm repro (soak-only | engine-class | full-trace | full-notrace)"
         if: matrix.mode == 'procdump-full' || matrix.mode == 'control'
         shell: bash
@@ -94,6 +115,7 @@ jobs:
           if-no-files-found: warn
           path: |
             C:\dumps\*.dmp
+            C:\sampler.csv
             **/hs_err_pid*.log
             modules/*/build/hs_err/**
             modules/*/build/smoke/**
