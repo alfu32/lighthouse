@@ -31,7 +31,7 @@ class TlsTest {
         val s = server(cert("localhost"))
         try {
             s.enqueue(ok())
-            assertTrue(HttpEngine().run(req(url(s))).failure!!.error.startsWith("TLS error"))
+            HttpEngine().run(req(url(s))).assertTlsFailure()
             val r = HttpEngine(HttpEngineConfig(tls = TlsOptions(verify = false))).run(req(url(s))).response
             assertEquals(200, r.status)
             assertTrue(r.timings.tlsMs >= 0)

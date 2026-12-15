@@ -42,3 +42,8 @@ inline fun withServer(block: (MockWebServer) -> Unit) { val s = MockWebServer();
 
 val RecordedRequest.bodyText: String get() = body?.utf8() ?: ""
 val RecordedRequest.bodyBytes: ByteArray get() = body?.toByteArray() ?: ByteArray(0)
+
+fun List<ExecEvent>.assertTlsFailure() {
+    val f = failure
+    kotlin.test.assertTrue(f != null && f.error.startsWith("TLS error"), "expected a TLS error but got: ${f?.error} (events=$this)")
+}

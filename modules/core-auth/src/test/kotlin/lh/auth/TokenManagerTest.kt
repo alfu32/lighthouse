@@ -128,7 +128,8 @@ class TokenManagerTest {
         Files.writeString(file, "plain text, not a store")
         assertFailsWith<TokenStoreException> { EncryptedFileTokenStore(file, aesKey).get(key) }
         assertFailsWith<IllegalArgumentException> { EncryptedFileTokenStore(file, ByteArray(16)) }
-        assertTrue(Files.getPosixFilePermissions(Files.createTempFile(dir, "x", "y")).isNotEmpty())
+        if (java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix"))
+            assertTrue(Files.getPosixFilePermissions(Files.createTempFile(dir, "x", "y")).isNotEmpty())
     }
 
     @Test fun `encrypted store file is owner-only on posix and iv is fresh per write`() = runBlocking {

@@ -92,7 +92,7 @@ class OptionsTest {
         try {
             s.enqueue(ok()); s.enqueue(ok())
             val e = HttpEngine(); val url = "https://localhost:${s.port}/"
-            assertTrue(e.run(req(url)).failure!!.error.startsWith("TLS error"))
+            e.run(req(url)).assertTlsFailure()
             assertEquals(200, e.run(req(url, options = HttpOptions(verifyTls = false))).response.status)
             // the override must not stick to the engine
             assertTrue(e.run(req(url)).failure != null)
@@ -107,7 +107,7 @@ class OptionsTest {
             val url = "https://localhost:${s.port}/"
             val lenient = HttpEngine(HttpEngineConfig(tls = TlsOptions(verify = false)))
             assertEquals(200, lenient.run(req(url)).response.status)
-            assertTrue(lenient.run(req(url, options = HttpOptions(verifyTls = true))).failure!!.error.startsWith("TLS error"))
+            lenient.run(req(url, options = HttpOptions(verifyTls = true))).assertTlsFailure()
             // verifyTls=true still uses the engine's CA bundle
             val ca = Files.createTempFile("ca", ".pem").also { Files.writeString(it, cert.certificatePem()) }
             val withCa = HttpEngine(HttpEngineConfig(tls = TlsOptions(verify = false, caCertPem = listOf(ca))))
