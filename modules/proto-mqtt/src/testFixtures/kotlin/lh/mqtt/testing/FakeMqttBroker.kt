@@ -174,9 +174,10 @@ class FakeMqttBroker(private val server: ServerSocket = ServerSocket(0, 50, Inet
                     }
                     val w = MqttWriter().u16(id); if (v5) w.props(MqttProps.NONE)
                     codes.forEach { w.u8(it) }
+                    // Register before SUBACK: a client may publish the moment its subscribe returns.
+                    for ((f, q) in accepted) subs[f] = q
                     send(w.packet(MqttCodec.SUBACK))
                     for ((f, q) in accepted) {
-                        subs[f] = q
                         retained.values.filter { MqttCodec.topicMatches(f, it.topic) }.sortedBy { it.topic }.forEach { deliver(it, minOf(q, it.qos), retainFlag = true) }
                     }
                 }
@@ -221,8 +222,8 @@ class FakeMqttBroker(private val server: ServerSocket = ServerSocket(0, 50, Inet
                 w.raw(pub.payload)
                 return w.packet(MqttCodec.PUBLISH, (if (dup) 8 else 0) or (qos shl 1) or (if (retainFlag) 1 else 0))
             }
-            send(packet(false))
-            if (qos == 2 && duplicateQos2) send(packet(true))
+            // Both copies go out as one write: a PUBREL between them would release the id and make the second copy a new message.
+            synchronized(out) { send(packet(false)); if (qos == 2 && duplicateQos2) send(packet(true)) }
         }
     }
 

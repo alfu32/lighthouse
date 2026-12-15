@@ -99,6 +99,7 @@ class MqttSessionTest {
                 assertEquals(listOf(0, 1, 2), b.published.map { it.qos })
                 // publisher side: PUBREL for its QoS 2; subscriber side: PUBACK for QoS 1, PUBREC + PUBCOMP for QoS 2
                 assertTrue(b.awaitPacket("PUBCOMP") && b.awaitPacket("PUBACK") && b.awaitPacket("PUBREC") && b.awaitPacket("PUBREL"), b.packets.toString())
+                await("three Published events") { pub.events.count { it is MqttEvent.Published } >= 3 }
                 assertEquals(3, pub.events.count { it is MqttEvent.Published })
             } }
         }
