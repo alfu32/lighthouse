@@ -4,3 +4,8 @@ build/
 *.secrets
 .idea/
 dist/
+
+# KeePass databases are secrets, never commit
+*.kdbx
+*.kdb
+!modules/**/src/test/resources/**/*.kdbx
