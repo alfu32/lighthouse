@@ -289,7 +289,7 @@ class HexView(private val withActions: Boolean = true) : JPanel(BorderLayout()) 
             canvas.inputMap.put(KeyStroke.getKeyStroke(code, mods), id)
             canvas.actionMap.put(id, object : AbstractAction() { override fun actionPerformed(e: ActionEvent) = action(e) })
         }
-        val ctrl = Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx
+        val ctrl = runCatching { Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx }.getOrDefault(java.awt.event.InputEvent.CTRL_DOWN_MASK)
         fun move(delta: Long, extend: Boolean) {
             val n = totalSize; if (n == 0L) return
             val base = if (caret < 0) 0L else caret

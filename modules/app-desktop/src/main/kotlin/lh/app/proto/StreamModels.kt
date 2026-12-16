@@ -216,7 +216,9 @@ class SseModel(
             var retryMs: Long? = null
             var attempt = 1
             hooked = 0L; hookedCount = 0
+            var lastExtra = ""
             fun info(extra: String = "") {
+                lastExtra = extra
                 val last = s.events.value.lastOrNull { it.id != null }?.id ?: spec.lastEventId
                 _info.value = listOfNotNull(
                     "attempt $attempt", retryMs?.let { "retry $it ms" }, last?.let { "Last-Event-ID $it" },
@@ -247,8 +249,13 @@ class SseModel(
                 // events that arrived just before the end are still handed to the script hook before the watchers stop
                 if (onReceived != null) drainReceived(s, untilEnd = true)
             } finally {
-                if (session === s) { _events.value = s.events.value; _state.value = s.state.value.let { if (it is SseState.Connecting || it is SseState.Open || it is SseState.Reconnecting) SseState.Idle else it } }
                 watchers.forEach { it.cancel() }
+                if (session === s) {
+                    _events.value = s.events.value; _state.value = s.state.value.let { if (it is SseState.Connecting || it is SseState.Open || it is SseState.Reconnecting) SseState.Idle else it }
+                    // the signal watcher can be cancelled before it has seen the last signals: rebuild the line from the final events
+                    watchers.forEach { it.join() }
+                    info(lastExtra)
+                }
             }
         }.also { job = it }
     }

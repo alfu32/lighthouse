@@ -192,7 +192,7 @@ class ImageView : JPanel(BorderLayout()) {
             inputMap(this).put(KeyStroke.getKeyStroke(code, mods), id)
             actionMap.put(id, object : AbstractAction() { override fun actionPerformed(e: ActionEvent?) = a() })
         }
-        val ctrl = Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx
+        val ctrl = runCatching { Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx }.getOrDefault(java.awt.event.InputEvent.CTRL_DOWN_MASK)
         key(KeyEvent.VK_EQUALS, ctrl) { zoomBy(1.25) }; key(KeyEvent.VK_PLUS, ctrl) { zoomBy(1.25) }; key(KeyEvent.VK_ADD, ctrl) { zoomBy(1.25) }
         key(KeyEvent.VK_EQUALS, ctrl or InputEvent.SHIFT_DOWN_MASK) { zoomBy(1.25) }
         key(KeyEvent.VK_MINUS, ctrl) { zoomBy(1 / 1.25) }; key(KeyEvent.VK_SUBTRACT, ctrl) { zoomBy(1 / 1.25) }
