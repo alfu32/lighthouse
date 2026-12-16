@@ -66,11 +66,12 @@ class AiEngine(private val clientFactory: ((ResolvedRequest) -> OkHttpClient)? =
         val out = this
         val own = clientFactory == null
         var client: OkHttpClient? = null
+        val wire = lh.http.ExchangeLog() // every turn's POST as it went on the wire
         val terminal: ExecEvent = try {
             val base = clientFactory?.invoke(request) ?: defaultClient(request.tls)
-            client = base.newBuilder().readTimeout(spec.timeoutMs.coerceAtLeast(0), TimeUnit.MILLISECONDS)
+            client = base.newBuilder().addNetworkInterceptor(lh.http.ExchangeInterceptor()).readTimeout(spec.timeoutMs.coerceAtLeast(0), TimeUnit.MILLISECONDS)
                 .callTimeout(if (spec.stream) 0 else spec.timeoutMs.coerceAtLeast(0), TimeUnit.MILLISECONDS).build()
-            runInterruptible(Dispatchers.IO) { converse(spec, client, out, current, request.toolCalls) }
+            runInterruptible(Dispatchers.IO) { converse(spec, client, out, current, request.toolCalls, wire) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: IllegalArgumentException) {
@@ -84,10 +85,10 @@ class AiEngine(private val clientFactory: ((ResolvedRequest) -> OkHttpClient)? =
             canceller.cancel()
             if (own) client?.let { it.dispatcher.executorService.shutdown(); it.connectionPool.evictAll() }
         }
-        send(terminal)
+        send(if (terminal is ExecEvent.Failed) terminal.copy(exchanges = snap(spec, wire)) else terminal)
     }.buffer(Channel.UNLIMITED)
 
-    private fun converse(spec: AiSpec, client: OkHttpClient, out: ProducerScope<ExecEvent>, current: AtomicReference<Call?>, toolHook: lh.exec.ToolCallHandler? = null): ExecEvent {
+    private fun converse(spec: AiSpec, client: OkHttpClient, out: ProducerScope<ExecEvent>, current: AtomicReference<Call?>, toolHook: lh.exec.ToolCallHandler? = null, wire: lh.http.ExchangeLog = lh.http.ExchangeLog()): ExecEvent {
         val adapter = Adapter.of(spec.provider)
         val url = adapter.url(spec)
         require(url.toHttpUrlOrNull() != null) { "invalid URL '$url' (ai.baseUrl + ai.path)" }
@@ -107,7 +108,7 @@ class AiEngine(private val clientFactory: ((ResolvedRequest) -> OkHttpClient)? =
             val bytes = body.toByteArray(Charsets.UTF_8)
             out.trySend(ExecEvent.Log("info", "turn $turn: POST $url"))
             out.trySend(ExecEvent.Sent(bytes.size.toLong())); out.trySend(ExecEvent.Message(Direction.OUT, bytes, ms()))
-            val rb = Request.Builder().url(url).post(bytes.toRequestBody(JSON))
+            val rb = Request.Builder().url(url).post(bytes.toRequestBody(JSON)).tag(lh.http.ExchangeLog::class.java, wire)
             if (spec.stream) rb.header("Accept", "text/event-stream")
             adapter.headers(spec).forEach { (k, v) -> rb.header(k, v) }
             val call = client.newCall(rb.build()); current.set(call)
@@ -123,7 +124,7 @@ class AiEngine(private val clientFactory: ((ResolvedRequest) -> OkHttpClient)? =
                             val e = err?.obj("error")
                             put("type", e?.str("type") ?: e?.str("status") ?: e?.str("code")); put("message", e?.str("message") ?: err?.str("message") ?: err?.str("error") ?: text.take(500))
                         })
-                    return finish(out, n, r.code, r.message, headers, text, ttfb, ms())
+                    return finish(out, n, r.code, r.message, headers, text, ttfb, ms(), snap(spec, wire))
                 }
                 val (raw: JsonObject?, text: String) = if (spec.stream && r.header("Content-Type").orEmpty().startsWith("text/event-stream", true)) {
                     val asm = adapter.assembler()
@@ -179,16 +180,28 @@ class AiEngine(private val clientFactory: ((ResolvedRequest) -> OkHttpClient)? =
                         }
                     }
                 }
-                return finish(out, normalized, r.code, r.message, headers, text, ttft ?: ttfb, ms())
+                return finish(out, normalized, r.code, r.message, headers, text, ttft ?: ttfb, ms(), snap(spec, wire))
             }
         }
     }
 
-    private fun finish(out: ProducerScope<ExecEvent>, n: AiNormalized, status: Int, statusText: String, headers: List<Pair<String, String>>, body: String, ttfb: Long, totalMs: Long): ExecEvent {
+    /** The exchanges so far with the provider key masked: the engine never lets it into an event (the runner masks the rest). */
+    private fun snap(spec: AiSpec, wire: lh.http.ExchangeLog): List<lh.exec.Exchange> {
+        val r = lh.vars.Redactor(listOf(spec.apiKey))
+        return wire.snapshot().map { x ->
+            val q = x.request
+            x.copy(
+                request = q.copy(url = r.redact(q.url), headers = q.headers.map { (k, v) -> k to r.redactHeader(k, v) }, body = r.redact(String(q.body, Charsets.UTF_8)).toByteArray(Charsets.UTF_8)),
+                response = x.response?.let { h -> h.copy(headers = h.headers.map { (k, v) -> k to r.redactHeader(k, v) }) },
+            )
+        }
+    }
+
+    private fun finish(out: ProducerScope<ExecEvent>, n: AiNormalized, status: Int, statusText: String, headers: List<Pair<String, String>>, body: String, ttfb: Long, totalMs: Long, wire: List<lh.exec.Exchange>): ExecEvent {
         val json = n.toJson().toString()
         out.trySend(ExecEvent.Log(AiNormalized.LOG_LEVEL, json))
         out.trySend(ExecEvent.Response(HttpResponse(status, statusText.ifEmpty { if (status in 200..299) "OK" else "" },
-            headers.filterNot { it.first.equals(AiNormalized.HEADER, true) } + (AiNormalized.HEADER to json), body.toByteArray(Charsets.UTF_8), Timings(ttfbMs = ttfb, totalMs = totalMs))))
+            headers.filterNot { it.first.equals(AiNormalized.HEADER, true) } + (AiNormalized.HEADER to json), body.toByteArray(Charsets.UTF_8), Timings(ttfbMs = ttfb, totalMs = totalMs), exchanges = wire)))
         return ExecEvent.Completed
     }
 

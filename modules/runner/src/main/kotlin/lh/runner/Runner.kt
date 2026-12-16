@@ -77,6 +77,11 @@ data class RunOptions(
     val tlsApp: lh.tls.TlsLayer? = null,
     /** Command line overrides (`--insecure`, `--cacert`, `--no-system-trust-store`): the innermost layer, wins over every request. */
     val tlsOverride: lh.model.TlsConfig? = null,
+    /**
+     * Keep the unmasked twin of every sent exchange in [lh.exec.Exchange.unmasked] (the desktop's "Reveal secrets"). Off by default:
+     * the exchanges of reports, scripts and the CLI are masked and never carry the originals.
+     */
+    val keepUnmaskedExchanges: Boolean = false,
 )
 
 /** A `{{prefix:reference}}` handled by a secret provider could not be resolved (locked, ambiguous or missing). The message never contains secret values. */
@@ -419,13 +424,19 @@ class Runner(
         var response: HttpResponse? = null
         var failed = false
         var completed = false
+        var priorExchanges: List<lh.exec.Exchange> = emptyList() // challenge rounds answered before the exchange being delivered
+        fun maskedExchanges(own: List<lh.exec.Exchange>) =
+            ExchangeMasking.mask((priorExchanges + own).mapIndexed { i, x -> x.copy(index = i + 1) }, redactor(), options.keepUnmaskedExchanges)
         val frames = StreamBody.Frames()
         val sendStarted = System.nanoTime()
         suspend fun onEvent(e: ExecEvent) {
             when (e) {
                 is ExecEvent.Completed -> completed = true
-                is ExecEvent.Response -> { response = e.response; emit(e) }
-                is ExecEvent.Failed -> { failed = true; emit(ExecEvent.Failed(redactor().redact(e.error), e.cause, e.tls)) }
+                is ExecEvent.Response -> {
+                    val shown = e.response.copy(exchanges = maskedExchanges(e.response.exchanges))
+                    response = shown; emit(ExecEvent.Response(shown))
+                }
+                is ExecEvent.Failed -> { failed = true; emit(ExecEvent.Failed(redactor().redact(e.error), e.cause, e.tls, maskedExchanges(e.exchanges))) }
                 is ExecEvent.Log -> emit(ExecEvent.Log(e.level, redactor().redact(e.text)))
                 // Streamed frames carry whatever the peer sent: mask secrets before they reach reports or the console.
                 is ExecEvent.Message -> {
@@ -449,6 +460,7 @@ class Runner(
                 if (challenge != null && auth.answerChallenge(eff.auth, ar, ::i, challenge.status, challenge.headers)) {
                     log("info", "auth: answering the server's ${if (eff.auth is lh.model.AuthSpec.Ntlm) "NTLM" else "Digest"} challenge")
                     wireHeaders = ar.headers.map { KeyValue(it.first, it.second) }
+                    priorExchanges = challenge.exchanges
                     resolved = ResolvedRequest(sent.copy(http = sent.http?.copy(headers = wireHeaders)), ctx.snapshot(), tlsPolicy)
                     engine.execute(resolved).collect { onEvent(it) }
                 } else first.forEach { onEvent(it) }
@@ -491,7 +503,11 @@ class Runner(
         if (protocol == "session") state.apply(r.headers.filter { it.first.startsWith("x-session-export-") }.map { VarUpdate(Scope.RUNTIME, it.first.removePrefix("x-session-export-"), it.second) }, overlays)
 
         // ---- post-response, assertions, tests ------------------------------------------------------------------
-        val sentView = ScriptRequestView(wireMethod, wireUrl, wireHeaders.map { it.key to it.value }, (wireBody as? Body.Text)?.content)
+        val lastSent = r.exchanges.lastOrNull()?.request
+        val sentView = ScriptRequestView(
+            wireMethod, wireUrl, wireHeaders.map { it.key to it.value }, (wireBody as? Body.Text)?.content,
+            sent = lastSent?.let { ScriptSentView(it.method, it.url, it.httpVersion, it.headers) },
+        )
         // Engines that stream (WebSocket, SSE, subscriptions, ...) return an empty summary body: expose the received frames
         // as a JSON array instead, so `pm.response.json()`, jsonpath/body assertions and `message-count` all see the stream.
         val streamed = if (r.body.isEmpty() && frames.list.isNotEmpty()) frames.list else null

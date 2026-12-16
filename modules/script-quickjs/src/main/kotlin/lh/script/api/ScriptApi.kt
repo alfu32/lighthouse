@@ -32,7 +32,13 @@ data class RequestView(
     val body: BodyView = BodyView(),
     val timeoutMs: Long? = null,
     val maxRedirects: Int? = null,
+    /** Post-response phases: the last exchange as it went on the wire (`lh.request.sent`); null before sending. */
+    val sent: SentView? = null,
 )
+
+/** The request of the final network exchange as sent: engine-added headers and cookies included, secrets masked. */
+@Serializable
+data class SentView(val method: String, val url: String, val httpVersion: String = "", val headers: List<HeaderEntry> = emptyList())
 
 /** Response handed to post-response/test scripts. Supply [body] (text) or [bodyBase64] (binary). */
 @Serializable

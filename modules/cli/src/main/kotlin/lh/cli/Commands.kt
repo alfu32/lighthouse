@@ -54,6 +54,8 @@ class Run : CliktCommand() {
     private val cacert by option("--cacert", help = "extra trusted certificate file or directory: PEM, DER, PKCS#7, PKCS#12, JKS (repeatable; or LH_CACERT)").path().multiple()
     private val noSystemTrustStore by option("--no-system-trust-store", help = "do not use the operating system's certificate store").flag()
     private val requireTlsVerify by option("--require-tls-verify", help = "refuse to run (exit 3) when certificate verification is disabled for any request").flag()
+    private val verbose by option("--verbose", "-v", help = "print every sent request and response head to stderr, curl style (> and < prefixes; secrets masked)").flag()
+    private val reportBodies by option("--report-bodies", help = "JSON report: include the (masked) request body of every sent exchange; headers are always included").flag()
     private val compat by option("--compat", help = "script shims: auto (detect pm./bru. use), none, all, pm, bru").default("auto")
     private val keepass by option("--keepass", help = "KeePass database (.kdbx) resolving {{kp:Group/Entry#Field}} (repeatable); unlock with LH_KEEPASS_PASSWORD, --keepass-password-file or --keepass-password-stdin").path(mustExist = true, canBeDir = false).multiple()
     private val keepassKeyFile by option("--keepass-keyfile", help = "KeePass key file (or LH_KEEPASS_KEYFILE)").path()
@@ -78,7 +80,7 @@ class Run : CliktCommand() {
                 folder, request, seed, trust, secretsFile, oauthCallbackUrl, openBrowser, insecure, compat, withMock,
                 KeePassOptions(keepass, keepassKeyFile, keepassPasswordFile, keepassPasswordStdin),
                 withIdp = withIdp, parallel = parallel, parallelRequests = parallelRequests,
-                cacerts = cacert, noSystemTrustStore = noSystemTrustStore, requireTlsVerify = requireTlsVerify,
+                cacerts = cacert, noSystemTrustStore = noSystemTrustStore, requireTlsVerify = requireTlsVerify, verbose = verbose, reportBodies = reportBodies,
             ),
         )
         if (code != 0) throw ProgramResult(code)

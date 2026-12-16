@@ -35,6 +35,19 @@
           },
           "logs": { "type": "array", "items": { "type": "string" } },
           "tlsVerifyDisabled": { "type": "boolean" },
+          "exchanges": {
+            "type": "array",
+            "description": "what actually went on the wire, one entry per network exchange (redirect hops, Digest/NTLM challenge rounds), secrets masked; bodies only with --report-bodies",
+            "items": {
+              "type": "object", "required": ["index", "request"],
+              "properties": {
+                "index": { "type": "integer" },
+                "request": { "type": "object", "required": ["method", "url", "headers"], "properties": { "method": { "type": "string" }, "url": { "type": "string" }, "httpVersion": { "type": "string" }, "headers": { "type": "array", "items": { "type": "object", "required": ["name", "value"], "properties": { "name": { "type": "string" }, "value": { "type": "string" } } } }, "bodySize": { "type": "integer" }, "bodyTruncated": { "type": "boolean" }, "via": { "type": "string" }, "body": { "type": "string" } } },
+                "response": { "type": ["object", "null"], "properties": { "httpVersion": { "type": "string" }, "status": { "type": "integer" }, "statusText": { "type": "string" }, "headers": { "type": "array", "items": { "type": "object", "required": ["name", "value"], "properties": { "name": { "type": "string" }, "value": { "type": "string" } } } } } },
+                "error": { "type": ["string", "null"] }
+              }
+            }
+          },
           "messagesIn": { "type": "integer", "description": "frames received (streaming protocols); present when any frame was exchanged" },
           "messagesOut": { "type": "integer" },
           "messages": {

@@ -19,6 +19,7 @@ import lh.script.api.BridgeResponse
 import lh.script.api.Compat
 import lh.script.api.HeaderEntry
 import lh.script.api.HttpBridge
+import lh.script.api.SentView
 import lh.script.api.RequestRunner
 import lh.script.api.RequestView
 import lh.script.api.ResponseView
@@ -96,6 +97,7 @@ class ScriptSessionHooks(
             name = call.requestName, method = before.method, url = before.url,
             headers = before.headers.map { HeaderEntry(it.first, it.second) },
             body = before.body?.let { BodyView(mode = "raw", raw = it) } ?: BodyView(),
+            sent = before.sent?.let { SentView(it.method, it.url, it.httpVersion, it.headers.map { h -> HeaderEntry(h.first, h.second) }) },
         )
         var layers = layersOf(call)
         val response = call.response?.let { r ->

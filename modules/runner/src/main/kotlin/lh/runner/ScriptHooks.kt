@@ -10,7 +10,11 @@ data class ScriptRequestView(
     val url: String,
     val headers: List<Pair<String, String>>,
     val body: String?,
+    /** The last network exchange of the send as it went on the wire (engine-added headers and cookies included, secrets masked); post-response phases only. */
+    val sent: ScriptSentView? = null,
 )
+
+data class ScriptSentView(val method: String, val url: String, val httpVersion: String, val headers: List<Pair<String, String>>)
 
 data class ScriptResponseView(
     val status: Int,

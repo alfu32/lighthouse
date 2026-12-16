@@ -96,6 +96,8 @@ class SseClient(
         val parser = SseParser(clock = ::elapsedMs)
         var events = 0
         var everOpened = false
+        /** The exchanges of the latest attempt (a network interceptor fills it). */
+        @Volatile var wire = lh.http.ExchangeLog()
 
         fun elapsedMs() = (System.nanoTime() - startNs) / 1_000_000
 
@@ -117,7 +119,7 @@ class SseClient(
                 // an untrusted certificate is never transient: fail with the chain instead of reconnecting
                 val trust = outcome.error?.let { e -> runCatching { built.request.url }.getOrNull()?.let { u -> lh.tls.TlsErrors.failureOf(e, u.host, u.port) } }
                 if (trust != null) { out.send(SseSignal.Failed(trust.message, outcome.error, trust)); return }
-                if (!everOpened) { out.send(SseSignal.Failed(outcome.detail, outcome.error)); return }
+                if (!everOpened) { out.send(SseSignal.Failed(outcome.detail, outcome.error, exchanges = wire.snapshot())); return }
                 if (!spec.autoReconnect) {
                     if (outcome.error != null) out.send(SseSignal.Failed(outcome.detail, outcome.error))
                     else out.send(SseSignal.Closed(CloseReason.STREAM_ENDED, "server closed the stream"))
@@ -135,8 +137,9 @@ class SseClient(
         }
 
         private suspend fun attemptOnce(out: ProducerScope<SseSignal>, built: Built, attempt: Int, lastId: String?): Outcome {
-            val req = built.request.newBuilder().apply { if (lastId != null) header("Last-Event-ID", lastId) }.build()
-            val c = http.newCall(req)
+            wire = lh.http.ExchangeLog()
+            val req = built.request.newBuilder().tag(lh.http.ExchangeLog::class.java, wire).apply { if (lastId != null) header("Last-Event-ID", lastId) }.build()
+            val c = http.newBuilder().addNetworkInterceptor(lh.http.ExchangeInterceptor()).build().newCall(req)
             call = c
             coroutineContext.ensureActive()
             if (attempt == 1 || built.bodyBytes > 0) out.send(SseSignal.Sent(maxOf(0L, built.bodyBytes)))
@@ -149,17 +152,17 @@ class SseClient(
                 val ttfb = (System.nanoTime() - started) / 1_000_000
                 val headers = r.headers.map { it.first to it.second }
                 if (r.code == 204) {
-                    out.send(SseSignal.Opened(attempt, r.code, r.message, headers, ttfb))
+                    out.send(SseSignal.Opened(attempt, r.code, r.message, headers, ttfb, wire.snapshot()))
                     out.send(SseSignal.Closed(CloseReason.NO_CONTENT, "server answered 204 No Content: it asks the client not to reconnect"))
                     return@use Outcome.Done
                 }
                 if (r.code != 200) {
-                    out.send(SseSignal.Opened(attempt, r.code, r.message, headers, ttfb))
-                    out.send(SseSignal.Failed("unexpected HTTP status ${r.code} ${r.message}".trim()))
+                    out.send(SseSignal.Opened(attempt, r.code, r.message, headers, ttfb, wire.snapshot()))
+                    out.send(SseSignal.Failed("unexpected HTTP status ${r.code} ${r.message}".trim(), exchanges = wire.snapshot()))
                     return@use Outcome.Done
                 }
                 everOpened = true
-                out.send(SseSignal.Opened(attempt, r.code, r.message, headers, ttfb))
+                out.send(SseSignal.Opened(attempt, r.code, r.message, headers, ttfb, wire.snapshot()))
                 val ct = r.header("Content-Type")
                 if (ct == null || !ct.lowercase().startsWith("text/event-stream"))
                     out.send(SseSignal.Warning("Content-Type is ${ct ?: "missing"}, expected text/event-stream; parsing anyway"))

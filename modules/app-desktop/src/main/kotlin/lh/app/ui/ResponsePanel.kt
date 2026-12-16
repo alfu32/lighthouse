@@ -54,6 +54,9 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
     private val errorArea = JTextArea().apply { isEditable = false; lineWrap = true; wrapStyleWord = true; font = Themes.monospace(12); foreground = Color(0xcf222e) }
     private val noticeLabel = JLabel(" ").apply { foreground = Color(0x9a6700) }
     private val tabs = JTabbedPane()
+    /** What went on the wire for a response, and for a failure when the request did go out. */
+    val sentRequest = SentRequestPanel()
+    private val sentOnFailure = SentRequestPanel()
     /** The trust card of a request that failed on the server's certificate (FR-TLS). */
     val tlsHost = TlsFailureHost(controller)
     private var tlsDismissed: ResponseState? = null
@@ -69,7 +72,7 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
         }, "sending")
         cards.add(JPanel(BorderLayout()).apply {
             add(noticeLabel, BorderLayout.NORTH)
-            add(JScrollPane(errorArea), BorderLayout.CENTER)
+            add(javax.swing.JSplitPane(javax.swing.JSplitPane.VERTICAL_SPLIT, JScrollPane(errorArea), sentOnFailure).apply { resizeWeight = 0.25; name = "failed-split" }, BorderLayout.CENTER)
         }, "failed")
         cards.add(JPanel(BorderLayout()).apply { add(tlsHost, BorderLayout.CENTER) }, "tls")
         cards.add(buildDone(), "done")
@@ -103,6 +106,7 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
             preferredScrollableViewportSize = Dimension(400, 80)
         }))
         tabs.addTab("Console", JScrollPane(consoleArea))
+        tabs.addTab("Request", sentRequest)
         return JPanel(BorderLayout()).apply { add(tabs, BorderLayout.CENTER) }
     }
 
@@ -129,6 +133,10 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
             is ResponseState.Failed -> {
                 statusLabel.text = "Error"; statusLabel.foreground = Themes.statusColor(500); metaLabel.text = " "; truncatedLabel.text = " "
                 errorArea.text = state.message
+                // HTTP requests say whether they left: the sent exchange, or why they did not
+                val httpLike = tab.draft.protocol in setOf("http", "graphql", "soap")
+                sentOnFailure.show(if (httpLike) state.exchanges else emptyList(), state.message)
+                sentOnFailure.isVisible = httpLike
                 noticeLabel.text = state.prepared?.let { p -> (p.unresolved.takeIf { it.isNotEmpty() }?.let { "Unresolved variables: ${it.joinToString()}   " } ?: "") + p.warnings.joinToString("   ") } ?: " "
                 val tls = state.tls?.takeIf { state !== tlsDismissed }
                 if (tls != null) {
@@ -171,6 +179,10 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
                 tabs.setTitleAt(1, "Headers (${v.headersOnly.size})")
                 tabs.setTitleAt(2, "Cookies (${v.cookies.size})")
                 showBody()
+                sentRequest.show(state.exchanges)
+                val sentIndex = tabs.indexOfComponent(sentRequest)
+                tabs.setEnabledAt(sentIndex, state.exchanges.isNotEmpty())
+                tabs.setToolTipTextAt(sentIndex, if (state.exchanges.isEmpty()) "This protocol does not report a wire-level HTTP exchange" else "The request as it went on the wire")
                 show("done")
             }
         }

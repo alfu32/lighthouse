@@ -93,18 +93,21 @@ class CollectionsPanel(private val controller: AppController, private val action
             override fun mousePressed(e: MouseEvent) = maybePopup(e)
             override fun mouseReleased(e: MouseEvent) = maybePopup(e)
             override fun mouseClicked(e: MouseEvent) {
-                if (e.clickCount == 2 && e.button == MouseEvent.BUTTON1) {
-                    val n = nodeAt(e)
-                    if (n is Node.Req) controller.openRequest(n.root, n.path, preview = false)
-                    // like Bruno and Postman: double-clicking the collection opens its settings (the tree still expands)
-                    if (n is Node.Col) openSettings(n)
-                }
+                if (e.button != MouseEvent.BUTTON1 || e.isPopupTrigger) return
+                val (n, onHandle) = rowAt(e) ?: return
+                // A real single click on a collection or folder row opens (or switches to) its settings tab. Expanding is the arrow
+                // or a double click (the tree's own toggleClickCount of 2); the arrow, right-click, drags, keyboard selection, search
+                // and rebuilds never open a tab.
+                if (e.clickCount == 1 && !onHandle && (n is Node.Col || n is Node.Folder)) openSettings(n)
+                if (e.clickCount == 2 && !onHandle && n is Node.Req) controller.openRequest(n.root, n.path, preview = false)
             }
         })
         tree.addKeyListener(object : java.awt.event.KeyAdapter() {
             override fun keyPressed(e: java.awt.event.KeyEvent) {
                 val n = (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject
-                if (e.keyCode == java.awt.event.KeyEvent.VK_ENTER && n is Node.Req) controller.openRequest(n.root, n.path, preview = false)
+                if (e.keyCode == java.awt.event.KeyEvent.VK_ENTER && !e.isAltDown && n is Node.Req) controller.openRequest(n.root, n.path, preview = false)
+                // Enter opens the settings of a collection or folder (it used to toggle the node; Left/Right expand and collapse)
+                if (e.keyCode == java.awt.event.KeyEvent.VK_ENTER && !e.isAltDown && (n is Node.Col || n is Node.Folder)) { openSettings(n); e.consume() }
                 if (e.keyCode == java.awt.event.KeyEvent.VK_DELETE && n != null) delete(n)
                 if (e.keyCode == java.awt.event.KeyEvent.VK_F2 && n != null) rename(n)
                 if (e.keyCode == java.awt.event.KeyEvent.VK_ENTER && e.isAltDown && (n is Node.Col || n is Node.Folder)) openSettings(n)
@@ -130,9 +133,14 @@ class CollectionsPanel(private val controller: AppController, private val action
         })
     }
 
-    private fun nodeAt(e: MouseEvent): Any? {
-        val path = tree.getPathForLocation(e.x, e.y) ?: return null
-        return (path.lastPathComponent as? DefaultMutableTreeNode)?.userObject
+    /** The node whose row contains the pointer and whether the pointer is left of its content (indent / expand arrow), or null below the last row. */
+    private fun rowAt(e: MouseEvent): Pair<Any, Boolean>? {
+        val row = tree.getClosestRowForLocation(e.x, e.y)
+        if (row < 0) return null
+        val b = tree.getRowBounds(row) ?: return null
+        if (e.y < b.y || e.y >= b.y + b.height) return null
+        val node = (tree.getPathForRow(row)?.lastPathComponent as? DefaultMutableTreeNode)?.userObject ?: return null
+        return node to (e.x < b.x)
     }
 
     private fun maybePopup(e: MouseEvent) {

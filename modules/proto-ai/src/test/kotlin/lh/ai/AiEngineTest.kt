@@ -48,6 +48,15 @@ class AiEngineTest {
     private fun anthropic(model: String = "claude-opus-5-5") = AiSpec(provider = "anthropic", baseUrl = server.base, apiKey = FakeAiServer.KEY, model = model, messages = user("Hi"), timeoutMs = 10_000)
     private fun openai(provider: String = "openai") = AiSpec(provider = provider, baseUrl = "${server.base}/v1", apiKey = FakeAiServer.KEY, model = "local-model", messages = user("Hi"), timeoutMs = 10_000)
 
+    @Test fun `the POST of a turn is reported as sent, the provider key masked`() {
+        val ev = run(anthropic())
+        val x = ev.response().exchanges.single()
+        assertEquals("POST", x.request.method); assertEquals(200, x.response!!.status)
+        assertEquals("****", x.request.headers.first { it.first.equals("x-api-key", true) }.second)
+        assertTrue(x.request.headers.any { it.first == "Host" } && x.request.headers.any { it.first.equals("Content-Length", true) })
+        assertTrue(String(x.request.body).contains("\"model\""))
+    }
+
     @Test fun `anthropic - request shape, headers and normalized view`() {
         val ev = run(anthropic().copy(system = "Be brief.", params = AiParams(maxTokens = 256, stop = listOf("END"), effort = "low"), headers = listOf(KeyValue("anthropic-beta", "some-beta"))))
         assertIs<ExecEvent.Completed>(ev.last(), ev.toString())

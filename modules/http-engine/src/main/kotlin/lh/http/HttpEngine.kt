@@ -91,14 +91,15 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
             emit(ExecEvent.Failed("Request '${request.request.name}' has no http section"))
             return@flow
         }
+        val log = ExchangeLog()
         val events: List<ExecEvent> = try {
-            runCancellable { calls -> perform(request, spec, calls) }
+            runCancellable { calls -> perform(request, spec, calls, log) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             val target = runCatching { java.net.URI(spec.url.trim()) }.getOrNull()
             val port = target?.let { if (it.port > 0) it.port else 443 } ?: -1
-            listOf(TlsErrors.failedEvent(e, target?.host, port, describe(e)))
+            listOf(TlsErrors.failedEvent(e, target?.host, port, describe(e)).copy(exchanges = log.snapshot()))
         }
         events.forEach { emit(it) }
         if (events.none { it is ExecEvent.Failed }) emit(ExecEvent.Completed)
@@ -129,7 +130,7 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
         }
     }
 
-    private fun perform(request: ResolvedRequest, spec: lh.model.HttpSpec, calls: Calls): List<ExecEvent> {
+    private fun perform(request: ResolvedRequest, spec: lh.model.HttpSpec, calls: Calls, exchanges: ExchangeLog): List<ExecEvent> {
         val out = mutableListOf<ExecEvent>()
         val factory = RequestFactory(config, spec)
         val collector = TimingCollector()
@@ -158,7 +159,7 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
             val headers = factory.headers(url, dropSensitive).let { h ->
                 if (body == null) h.newBuilder().removeAll("Content-Type").removeAll("Content-Length").build() else h
             }
-            val call = http.newCall(factory.build(url, method, body, headers, collector))
+            val call = http.newCall(factory.build(url, method, body, headers, collector, exchanges))
             calls.current = call
             val response = call.execute()
             val status = response.code
@@ -187,12 +188,12 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
             }
 
             factory.warnings().forEach { out += ExecEvent.Log("warn", it) }
-            out += readResponse(response, collector, calls, out, redirectUrls.toList())
+            out += readResponse(response, collector, calls, out, redirectUrls.toList(), exchanges)
             return out
         }
     }
 
-    private fun readResponse(response: Response, collector: TimingCollector, calls: Calls, log: MutableList<ExecEvent>, redirects: List<String>): ExecEvent {
+    private fun readResponse(response: Response, collector: TimingCollector, calls: Calls, log: MutableList<ExecEvent>, redirects: List<String>, exchanges: ExchangeLog): ExecEvent {
         response.use { r ->
             val head = r.headers.map { it.first to it.second }
             val encodings = r.headers("Content-Encoding").flatMap { it.split(',') }
@@ -248,6 +249,7 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
                     sizeBytes = total,
                     bodyFile = spillPath?.toAbsolutePath()?.toString(),
                     redirects = redirects,
+                    exchanges = exchanges.snapshot(),
                 ),
             )
         }
@@ -280,6 +282,7 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
                 .writeTimeout(cfg.writeTimeoutMs, TimeUnit.MILLISECONDS)
                 .callTimeout(cfg.callTimeoutMs, TimeUnit.MILLISECONDS)
                 .protocols(if (cfg.http2) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1) else listOf(Protocol.HTTP_1_1))
+                .addNetworkInterceptor(ExchangeInterceptor())
                 .eventListenerFactory(EventListener.Factory { call ->
                     TimingListener(call.request().tag(TimingCollector::class.java) ?: TimingCollector())
                 })

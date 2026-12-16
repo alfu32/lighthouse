@@ -56,7 +56,7 @@ class SseEngine(val config: SseEngineConfig = SseEngineConfig(), private val cli
                     is SseSignal.Sent -> emit(ExecEvent.Sent(s.bytes))
                     is SseSignal.Opened -> if (firstResponse) {
                         firstResponse = false
-                        emit(ExecEvent.Response(HttpResponse(s.status, s.statusText, s.headers, ByteArray(0), Timings(ttfbMs = s.ttfbMs, totalMs = s.ttfbMs))))
+                        emit(ExecEvent.Response(HttpResponse(s.status, s.statusText, s.headers, ByteArray(0), Timings(ttfbMs = s.ttfbMs, totalMs = s.ttfbMs), exchanges = s.exchanges)))
                     } else emit(ExecEvent.Log("sse.connect", "attempt ${s.attempt}: HTTP ${s.status}"))
                     is SseSignal.Event -> {
                         emit(ExecEvent.Log(SseEventLog.LEVEL, SseEventLog.format(s.event)))
@@ -68,7 +68,7 @@ class SseEngine(val config: SseEngineConfig = SseEngineConfig(), private val cli
                     is SseSignal.Reconnecting -> emit(ExecEvent.Log("sse.reconnect", "attempt ${s.attempt} in ${s.delayMs} ms (${s.reason})" +
                         (s.lastEventId?.let { ", Last-Event-ID=$it" } ?: "")))
                     is SseSignal.Closed -> { emit(ExecEvent.Log("info", "closed: ${s.reason} — ${s.detail}")); emit(ExecEvent.Completed) }
-                    is SseSignal.Failed -> emit(ExecEvent.Failed(s.error, s.cause, s.tls))
+                    is SseSignal.Failed -> emit(ExecEvent.Failed(s.error, s.cause, s.tls, s.exchanges))
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {

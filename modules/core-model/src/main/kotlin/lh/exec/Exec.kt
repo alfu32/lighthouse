@@ -33,9 +33,60 @@ data class HttpResponse(
      * followed by these trailers, so the response headers alone are `headers.dropLast(trailers.size)` ([headersOnly]).
      */
     val trailers: List<Pair<String, String>> = emptyList(),
+    /**
+     * What actually went on the wire for this send: one [Exchange] per network exchange (every redirect hop, every Digest / NTLM
+     * challenge round), in order. The engine delivers it raw; the runner delivers it with secrets masked.
+     */
+    val exchanges: List<Exchange> = emptyList(),
 ) {
     /** [headers] without the [trailers] appended at its end. */
     val headersOnly: List<Pair<String, String>> get() = if (trailers.isEmpty()) headers else headers.dropLast(trailers.size)
+}
+
+/** The request of one network exchange as it left the client: engine-added headers and cookies included, in wire order. */
+data class SentRequest(
+    val method: String,
+    /** Full URL including the query. */
+    val url: String,
+    /** `HTTP/1.1`, `HTTP/2`, ... */
+    val httpVersion: String,
+    val headers: List<Pair<String, String>>,
+    /** The first [Exchanges.BODY_CAP] bytes of the body as written (multipart file parts replaced by `<N bytes of name>` markers). */
+    val body: ByteArray = ByteArray(0),
+    /** Size of the body in bytes as sent (the real size, also when [body] is cut or file contents were replaced by markers). */
+    val bodySize: Long = 0,
+    val bodyTruncated: Boolean = false,
+    /** The proxy this exchange went through (`host:port`), when one was used. */
+    val via: String? = null,
+) {
+    override fun equals(other: Any?): Boolean = other is SentRequest && method == other.method && url == other.url && httpVersion == other.httpVersion &&
+        headers == other.headers && body.contentEquals(other.body) && bodySize == other.bodySize && bodyTruncated == other.bodyTruncated && via == other.via
+    override fun hashCode(): Int = (method + url + headers).hashCode() * 31 + body.contentHashCode()
+}
+
+/** Status line and headers of the response of one exchange (the body is not part of it). */
+data class ReceivedHead(val httpVersion: String, val status: Int, val statusText: String, val headers: List<Pair<String, String>>)
+
+/**
+ * One request/response round trip on the wire. [response] is null when the request went out but no response head came back
+ * (timeout, connection reset); [error] then says why.
+ */
+data class Exchange(
+    val index: Int,
+    val request: SentRequest,
+    val response: ReceivedHead? = null,
+    val error: String? = null,
+    /**
+     * The same exchange before masking. Set only by a runner asked to keep it (`RunOptions.keepUnmaskedExchanges`): the desktop's
+     * "Reveal secrets". Reports, scripts and the CLI never read it.
+     */
+    val unmasked: Exchange? = null,
+)
+
+object Exchanges {
+    const val BODY_CAP = 1024 * 1024
+    /** Multipart file parts and file bodies up to this size are shown as sent; larger ones become a `<N bytes of name>` marker. */
+    const val FILE_INLINE_CAP = 4096
 }
 
 data class Timings(val dnsMs: Long = 0, val connectMs: Long = 0, val tlsMs: Long = 0, val ttfbMs: Long = 0, val totalMs: Long = 0)
@@ -57,6 +108,8 @@ sealed interface ExecEvent {
         val cause: Throwable? = null,
         /** Set when the failure was a certificate/trust problem (see [TlsFailure]). */
         val tls: TlsFailure? = null,
+        /** The exchanges that did go out before the failure (empty: the request was never sent). */
+        val exchanges: List<Exchange> = emptyList(),
     ) : ExecEvent
     data object Completed : ExecEvent
 }

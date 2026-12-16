@@ -96,6 +96,10 @@ Options:
   --no-system-trust-store         do not use the operating system's certificate store
   --require-tls-verify            refuse to run (exit 3) when certificate verification is disabled for any
                                   request
+  -v, --verbose                   print every sent request and response head to stderr, curl style (> and <
+                                  prefixes; secrets masked)
+  --report-bodies                 JSON report: include the (masked) request body of every sent exchange;
+                                  headers are always included
   --compat=<text>                 script shims: auto (detect pm./bru. use), none, all, pm, bru
   --keepass=<path>                KeePass database (.kdbx) resolving {{kp:Group/Entry#Field}} (repeatable);
                                   unlock with LH_KEEPASS_PASSWORD, --keepass-password-file or

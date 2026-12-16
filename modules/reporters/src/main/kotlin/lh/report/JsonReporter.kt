@@ -13,7 +13,7 @@ import kotlinx.serialization.json.put
  * Stable machine-readable report (`--json`). The schema is `lh/report/report.schema.json` (bundled);
  * `schemaVersion` changes only with breaking changes (NFR-11).
  */
-class JsonReporter(private val pretty: Boolean = true) : Reporter {
+class JsonReporter(private val pretty: Boolean = true, private val includeBodies: Boolean = false) : Reporter {
     override val id = "json"
     override val fileExtension = "json"
     private val json = Json { prettyPrint = pretty; prettyPrintIndent = "  " }
@@ -46,6 +46,7 @@ class JsonReporter(private val pretty: Boolean = true) : Reporter {
                 })
                 put("logs", JsonArray(i.logs.map(::JsonPrimitive)))
                 put("tlsVerifyDisabled", i.tlsVerifyDisabled)
+                if (i.exchanges.isNotEmpty()) put("exchanges", JsonArray(i.exchanges.map(::exchange)))
                 if (i.messagesIn + i.messagesOut > 0) {
                     put("messagesIn", i.messagesIn); put("messagesOut", i.messagesOut)
                     put("messages", buildJsonArray {
@@ -59,6 +60,22 @@ class JsonReporter(private val pretty: Boolean = true) : Reporter {
                 }
             }
         }))
+    }
+
+    private fun headers(h: List<Pair<String, String>>) = buildJsonArray { h.forEach { (k, v) -> add(buildJsonObject { put("name", k); put("value", v) }) } }
+
+    /** Headers always; bodies only when the reporter was created with `includeBodies` (`--report-bodies`). Values are already masked by the runner. */
+    private fun exchange(x: lh.exec.Exchange): JsonObject = buildJsonObject {
+        put("index", x.index)
+        put("request", buildJsonObject {
+            val q = x.request
+            put("method", q.method); put("url", q.url); put("httpVersion", q.httpVersion); put("headers", headers(q.headers))
+            put("bodySize", q.bodySize); put("bodyTruncated", q.bodyTruncated)
+            if (q.via != null) put("via", q.via)
+            if (includeBodies && q.body.isNotEmpty()) put("body", String(q.body, Charsets.UTF_8))
+        })
+        put("response", x.response?.let { h -> buildJsonObject { put("httpVersion", h.httpVersion); put("status", h.status); put("statusText", h.statusText); put("headers", headers(h.headers)) } } ?: JsonNull)
+        put("error", x.error?.let(::JsonPrimitive) ?: JsonNull)
     }
 
     override fun render(report: RunReport): String = json.encodeToString(JsonObject.serializer(), toJson(report))

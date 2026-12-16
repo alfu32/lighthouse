@@ -17,7 +17,8 @@ import javax.swing.UIManager
 object Themes {
     @Volatile var dark = false
         private set
-    @Volatile var fontSize = 13
+    const val DEFAULT_FONT_SIZE = 13
+    @Volatile var fontSize = DEFAULT_FONT_SIZE
         private set
 
     private val editors: MutableSet<CodeEditor> = Collections.newSetFromMap(WeakHashMap())
@@ -32,6 +33,9 @@ object Themes {
 
     fun palette(): EditorPalette = if (dark) EditorPalette.dark() else EditorPalette.light()
 
+    /** Wired by the main window: Ctrl+= / Ctrl+- / Ctrl+0 and Ctrl+wheel in any code editor change the same app-wide editor text size as the View menu. */
+    @Volatile var zoomHandler: ((Int) -> Unit)? = null
+
     fun setFontSize(size: Int) {
         fontSize = size.coerceIn(9, 28)
         val f = EditorFonts.code(fontSize.toFloat())
@@ -45,6 +49,7 @@ object Themes {
         e.setReadOnly(readOnly)
         e.setEditorPalette(palette())
         e.setEditorFont(EditorFonts.code(fontSize.toFloat()))
+        e.onZoomRequested = { d -> val delta = if (d == 0) DEFAULT_FONT_SIZE - fontSize else d; zoomHandler?.invoke(delta) ?: setFontSize(fontSize + delta) }
         e.preferredSize = java.awt.Dimension(200, 120)
         editors += e
         return e

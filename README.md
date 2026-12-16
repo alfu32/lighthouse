@@ -8,7 +8,7 @@ An API client IDE in Kotlin: collections as local files in Git, scripts on Quick
 - **One file to run:** `java -jar lighthouse-<version>-all.jar` opens the desktop app; with arguments it is the `lh` command line (`java -jar lighthouse-<version>-all.jar run ./collection`). Needs Java 24 or newer.
 - **Downloads and release notes:** see [Releases](../../releases).
 
-Documentation is under [`docs/`](docs): [CLI](docs/cli.md), [protocols](docs/protocols.md), [TLS trust](docs/tls.md), [auth](docs/auth.md), [mocks](docs/mock.md), [code generation](docs/codegen.md), [negotiation sessions](docs/negotiation.md), [AI and MCP](docs/ai-mcp.md), [packaging](docs/packaging.md).
+Documentation is under [`docs/`](docs): [CLI](docs/cli.md), [protocols](docs/protocols.md), [TLS trust](docs/tls.md), [auth](docs/auth.md), [mocks](docs/mock.md), [code generation](docs/codegen.md), [editor keyboard shortcuts](docs/editor-keys.md), [negotiation sessions](docs/negotiation.md), [AI and MCP](docs/ai-mcp.md), [packaging](docs/packaging.md).
 
 ## Build
 

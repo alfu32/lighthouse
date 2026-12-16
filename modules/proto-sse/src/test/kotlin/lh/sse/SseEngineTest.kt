@@ -97,6 +97,20 @@ class SseEngineTest {
         assertTrue(evs.none { it is ExecEvent.Failed })
     }
 
+    @Test fun handshakeIsReportedAsSentOnTheResponseAndOnAFailedStatus() {
+        val got = CopyOnWriteArrayList<String>()
+        route("/ex") { ex -> got += ex.requestHeaders.entries.joinToString("|") { "${it.key.lowercase()}=${it.value.first()}" }; ex.sse(); ex.emit("data: x\n\n") }
+        route("/nope") { ex -> ex.sendResponseHeaders(403, -1) }
+        val ok = run(spec("/ex") { copy(autoReconnect = false, headers = listOf(KeyValue("X-Mine", "1"))) }).filterIsInstance<ExecEvent.Response>().single().response
+        val x = ok.exchanges.single()
+        assertEquals("GET", x.request.method); assertEquals(200, x.response!!.status)
+        assertTrue(x.request.headers.any { it.first == "X-Mine" && it.second == "1" })
+        assertTrue(x.request.headers.any { it.first == "Host" }, "engine-added headers are included: ${x.request.headers}")
+        assertTrue(x.request.headers.any { it.first.equals("Accept", true) && it.second.contains("text/event-stream") })
+        val failed = run(spec("/nope") { copy(autoReconnect = false) }).filterIsInstance<ExecEvent.Failed>().single()
+        assertEquals(403, failed.exchanges.single().response!!.status)
+    }
+
     @Test fun chunksSplitMidLineAndMidUtf8() {
         route("/split") { ex ->
             ex.sse()

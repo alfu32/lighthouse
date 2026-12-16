@@ -23,6 +23,24 @@ class LhApiTest {
 
     private fun ScriptOutcome.assertOk(): ScriptOutcome { assertTrue(ok, "script failed: $error | console=$console | unhandled=$unhandledErrors"); return this }
 
+    @Test fun requestSentExposesTheWireHeadersOfTheFinalHop() {
+        val req = RequestView(
+            name = "n", method = "GET", url = "https://api.example.com/x", headers = listOf(HeaderEntry("Accept", "*/*")),
+            sent = SentView("GET", "https://api.example.com/x?k=1", "HTTP/1.1", listOf(HeaderEntry("Accept", "*/*"), HeaderEntry("Host", "api.example.com"), HeaderEntry("Cookie", "****"))),
+        )
+        val o = run("""
+            lh.test('sent', () => {
+              lh.expect(lh.request.sent.url).to.equal('https://api.example.com/x?k=1');
+              lh.expect(lh.request.sent.httpVersion).to.equal('HTTP/1.1');
+              lh.expect(lh.request.sent.headers.get('host')).to.equal('api.example.com');
+              lh.expect(lh.request.sent.headers.get('cookie')).to.equal('****');
+              lh.expect(lh.request.headers.has('host')).to.equal(false);
+            });
+        """, Fixtures.post(req = req)).assertOk()
+        assertTrue(o.tests.single().passed, o.tests.single().error.orEmpty())
+        assertNull(run("lh.test('none', () => lh.expect(lh.request.sent).to.equal(undefined));").tests.single().error)
+    }
+
     // ------------------------------------------------------------------ tests
     @Test fun passingAndFailingTestsAreRecordedInOrderWithMessages() {
         val o = run("""

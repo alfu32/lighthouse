@@ -48,6 +48,8 @@ data class ItemResult(
     val messagesOut: Int = 0,
     /** The request was sent with TLS certificate verification switched off (FR-TLS-07). */
     val tlsVerifyDisabled: Boolean = false,
+    /** What went on the wire (every hop and challenge round), secrets masked; empty for protocols without an HTTP exchange. Never carries the unmasked twins. */
+    val exchanges: List<lh.exec.Exchange> = emptyList(),
 ) {
     val passed: Boolean get() = error == null && tests.all { it.passed }
     val failedTests: Int get() = tests.count { !it.passed }
@@ -80,12 +82,13 @@ object ReportCollector {
         val tests = mutableListOf<TestCase>(); val logs = mutableListOf<String>()
         val messages = mutableListOf<StreamMessage>(); var messagesIn = 0; var messagesOut = 0
         var tlsOff = false
+        var exchanges: List<lh.exec.Exchange> = emptyList()
         events.catch { error = error ?: (it.message ?: it::class.simpleName) }.collect { e ->
             when (e) {
-                is ExecEvent.Response -> { status = e.response.status; statusText = e.response.statusText; dur = e.response.timings.totalMs; size = e.response.sizeBytes }
+                is ExecEvent.Response -> { status = e.response.status; statusText = e.response.statusText; dur = e.response.timings.totalMs; size = e.response.sizeBytes; exchanges = e.response.exchanges.map { it.copy(unmasked = null) } }
                 is ExecEvent.TestResult -> tests += TestCase(e.name, e.passed, e.message)
                 is ExecEvent.Log -> { logs += "[${e.level}] ${e.text}"; if (e.text == lh.model.TlsPolicy.VERIFY_DISABLED_WARNING) tlsOff = true }
-                is ExecEvent.Failed -> error = e.error
+                is ExecEvent.Failed -> { error = e.error; if (e.exchanges.isNotEmpty()) exchanges = e.exchanges.map { it.copy(unmasked = null) } }
                 is ExecEvent.Message -> {
                     if (e.direction == Direction.IN) messagesIn++ else messagesOut++
                     if (messages.size < StreamMessage.MAX_KEPT) messages += streamMessage(e)
@@ -93,7 +96,7 @@ object ReportCollector {
                 else -> {}
             }
         }
-        return ItemResult(name, folder, iteration, status, statusText, dur, size, tests, error, logs, messages, messagesIn, messagesOut, tlsOff)
+        return ItemResult(name, folder, iteration, status, statusText, dur, size, tests, error, logs, messages, messagesIn, messagesOut, tlsOff, exchanges)
     }
 
     private fun streamMessage(e: ExecEvent.Message): StreamMessage {

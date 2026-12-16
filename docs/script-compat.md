@@ -53,6 +53,13 @@ Semantics:
 - **Secrets.** `{ secret: true }` marks a write; secret values are redacted from reports and logs, and an overwrite keeps the flag.
 - **Untrusted collections** run no scripts, so they never reach this API.
 
+## The request as sent
+
+* `lh.request.sent` (post-response and test scripts of HTTP-based requests): the final network exchange as it went on the wire,
+  `{ method, url, httpVersion, headers }` with `headers` a header list (`get`, `getAll`, `has`, `all`). It includes what the engine
+  adds (`Host`, `Content-Length`, `User-Agent`, cookies) and is masked like the console. `lh.request.headers` / `pm.request.headers`
+  keep the configured request, as in Postman; undefined before the request is sent.
+
 ## Streams and AI conversations
 
 * `lh.response.frames` (post-response and test scripts of streaming protocols: WebSocket, SSE, MQTT, Socket.IO, GraphQL

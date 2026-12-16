@@ -352,6 +352,7 @@ class AppController(
             var response: HttpResponse? = null
             var failure: String? = null
             var tlsFailure: lh.exec.TlsFailure? = null
+            var failedExchanges: List<lh.exec.Exchange> = emptyList()
             var itemTests: List<TestCase> = emptyList()
             var itemLogs: List<String> = emptyList()
             val notes = mutableListOf<String>()
@@ -372,14 +373,14 @@ class AppController(
                 val options = RunOptions(
                     environmentName = envName, vars = sessionVars.runtime(), globals = sessionVars.globals(),
                     scriptsTrusted = trusted && scripts.available, secretProviders = secrets.providers(root),
-                    tlsApp = tls.appLayer(),
+                    tlsApp = tls.appLayer(), keepUnmaskedExchanges = true,
                 )
                 val runner = Runner(engines, scripts.hooks { call, outcome -> sessionVars.record(rootKey, envName, call, outcome) }, AuthApplier(oauth.runtime(oauthKey(root))))
                 runner.run(Plan(collection, listOf(item)), environment, options) { ev ->
                     when (ev) {
                         is RunEvent.Exec -> when (val x = ev.event) {
                             is ExecEvent.Response -> { response = x.response; if (tab.draft.protocol == "session") sessionVars.recordSessionExports(x.response.headers) }
-                            is ExecEvent.Failed -> { failure = x.error; tlsFailure = x.tls ?: tls.failureOf(x.cause) ?: tlsFailure }
+                            is ExecEvent.Failed -> { failure = x.error; tlsFailure = x.tls ?: tls.failureOf(x.cause) ?: tlsFailure; failedExchanges = x.exchanges }
                             is ExecEvent.Message -> tab.appendLive(x)
                             else -> Unit
                         }
@@ -398,10 +399,10 @@ class AppController(
             val tests = itemTests
             if (r != null) {
                 val shownTests = if (failure != null) tests + TestCase("Script or assertion error", false, failure) else tests
-                tab.setResponse(ResponseState.Done(ResponseViews.from(r, notes + itemLogs), prepared, shownTests))
+                tab.setResponse(ResponseState.Done(ResponseViews.from(r, notes + itemLogs + SentRequestView(r.exchanges).consoleLines()), prepared, shownTests, r.exchanges))
                 history.record(tab.draft, r.status, r.timings.totalMs, tab.collectionRoot?.toString())
             } else {
-                tab.setResponse(ResponseState.Failed(failure ?: "No response", prepared, tlsFailure))
+                tab.setResponse(ResponseState.Failed(failure ?: "No response", prepared, tlsFailure, failedExchanges))
                 history.record(tab.draft, null, null, tab.collectionRoot?.toString())
             }
         }

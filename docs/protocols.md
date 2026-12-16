@@ -518,6 +518,32 @@ assertions:
 - TLS (`mqtts://`, `wss://`) follows the same trust settings as every other protocol. Collection headers and auth apply
   only to the WebSocket upgrade of `ws://` and `wss://` brokers.
 
+## What was actually sent
+
+The request you edit is the app's intent. The wire request also has headers the engine adds (`Host`, `Content-Length`,
+`User-Agent`, `Accept-Encoding`, cookies from the jar), and redirects and Digest/NTLM challenges send more requests. Every
+send therefore records each network exchange: method, full URL, HTTP version, the header list in wire order, the body (the
+first 1 MiB; multipart file parts and file bodies above 4 KiB appear as `<N bytes of name>`) and the response status line and
+headers of the same hop. It is on the response as `exchanges` and works for HTTP, GraphQL and SOAP requests, the WebSocket
+upgrade, the SSE handshake and AI requests.
+
+- **Desktop.** The **Request** tab of the response panel shows it as raw HTTP text (`POST /p?x=1 HTTP/1.1`, headers, blank
+  line, body, then the response head). With several hops a selector lists them (`1: POST /a -> 302`, `2: GET /b -> 200`, or
+  all stacked). **Copy**, **Copy as curl** (the sent values) and **Reveal secrets** are in the bar. A failed send keeps the
+  tab when the request went out (a timeout after the headers were written) and says "The request was not sent." with the
+  reason when it never left (DNS, TLS trust, validation). The Console tab has one line per hop.
+- **Secrets.** Secret variables, resolved auth secrets (Authorization, Proxy-Authorization, Cookie, API-key headers and
+  query parameters, passwords in bodies) are masked as `****`. "Reveal secrets" shows the originals; it is per response and
+  off again for every new one. Everything outside the desktop view stays masked.
+- **CLI.** `lh run -v` prints every sent request and response head curl style (`> ` and `< ` lines) to stderr. The JSON
+  report (`--reporter json`) has `exchanges` per item with headers; `--report-bodies` adds the (masked) request bodies.
+- **Scripts.** Post-response and test scripts read `lh.request.sent` (`method`, `url`, `httpVersion`, `headers` of the final
+  hop, secrets masked). `lh.request.headers` stays what you configured.
+
+Not covered: MCP, Socket.IO, MQTT, gRPC and raw sockets have no HTTP exchange to show (the tab is disabled), and the
+proxy `CONNECT` request is not visible to the HTTP client (the proxy appears as `via`). The AI request is masked inside
+the engine, so "Reveal secrets" cannot show its provider key, and a WebSocket upgrade is rebuilt from the response (no body).
+
 ## A request file that cannot be read
 
 The IDE opens a collection even when one file is malformed. `lh run` runs the readable requests but prints

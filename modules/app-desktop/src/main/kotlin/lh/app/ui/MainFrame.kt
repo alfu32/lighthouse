@@ -181,6 +181,8 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         }
         addWindowListener(object : WindowAdapter() { override fun windowClosing(e: WindowEvent) { exit() } })
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher { e -> handleKey(e) }
+        TextFieldMenus.install()
+        Themes.zoomHandler = { delta -> zoom(delta) }
     }
 
     // ---- layout pieces --------------------------------------------------------------------
@@ -298,6 +300,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
             add(item("Command palette…", "ctrl K") { palette() })
         })
         add(JMenu("Help").apply {
+            add(item("Keyboard shortcuts") { KeyboardShortcutsDialog.show(this@MainFrame) })
             add(item("About Lighthouse") {
                 JOptionPane.showMessageDialog(this@MainFrame, "Lighthouse ${lh.app.AppVersion.current()}\nAPI client IDE: files, Git, scripts, mocks.\nDesktop shell (preview).", "About", JOptionPane.INFORMATION_MESSAGE, AppIcon.icon(64))
             })
@@ -477,8 +480,9 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         if (e.id != KeyEvent.KEY_PRESSED || !e.isControlDown && !e.isMetaDown) return false
         if (KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow !== this) return false
         when (e.keyCode) {
-            KeyEvent.VK_K -> palette()
-            KeyEvent.VK_ENTER -> sendActive()
+            // the editor's own Ctrl+Shift+K (delete line), Shift/Ctrl+Shift/Ctrl+Alt+Enter (new line) are not app shortcuts
+            KeyEvent.VK_K -> if (e.isShiftDown || e.isAltDown) return false else palette()
+            KeyEvent.VK_ENTER -> if (e.isShiftDown || e.isAltDown) return false else sendActive()
             KeyEvent.VK_S -> saveActive()
             KeyEvent.VK_N -> newRequest()
             KeyEvent.VK_W -> closeSelected()

@@ -73,7 +73,7 @@ internal class RequestFactory(private val cfg: HttpEngineConfig, private val spe
                 if (p.filePath != null) {
                     val f = Path.of(p.filePath)
                     if (!Files.isRegularFile(f)) throw IOException("File not found: ${p.filePath}")
-                    addPart(MultipartBody.Part.createFormData(p.name, f.fileName.toString(), f.toFile().asRequestBody(ct ?: "application/octet-stream".toMediaTypeOrNull())))
+                    addPart(MultipartBody.Part.createFormData(p.name, f.fileName.toString(), FileBody(f.toFile().asRequestBody(ct ?: "application/octet-stream".toMediaTypeOrNull()), f.fileName.toString())))
                 } else {
                     addPart(MultipartBody.Part.createFormData(p.name, null, (p.value ?: "").toRequestBody(ct)))
                 }
@@ -82,13 +82,13 @@ internal class RequestFactory(private val cfg: HttpEngineConfig, private val spe
         is Body.File -> {
             val f = Path.of(b.path)
             if (!Files.isRegularFile(f)) throw IOException("File not found: ${b.path}")
-            f.toFile().asRequestBody(mediaType("application/octet-stream"))
+            FileBody(f.toFile().asRequestBody(mediaType("application/octet-stream")), f.fileName.toString())
         }
     }
 
-    fun build(url: HttpUrl, method: String, body: RequestBody?, headers: Headers, collector: TimingCollector): Request =
+    fun build(url: HttpUrl, method: String, body: RequestBody?, headers: Headers, collector: TimingCollector, log: ExchangeLog): Request =
         Request.Builder().url(url).headers(headers).method(method, body)
-            .tag(TimingCollector::class.java, collector).build()
+            .tag(TimingCollector::class.java, collector).tag(ExchangeLog::class.java, log).build()
 }
 
 private val BODY_REQUIRED = setOf("POST", "PUT", "PATCH", "PROPPATCH", "REPORT")

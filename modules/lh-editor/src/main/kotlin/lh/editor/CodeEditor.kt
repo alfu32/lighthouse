@@ -19,7 +19,9 @@ import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.awt.event.MouseMotionAdapter
 import java.awt.event.MouseWheelEvent
+import javax.swing.JMenuItem
 import javax.swing.JPanel
+import javax.swing.JPopupMenu
 import javax.swing.SwingUtilities
 import java.nio.file.Files
 import java.nio.file.Path
@@ -155,8 +157,10 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
 
     init {
         buffer.listener = { splice -> onBufferSplice(splice) }
+        layout = null
         isFocusable = true
         focusTraversalKeysEnabled = false
+        addComponentListener(object : java.awt.event.ComponentAdapter() { override fun componentResized(e: java.awt.event.ComponentEvent) { layoutOverlays() } })
         background = palette.background
         foreground = palette.defaultText
         preferredSize = Dimension(900, 520)
@@ -170,8 +174,18 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
             override fun mousePressed(e: MouseEvent) {
                 requestFocusInWindow()
                 clearHover()
+                popupGestureShown = false
+                if (e.isPopupTrigger) {
+                    showContextMenuAt(e.point)
+                    popupGestureShown = true
+                    e.consume()
+                    return
+                }
+                if (e.button != MouseEvent.BUTTON1) return
                 mouseDown = true
-                if (onVariableActivated != null && (e.modifiersEx and menuMask) != 0 && e.button == MouseEvent.BUTTON1 && activateVariableAt(e.point, VariableTrigger.Click)) {
+                dragMode = DragMode.CHAR
+                boxAnchor = null
+                if (onVariableActivated != null && (e.modifiersEx and menuMask) != 0 && activateVariableAt(e.point, VariableTrigger.Click)) {
                     e.consume()
                     return
                 }
@@ -190,15 +204,27 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
                     return
                 }
                 val pos = positionAt(e.point)
-                if (e.isAltDown) {
+                if (e.isAltDown && e.isShiftDown) {
+                    boxAnchor = pos
+                    cursors.clear()
+                    cursors += CaretState(pos)
+                } else if (e.isAltDown) {
                     toggleCursor(pos)
-                } else if (e.clickCount >= 2) {
-                    selectWordAt(pos)
-                } else if (e.isShiftDown) {
+                } else if (e.isShiftDown && e.clickCount < 2) {
                     cursorStates().forEach { state ->
                         if (state.anchor == null) state.anchor = state.caret
                         state.caret = pos
                     }
+                } else if (e.clickCount == 2) {
+                    selectWordAt(pos)
+                    dragMode = DragMode.WORD
+                    dragAnchorStart = selectionRange()?.first ?: pos
+                    dragAnchorEnd = selectionRange()?.second ?: pos
+                } else if (e.clickCount >= 3) {
+                    selectLineAt(pos.line)
+                    dragMode = DragMode.LINE
+                    dragAnchorStart = BufferPosition(pos.line, 0)
+                    dragAnchorEnd = lineEndExclusive(pos.line)
                 } else {
                     cursors.clear()
                     cursors += CaretState(pos)
@@ -209,7 +235,12 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
             }
 
             override fun mouseReleased(e: MouseEvent) {
+                if (e.isPopupTrigger && !popupGestureShown) {
+                    showContextMenuAt(e.point)
+                    e.consume()
+                }
                 mouseDown = false
+                dragTimer.stop()
                 scrollbarDragOffset = -1
                 notifyCursor()
             }
@@ -221,14 +252,11 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
                     dragScrollbar(e.y)
                     return
                 }
-                val pos = positionAt(e.point)
-                cursorStates().forEach { state ->
-                    if (state.anchor == null) state.anchor = state.caret
-                    state.caret = pos
-                }
-                ensureCaretVisible()
-                notifyCursor()
-                repaint()
+                if (!SwingUtilities.isLeftMouseButton(e)) return
+                lastDragPoint = e.point
+                dragTo(e.point)
+                val outside = e.y < pinnedHeaderHeight(getFontMetrics(editorFont)) || e.y > height
+                if (outside) dragTimer.start() else dragTimer.stop()
             }
 
             override fun mouseMoved(e: MouseEvent) {
@@ -252,6 +280,11 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
             }
         })
         addMouseWheelListener { e: MouseWheelEvent ->
+            if ((e.modifiersEx and menuMask) != 0) {
+                zoom(if (e.wheelRotation < 0 || e.preciseWheelRotation < 0) 1 else -1)
+                e.consume()
+                return@addMouseWheelListener
+            }
             if (completionItems.isNotEmpty()) {
                 scrollCompletions((e.preciseWheelRotation * 3).toInt())
                 e.consume()
@@ -374,6 +407,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     fun commandPaste() = pasteClipboard()
 
     fun setEditorFont(font: Font) {
+        baseFont = font
         editorFont = font
         revalidate()
         repaint()
@@ -464,111 +498,17 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     private fun handleKeyPressed(e: KeyEvent) {
         cursorVisible = true
         clearHover()
-        if (completionItems.isNotEmpty() && handleCompletionKey(e)) return
-        val menu = (e.modifiersEx and menuMask) != 0
-        val shift = e.isShiftDown
-        if (onVariableActivated != null &&
-            ((e.keyCode == KeyEvent.VK_SPACE && shift && (menu || e.isControlDown)) || (e.keyCode == KeyEvent.VK_ENTER && e.isAltDown && !shift)) &&
-            activateVariableAtCaret()
-        ) {
-            e.consume()
-            return
-        }
-
-        if (menu) {
-            when (e.keyCode) {
-                KeyEvent.VK_A -> {
-                    selectAll()
-                    e.consume()
-                    return
-                }
-                KeyEvent.VK_C -> {
-                    copySelection()
-                    e.consume()
-                    return
-                }
-                KeyEvent.VK_X -> {
-                    cutSelection()
-                    e.consume()
-                    return
-                }
-                KeyEvent.VK_V -> {
-                    pasteClipboard()
-                    e.consume()
-                    return
-                }
-                KeyEvent.VK_Z -> {
-                    if (e.isShiftDown) {
-                        onRedoRequested?.invoke() ?: redo()
-                    } else {
-                        onUndoRequested?.invoke() ?: undo()
-                    }
-                    e.consume()
-                    return
-                }
-                KeyEvent.VK_Y -> {
-                    onRedoRequested?.invoke() ?: redo()
-                    e.consume()
-                    return
-                }
-                KeyEvent.VK_F, KeyEvent.VK_H -> {
-                    if (onFindRequested != null) {
-                        onFindRequested?.invoke()
-                        e.consume()
-                        return
-                    }
-                }
-                KeyEvent.VK_SPACE -> {
-                    requestCompletions()
-                    e.consume()
-                    return
-                }
+        if (completionItems.isNotEmpty()) {
+            val popup = EditorKeymap.match(e, macKeys, KeyContext.POPUP)
+            if (popup != null) {
+                runPopupAction(popup.action)
+                repaint()
+                e.consume()
+                return
             }
         }
-
-        if (e.isAltDown && e.keyCode == KeyEvent.VK_UP) {
-            addAdjacentCursors(-1)
-            e.consume()
-            return
-        }
-        if (e.isAltDown && e.keyCode == KeyEvent.VK_DOWN) {
-            addAdjacentCursors(1)
-            e.consume()
-            return
-        }
-
-        when (e.keyCode) {
-            KeyEvent.VK_LEFT -> moveHorizontal(-1, shift, e.isControlDown)
-            KeyEvent.VK_RIGHT -> moveHorizontal(1, shift, e.isControlDown)
-            KeyEvent.VK_UP -> moveVertical(-1, shift)
-            KeyEvent.VK_DOWN -> moveVertical(1, shift)
-            KeyEvent.VK_HOME -> moveToLineBoundary(start = true, expand = shift)
-            KeyEvent.VK_END -> moveToLineBoundary(start = false, expand = shift)
-            KeyEvent.VK_PAGE_UP -> moveVertical(-visibleRowCount(), shift)
-            KeyEvent.VK_PAGE_DOWN -> moveVertical(visibleRowCount(), shift)
-            KeyEvent.VK_TAB -> {
-                if (selectionRanges().isNotEmpty()) {
-                    edit {
-                        if (shift) dedentSelectedLines() else indentSelectedLines()
-                    }
-                } else if (shift) {
-                    edit { dedentCurrentLine() }
-                } else {
-                    edit { insertTextAtCursors(" ".repeat(EditorSettings.indentSpaces)) }
-                }
-            }
-            KeyEvent.VK_BACK_SPACE -> {
-                if (e.isControlDown) edit { deleteWordBackward() } else edit(EditKind.DELETING) { deleteBackward() }
-            }
-            KeyEvent.VK_DELETE -> {
-                if (e.isControlDown) edit { deleteWordForward() } else edit(EditKind.DELETING) { deleteForward() }
-            }
-            KeyEvent.VK_F3 -> if (shift) findPrevious() else findNext()
-            KeyEvent.VK_ENTER -> edit { insertTextAtCursors("\n") }
-            KeyEvent.VK_ESCAPE -> hideCompletions()
-            else -> return
-        }
-        e.consume()
+        val binding = EditorKeymap.match(e, macKeys) ?: return
+        if (runAction(binding.action, binding.extend)) e.consume()
     }
 
     private fun handleKeyTyped(e: KeyEvent) {
@@ -577,37 +517,549 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         if (char == KeyEvent.CHAR_UNDEFINED || char < ' ' || char == '\u007f') return
         cursorVisible = true
         clearHover()
-        edit(EditKind.TYPING) { insertTextAtCursors(char.toString()) }
+        edit(EditKind.TYPING) { if (overwrite) overwriteAtCursors(char.toString()) else insertTextAtCursors(char.toString()) }
         if (onVariableCompletion != null && variableCompletionContext() != null) requestCompletions()
         e.consume()
     }
 
-    private fun handleCompletionKey(e: KeyEvent): Boolean {
-        when (e.keyCode) {
-            KeyEvent.VK_ESCAPE -> hideCompletions()
-            KeyEvent.VK_UP -> {
-                completionIndex = (completionIndex - 1).coerceAtLeast(0)
-                ensureCompletionVisible()
+    private fun runPopupAction(action: EditorAction) {
+        when (action) {
+            EditorAction.POPUP_CLOSE -> hideCompletions()
+            EditorAction.POPUP_UP -> { completionIndex = (completionIndex - 1).coerceAtLeast(0); ensureCompletionVisible() }
+            EditorAction.POPUP_DOWN -> { completionIndex = (completionIndex + 1).coerceAtMost(completionItems.lastIndex); ensureCompletionVisible() }
+            EditorAction.POPUP_PAGE_UP -> { completionIndex = (completionIndex - visibleCompletionRows()).coerceAtLeast(0); ensureCompletionVisible() }
+            EditorAction.POPUP_PAGE_DOWN -> { completionIndex = (completionIndex + visibleCompletionRows()).coerceAtMost(completionItems.lastIndex); ensureCompletionVisible() }
+            EditorAction.POPUP_ACCEPT -> applyCompletion(completionItems[completionIndex])
+            else -> Unit
+        }
+    }
+
+    /** Runs one keymap action. Returns false when the key should keep its default meaning (not consumed). */
+    private fun runAction(a: EditorAction, extend: Boolean): Boolean {
+        if (a != EditorAction.COMPLETE && a != EditorAction.INSPECT_VARIABLE) hideCompletions()
+        when (a) {
+            EditorAction.MOVE_LEFT -> moveHorizontal(-1, extend, false)
+            EditorAction.MOVE_RIGHT -> moveHorizontal(1, extend, false)
+            EditorAction.MOVE_UP -> moveVertical(-1, extend)
+            EditorAction.MOVE_DOWN -> moveVertical(1, extend)
+            EditorAction.WORD_LEFT -> moveHorizontal(-1, extend, true)
+            EditorAction.WORD_RIGHT -> moveHorizontal(1, extend, true)
+            EditorAction.LINE_START -> moveToLineBoundary(true, extend)
+            EditorAction.LINE_END -> moveToLineBoundary(false, extend)
+            EditorAction.DOC_START -> moveCarets(extend) { BufferPosition(0, 0) }
+            EditorAction.DOC_END -> moveCarets(extend) { BufferPosition(lines.lastIndex, lines.last().length) }
+            EditorAction.PAGE_UP -> movePage(-1, extend)
+            EditorAction.PAGE_DOWN -> movePage(1, extend)
+            EditorAction.SCROLL_UP -> scrollBy(-1)
+            EditorAction.SCROLL_DOWN -> scrollBy(1)
+            EditorAction.MATCHING_BRACKET -> goToMatchingBracket()
+            EditorAction.GO_TO_LINE -> openGoToLine()
+            EditorAction.SELECT_ALL -> selectAll()
+            EditorAction.SELECT_LINE -> selectLines()
+            EditorAction.EXPAND_SELECTION -> expandSelection()
+            EditorAction.SHRINK_SELECTION -> shrinkSelection()
+            EditorAction.ADD_CURSOR_ABOVE -> addAdjacentCursors(-1)
+            EditorAction.ADD_CURSOR_BELOW -> addAdjacentCursors(1)
+            EditorAction.SELECT_NEXT_OCCURRENCE -> selectNextOccurrence()
+            EditorAction.SELECT_ALL_OCCURRENCES -> selectAllOccurrences()
+            EditorAction.ESCAPE -> return escapePressed()
+            EditorAction.DELETE_BACKWARD -> edit(EditKind.DELETING) { deleteBackward() }
+            EditorAction.DELETE_FORWARD -> edit(EditKind.DELETING) { deleteForward() }
+            EditorAction.DELETE_WORD_BACK -> edit { deleteWordBackward() }
+            EditorAction.DELETE_WORD_FORWARD -> edit { deleteWordForward() }
+            EditorAction.DELETE_TO_LINE_START -> edit { deleteToLineBoundary(start = true) }
+            EditorAction.DELETE_TO_LINE_END -> edit { deleteToLineBoundary(start = false) }
+            EditorAction.DELETE_LINE -> edit { deleteTargetLines() }
+            EditorAction.JOIN_LINES -> edit { joinLines() }
+            EditorAction.INSERT_LINE_BELOW -> edit { insertLine(below = true) }
+            EditorAction.INSERT_LINE_ABOVE -> edit { insertLine(below = false) }
+            EditorAction.MOVE_LINE_UP -> edit { moveLines(-1) }
+            EditorAction.MOVE_LINE_DOWN -> edit { moveLines(1) }
+            EditorAction.DUPLICATE_LINE_UP -> edit { duplicateLines(up = true) }
+            EditorAction.DUPLICATE_LINE_DOWN -> edit { duplicateLines(up = false) }
+            EditorAction.INDENT_LINES -> edit { indentSelectedLines() }
+            EditorAction.OUTDENT_LINES, EditorAction.SHIFT_TAB -> edit { dedentSelectedLines() }
+            EditorAction.TAB -> {
+                if (selectionRanges().isNotEmpty()) edit { indentSelectedLines() }
+                else edit { insertTextAtCursors(" ".repeat(EditorSettings.indentSpaces)) }
             }
-            KeyEvent.VK_DOWN -> {
-                completionIndex = (completionIndex + 1).coerceAtMost(completionItems.lastIndex)
-                ensureCompletionVisible()
-            }
-            KeyEvent.VK_PAGE_UP -> {
-                completionIndex = (completionIndex - visibleCompletionRows()).coerceAtLeast(0)
-                ensureCompletionVisible()
-            }
-            KeyEvent.VK_PAGE_DOWN -> {
-                completionIndex = (completionIndex + visibleCompletionRows()).coerceAtMost(completionItems.lastIndex)
-                ensureCompletionVisible()
-            }
-            KeyEvent.VK_ENTER, KeyEvent.VK_TAB -> applyCompletion(completionItems[completionIndex])
+            EditorAction.NEWLINE -> edit { applySelPlans(cursors.map(::newlinePlan)) }
+            EditorAction.TOGGLE_LINE_COMMENT -> toggleComment()
+            EditorAction.TOGGLE_BLOCK_COMMENT -> toggleBlockComment()
+            EditorAction.TOGGLE_CASE -> edit { toggleCase() }
+            EditorAction.COPY -> copySelection()
+            EditorAction.CUT -> cutSelection()
+            EditorAction.PASTE -> pasteClipboard()
+            EditorAction.UNDO -> onUndoRequested?.invoke() ?: undo()
+            EditorAction.REDO -> onRedoRequested?.invoke() ?: redo()
+            EditorAction.FIND -> requestFind(replace = false)
+            EditorAction.REPLACE -> requestFind(replace = true)
+            EditorAction.FIND_NEXT -> if (findCompiled == null) requestFind(false) else findNext()
+            EditorAction.FIND_PREVIOUS -> if (findCompiled == null) requestFind(false) else findPrevious()
+            EditorAction.FIND_SELECTION -> useSelectionForFind()
+            EditorAction.FOLD -> foldAtCaret(true)
+            EditorAction.UNFOLD -> foldAtCaret(false)
+            EditorAction.FOLD_ALL -> foldAll()
+            EditorAction.UNFOLD_ALL -> unfoldAll()
+            EditorAction.COMPLETE -> if (!readOnly) requestCompletions()
+            EditorAction.FORMAT -> formatDocument()
+            EditorAction.INSPECT_VARIABLE -> return onVariableActivated != null && activateVariableAtCaret()
+            EditorAction.ZOOM_IN -> zoom(1)
+            EditorAction.ZOOM_OUT -> zoom(-1)
+            EditorAction.ZOOM_RESET -> zoom(0)
+            EditorAction.CONTEXT_MENU -> showContextMenuAt(caretPoint(), moveCaret = false)
+            EditorAction.TOGGLE_OVERWRITE -> { overwrite = !overwrite; repaint() }
             else -> return false
         }
-        repaint()
-        e.consume()
         return true
     }
+
+    private fun scrollBy(rows: Int) {
+        scrollVisualRow = (scrollVisualRow + rows).coerceIn(0, maxScrollVisualRow())
+        repaint()
+    }
+
+    private fun escapePressed(): Boolean {
+        val bar = openOverlay()
+        return when {
+            completionItems.isNotEmpty() -> { hideCompletions(); repaint(); true }
+            bar != null -> { closeOverlays(); true }
+            cursors.size > 1 -> { val first = cursors.first(); cursors.clear(); cursors += first; notifyCursor(); repaint(); true }
+            selectionRange() != null -> { selectionAnchor = null; notifyCursor(); repaint(); true }
+            else -> false
+        }
+    }
+
+    // ---- Insert / overwrite, line commands --------------------------------------------------------
+
+    private fun overwriteAtCursors(value: String) {
+        applyMultiTextEdit(value) { state ->
+            val range = selectionRange(state)
+            val line = lines[state.caret.line]
+            if (range != null) {
+                val start = offsetFor(range.first)
+                EditPlan(cursorIndex(state), start, offsetFor(range.second), value, start + value.length)
+            } else if (state.caret.column < line.length) {
+                val offset = offsetFor(state.caret)
+                val width = if (line[state.caret.column].isHighSurrogate() && state.caret.column + 1 < line.length) 2 else 1
+                EditPlan(cursorIndex(state), offset, offset + width, value, offset + value.length)
+            } else {
+                val offset = offsetFor(state.caret)
+                EditPlan(cursorIndex(state), offset, offset, value, offset + value.length)
+            }
+        }
+    }
+
+    private class SelPlan(val start: Int, val end: Int, val text: String, val selStart: Int, val selEnd: Int)
+
+    /**
+     * Applies non-overlapping replacements and leaves one caret per plan (selection selStart..selEnd, both given relative to
+     * the document with only that plan applied).
+     */
+    private fun applySelPlans(plans: List<SelPlan>) {
+        if (plans.isEmpty()) return
+        val asc = plans.sortedBy { it.start }
+        val shift = IntArray(asc.size)
+        var run = 0
+        for (i in asc.indices) { shift[i] = run; run += asc[i].text.length - (asc[i].end - asc[i].start) }
+        for (p in asc.asReversed()) undoLog.record(buffer.replaceRange(p.start, p.end, p.text))
+        val result = asc.mapIndexed { i, p ->
+            val caretPos = positionFromOffset(p.selEnd + shift[i])
+            val anchor = if (p.selStart != p.selEnd) positionFromOffset(p.selStart + shift[i]) else null
+            CaretState(caretPos, anchor)
+        }
+        cursors.clear()
+        cursors += result
+        normalizeCursors()
+        ensureCaretVisible()
+    }
+
+    private fun indentUnit(indent: String): String = if (indent.contains('\t')) "\t" else " ".repeat(EditorSettings.indentSpaces)
+
+    private fun newlinePlan(st: CaretState): SelPlan {
+        val range = selectionRange(st)
+        val from = range?.first ?: st.caret
+        val to = range?.second ?: st.caret
+        val line = lines[from.line]
+        val indent = LineOps.leadingWhitespace(line, from.column)
+        var text = "\n$indent"
+        var caretIn = text.length
+        if (languageId != LanguageProfiles.PLAIN && from.column > 0 && line[from.column - 1] in "{[(") {
+            val unit = indentUnit(indent)
+            val closer = when (line[from.column - 1]) { '{' -> '}'; '[' -> ']'; else -> ')' }
+            if (lines[to.line].getOrNull(to.column) == closer) {
+                text = "\n$indent$unit\n$indent"
+                caretIn = 1 + indent.length + unit.length
+            } else {
+                text = "\n$indent$unit"
+                caretIn = text.length
+            }
+        }
+        val start = offsetFor(from)
+        return SelPlan(start, offsetFor(to), text, start + caretIn, start + caretIn)
+    }
+
+    private fun lineEndOffset(line: Int): Int = lineStartOffset(line) + lines[line].length
+
+    /** Lines the line commands act on: the caret lines, or the selected lines (a selection ending at column 0 excludes that line). */
+    private fun targetLines(): List<Int> =
+        cursors.flatMap { st ->
+            val r = selectionRange(st)
+            if (r == null) listOf(st.caret.line) else {
+                val last = if (r.second.column == 0 && r.second.line > r.first.line) r.second.line - 1 else r.second.line
+                (r.first.line..last).toList()
+            }
+        }.distinct().sorted()
+
+    private fun blocksOf(sorted: List<Int>): List<IntRange> {
+        val out = ArrayList<IntRange>()
+        var start = -1
+        var prev = -1
+        for (l in sorted) {
+            if (start < 0) { start = l } else if (l != prev + 1) { out += start..prev; start = l }
+            prev = l
+        }
+        if (start >= 0) out += start..prev
+        return out
+    }
+
+    private fun deleteTargetLines() {
+        val plans = blocksOf(targetLines()).map { b ->
+            val col = cursors.firstOrNull { it.caret.line in b }?.caret?.column ?: 0
+            when {
+                b.last < lines.lastIndex -> {
+                    val s = lineStartOffset(b.first)
+                    val keep = col.coerceAtMost(lines[b.last + 1].length)
+                    SelPlan(s, lineStartOffset(b.last + 1), "", s + keep, s + keep)
+                }
+                b.first > 0 -> { val s = lineStartOffset(b.first) - 1; SelPlan(s, lineEndOffset(b.last), "", s, s) }
+                else -> SelPlan(0, lineEndOffset(b.last), "", 0, 0)
+            }
+        }
+        applySelPlans(plans)
+    }
+
+    private fun insertLine(below: Boolean) {
+        val plans = cursors.map { it.caret.line }.distinct().map { l ->
+            val indent = LineOps.leadingWhitespace(lines[l])
+            val opener = languageId != LanguageProfiles.PLAIN && lines[l].trimEnd().lastOrNull() in listOf('{', '[', '(')
+            val extra = if (below && opener) indentUnit(indent) else ""
+            if (below) {
+                val s = lineEndOffset(l)
+                SelPlan(s, s, "\n$indent$extra", s + 1 + indent.length + extra.length, s + 1 + indent.length + extra.length)
+            } else {
+                val s = lineStartOffset(l)
+                SelPlan(s, s, "$indent\n", s + indent.length, s + indent.length)
+            }
+        }
+        applySelPlans(plans)
+    }
+
+    private fun joinLines() {
+        val raw = blocksOf(targetLines()).map { if (it.first == it.last) it.first..(it.last + 1) else it }.filter { it.last <= lines.lastIndex }
+        val merged = ArrayList<IntRange>()
+        for (r in raw) if (merged.isNotEmpty() && r.first <= merged.last().last) merged[merged.lastIndex] = merged.last().first..maxOf(merged.last().last, r.last) else merged += r
+        val plans = merged.map { r ->
+            val (joined, at) = LineOps.join(r.map { lines[it] })
+            val s = lineStartOffset(r.first)
+            SelPlan(s, lineEndOffset(r.last), joined, s + at, s + at)
+        }
+        applySelPlans(plans)
+    }
+
+    private fun duplicateLines(up: Boolean) {
+        val plans = blocksOf(targetLines()).map { b ->
+            val body = b.joinToString("\n") { lines[it] }
+            val st = cursors.firstOrNull { it.caret.line in b.first..(b.last + 1) } ?: cursors.first()
+            val caretOff = offsetFor(st.caret)
+            val anchorOff = st.anchor?.let(::offsetFor)
+            if (up) {
+                val s = lineStartOffset(b.first)
+                SelPlan(s, s, "$body\n", anchorOff ?: caretOff, caretOff)
+            } else {
+                val s = lineEndOffset(b.last)
+                val text = "\n$body"
+                SelPlan(s, s, text, (anchorOff ?: caretOff) + text.length, caretOff + text.length)
+            }
+        }
+        applySelPlans(plans)
+    }
+
+    private fun moveLines(dir: Int) {
+        val blocks = blocksOf(targetLines())
+        val moved = ArrayList<IntRange>()
+        for (b in blocks) {
+            if (dir < 0 && b.first == 0) continue
+            if (dir > 0 && b.last == lines.lastIndex) continue
+            val seg = b.map { lines[it] }
+            if (dir < 0) spliceRecorded(b.first - 1, seg.size + 1, seg + lines[b.first - 1])
+            else spliceRecorded(b.first, seg.size + 1, listOf(lines[b.last + 1]) + seg)
+            moved += b
+        }
+        if (moved.isEmpty()) return
+        fun shift(p: BufferPosition, hasSelection: Boolean): BufferPosition {
+            val b = moved.firstOrNull { p.line in it || (hasSelection && p.column == 0 && p.line == it.last + 1) } ?: return p
+            return BufferPosition((p.line + dir).coerceIn(0, lines.lastIndex), p.column.coerceAtMost(lines[(p.line + dir).coerceIn(0, lines.lastIndex)].length))
+        }
+        cursors.replaceAll { st -> val sel = st.anchor != null && st.anchor != st.caret; CaretState(shift(st.caret, sel), st.anchor?.let { shift(it, sel) }) }
+        ensureCaretVisible()
+    }
+
+    private fun deleteToLineBoundary(start: Boolean) {
+        applyDeletion { state ->
+            val range = selectionRange(state)
+            val off = offsetFor(state.caret)
+            val lineStart = lineStartOffset(state.caret.line)
+            when {
+                range != null -> EditPlan(cursorIndex(state), offsetFor(range.first), offsetFor(range.second), "", offsetFor(range.first))
+                start && state.caret.column > 0 -> EditPlan(cursorIndex(state), lineStart, off, "", lineStart)
+                start && state.caret.line > 0 -> EditPlan(cursorIndex(state), off - 1, off, "", off - 1)
+                !start && state.caret.column < lines[state.caret.line].length -> EditPlan(cursorIndex(state), off, lineEndOffset(state.caret.line), "", off)
+                !start && state.caret.line < lines.lastIndex -> EditPlan(cursorIndex(state), off, off + 1, "", off)
+                else -> null
+            }
+        }
+    }
+
+    private fun toggleCase() {
+        val plans = cursors.mapNotNull { st ->
+            val range = selectionRange(st)
+            val (from, to) = if (range != null) range.first to range.second else {
+                val run = WordNav.runAt(lines[st.caret.line], st.caret.column)?.takeIf { WordNav.classOf(lines[st.caret.line][it.first]) == CharClass.WORD } ?: return@mapNotNull null
+                BufferPosition(st.caret.line, run.first) to BufferPosition(st.caret.line, run.last + 1)
+            }
+            val s = offsetFor(from)
+            val e = offsetFor(to)
+            val text = buffer.text().substring(s, e)
+            val out = if (text != text.uppercase()) text.uppercase() else text.lowercase()
+            val caretOff = offsetFor(st.caret)
+            if (range != null) SelPlan(s, e, out, s, s + out.length) else SelPlan(s, e, out, caretOff, caretOff)
+        }
+        applySelPlans(plans)
+    }
+
+    private fun toggleComment() {
+        val profile = LanguageProfiles.get(languageId)
+        val marker = profile.lineComments.firstOrNull()
+        if (marker == null && profile.blockComment == null) return
+        edit {
+            val ls = targetLines()
+            val edits = LineOps.toggleComment(ls.map { lines[it] }, ls, marker, profile.blockComment)
+            val byLine = edits.groupBy { it.line }
+            for ((line, es) in byLine) spliceRecorded(line, 1, listOf(LineOps.applyEdits(lines[line], es)))
+            fun shiftCol(p: BufferPosition): BufferPosition {
+                val es = byLine[p.line] ?: return p
+                var col = p.column
+                for (e in es) {
+                    if (p.column >= e.column + e.removed) col += e.insert.length - e.removed
+                    else if (p.column > e.column) col -= p.column - e.column
+                }
+                return BufferPosition(p.line, col.coerceIn(0, lines[p.line].length))
+            }
+            cursors.replaceAll { st -> CaretState(shiftCol(st.caret), st.anchor?.let(::shiftCol)) }
+        }
+    }
+
+    private fun toggleBlockComment() {
+        val block = LanguageProfiles.get(languageId).blockComment
+        if (block == null) { toggleComment(); return }
+        edit {
+            val plans = cursors.map { st ->
+                val range = selectionRange(st)
+                val (from, to) = if (range != null) range.first to range.second else {
+                    val t = lines[st.caret.line]
+                    BufferPosition(st.caret.line, t.length - t.trimStart().length) to BufferPosition(st.caret.line, t.trimEnd().length)
+                }
+                val s = offsetFor(from)
+                val e = offsetFor(maxOf(from, to))
+                val out = LineOps.toggleBlock(buffer.text().substring(s, e), block.first, block.second)
+                SelPlan(s, e, out, s, s + out.length)
+            }
+            applySelPlans(plans)
+        }
+    }
+
+    // ---- expand / shrink selection, occurrences, brackets ------------------------------------------
+
+    private var expandHistory = ArrayList<Pair<BufferPosition?, BufferPosition>>()
+    private var expandedTo: Pair<BufferPosition, BufferPosition>? = null
+
+    private fun expandSelection() {
+        val st = primaryCursor()
+        val cur = selectionRange(st) ?: (st.caret to st.caret)
+        val l1 = cur.first.line
+        val l2 = cur.second.line
+        val candidates = ArrayList<Pair<BufferPosition, BufferPosition>>()
+        if (cur.first == cur.second) WordNav.runAt(lines[l1], cur.first.column)?.takeIf { WordNav.classOf(lines[l1][it.first]) == CharClass.WORD }?.let {
+            candidates += BufferPosition(l1, it.first) to BufferPosition(l1, it.last + 1)
+        }
+        candidates += BufferPosition(l1, lines[l1].length - lines[l1].trimStart().length) to BufferPosition(l2, lines[l2].trimEnd().length)
+        candidates += BufferPosition(l1, 0) to BufferPosition(l2, lines[l2].length)
+        candidates += BufferPosition(0, 0) to BufferPosition(lines.lastIndex, lines.last().length)
+        val next = candidates.firstOrNull { it.first <= cur.first && it.second >= cur.second && (it.first < cur.first || it.second > cur.second) } ?: return
+        if (expandedTo != cur) expandHistory.clear()
+        expandHistory += st.anchor to st.caret
+        cursors.clear()
+        cursors += CaretState(caret = next.second, anchor = next.first)
+        expandedTo = next
+        notifyCursor()
+        repaint()
+    }
+
+    private fun shrinkSelection() {
+        val cur = selectionRange() ?: return
+        if (expandedTo != cur || expandHistory.isEmpty()) return
+        val (anchor, caret) = expandHistory.removeAt(expandHistory.lastIndex)
+        cursors.clear()
+        cursors += CaretState(caret, anchor)
+        expandedTo = selectionRange()
+        notifyCursor()
+        repaint()
+    }
+
+    private fun wordAtCaretRange(st: CaretState): Pair<BufferPosition, BufferPosition>? {
+        val run = WordNav.runAt(lines[st.caret.line], st.caret.column)?.takeIf { WordNav.classOf(lines[st.caret.line][it.first]) == CharClass.WORD } ?: return null
+        return BufferPosition(st.caret.line, run.first) to BufferPosition(st.caret.line, run.last + 1)
+    }
+
+    private fun selectNextOccurrence() {
+        val primary = primaryCursor()
+        val first = selectionRange(primary)
+        if (first == null) {
+            val w = wordAtCaretRange(primary) ?: return
+            cursors.clear()
+            cursors += CaretState(caret = w.second, anchor = w.first)
+            ensureCaretVisible(); notifyCursor(); repaint()
+            return
+        }
+        val text = buffer.text()
+        val needle = text.substring(offsetFor(first.first), offsetFor(first.second))
+        val taken = cursors.mapNotNull { selectionRange(it) }.map { offsetFor(it.first) }.toSet()
+        val lastEnd = selectionRange(cursors.last())?.let { offsetFor(it.second) } ?: offsetFor(first.second)
+        var found = -1
+        var i = text.indexOf(needle, lastEnd)
+        while (i >= 0 && found < 0) { if (i !in taken) found = i else i = text.indexOf(needle, i + 1) }
+        i = if (found < 0) text.indexOf(needle, 0) else -1
+        while (i in 0 until lastEnd && found < 0) { if (i !in taken) found = i else i = text.indexOf(needle, i + 1) }
+        if (found < 0) return
+        cursors += CaretState(caret = positionFromOffset(found + needle.length), anchor = positionFromOffset(found))
+        ensureCaretVisibleFor(cursors.last())
+        notifyCursor()
+        repaint()
+    }
+
+    private fun ensureCaretVisibleFor(st: CaretState) {
+        revealLine(st.caret.line)
+        val rows = visualRowsForCurrentViewport()
+        val row = rows.indexOfPosition(st.caret.line, st.caret.column)
+        if (row < scrollVisualRow) scrollVisualRow = row
+        else if (row >= scrollVisualRow + visibleRowCount()) scrollVisualRow = row - visibleRowCount() + 1
+        scrollVisualRow = scrollVisualRow.coerceIn(0, maxScrollVisualRow(rows))
+    }
+
+    private fun selectAllOccurrences() {
+        val primary = primaryCursor()
+        val needle = if (selectionRange(primary) != null) selectionText().takeIf { selectionRanges().size == 1 } ?: return
+        else wordAtCaretRange(primary)?.let { buffer.text().substring(offsetFor(it.first), offsetFor(it.second)) } ?: return
+        val text = buffer.text()
+        val found = ArrayList<CaretState>()
+        var i = text.indexOf(needle)
+        while (i >= 0 && found.size < 20_000) {
+            found += CaretState(caret = positionFromOffset(i + needle.length), anchor = positionFromOffset(i))
+            i = text.indexOf(needle, i + needle.length.coerceAtLeast(1))
+        }
+        if (found.isEmpty()) return
+        cursors.clear()
+        cursors += found
+        ensureCaretVisible(); notifyCursor(); repaint()
+    }
+
+    private fun goToMatchingBracket() {
+        val pair = BracketMatcher.find(buffer, caret.line, caret.column) ?: return
+        val atOpen = caret.line == pair.openLine && (caret.column == pair.openColumn || caret.column == pair.openColumn + 1) &&
+            !(caret.line == pair.closeLine && caret.column == pair.closeColumn + 1)
+        val target = if (atOpen) BufferPosition(pair.closeLine, pair.closeColumn + 1) else BufferPosition(pair.openLine, pair.openColumn)
+        revealLine(target.line)
+        cursors.clear()
+        cursors += CaretState(target)
+        ensureCaretVisible(); notifyCursor(); repaint()
+    }
+
+    private fun foldAtCaret(fold: Boolean) {
+        val line = caret.line
+        if (fold) {
+            val ranges = foldRanges()
+            val candidate = foldRangeStartingAt(line)?.takeIf { it.startLine !in collapsedFoldStarts }
+                ?: ranges.filter { it.startLine < line && it.endLine >= line && it.startLine !in collapsedFoldStarts }.maxByOrNull { it.startLine }
+            candidate?.let { setFolded(it.startLine, true) }
+        } else {
+            val target = foldRangeStartingAt(line)?.takeIf { it.startLine in collapsedFoldStarts }
+                ?: collapsedFoldStarts.filter { it <= line }.maxOrNull()?.let { foldStartMap[it] }?.takeIf { line <= it.endLine }
+            target?.let { setFolded(it.startLine, false) }
+        }
+    }
+
+    // ---- find / goto overlays ------------------------------------------------------------------------
+
+    private var findBar: FindBar? = null
+    private var goToBar: GoToLineBar? = null
+
+    private fun requestFind(replace: Boolean) {
+        val host = onFindRequested
+        if (host != null) { host(replace); return }
+        val bar = findBar ?: FindBar(this).also { b ->
+            findBar = b
+            b.onClose = { layoutOverlays(); repaint() }
+            b.onResize = { layoutOverlays(); repaint() }
+            add(b)
+        }
+        goToBar?.let { if (it.isVisible) it.close() }
+        bar.open(selectedText(), replace)
+        layoutOverlays()
+    }
+
+    private fun openGoToLine() {
+        val bar = goToBar ?: GoToLineBar(this).also { b ->
+            goToBar = b
+            b.onClose = { layoutOverlays(); repaint() }
+            add(b)
+        }
+        findBar?.let { if (it.isVisible) it.close() }
+        bar.open()
+        layoutOverlays()
+    }
+
+    private fun openOverlay(): java.awt.Component? = listOfNotNull<java.awt.Component>(findBar, goToBar).firstOrNull { it.isVisible }
+
+    private fun closeOverlays() {
+        findBar?.takeIf { it.isVisible }?.close()
+        goToBar?.takeIf { it.isVisible }?.close()
+    }
+
+    private fun layoutOverlays() {
+        val top = pinnedHeaderHeight(getFontMetrics(editorFont))
+        for (c in listOfNotNull<java.awt.Component>(findBar, goToBar)) {
+            if (!c.isVisible) continue
+            val pref = c.preferredSize
+            val w = min(width - scrollbarWidth, max(pref.width, 200))
+            c.setBounds(width - scrollbarWidth - w, top, w, pref.height)
+            c.validate()
+        }
+    }
+
+    /** Find bar currently shown inside the editor (null when closed or the host provides its own). */
+    val builtInFindBar: FindBar? get() = findBar?.takeIf { it.isVisible }
+    val builtInGoToBar: GoToLineBar? get() = goToBar?.takeIf { it.isVisible }
+
+    private fun useSelectionForFind() {
+        val text = selectedText().takeIf { it.isNotEmpty() && '\n' !in it }
+            ?: wordAtCaretRange(primaryCursor())?.let { lines[it.first.line].substring(it.first.column, it.second.column) } ?: return
+        findBar?.setQueryText(text)
+        setFindQuery(FindQuery(text))
+        findNext()
+    }
+
+    val isEditable: Boolean get() = !readOnly
 
     private fun requestCompletions() {
         variableCompletionContext()?.let { ctx ->
@@ -721,7 +1173,9 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
                 EditPlan(cursorIndex(state), offsetFor(range.first), offsetFor(range.second), "", offsetFor(range.first))
             } else if (state.caret.column > 0) {
                 val end = offsetFor(state.caret)
-                EditPlan(cursorIndex(state), end - 1, end, "", end - 1)
+                val t = lines[state.caret.line]
+                val n = if (state.caret.column >= 2 && t[state.caret.column - 1].isLowSurrogate() && t[state.caret.column - 2].isHighSurrogate()) 2 else 1
+                EditPlan(cursorIndex(state), end - n, end, "", end - n)
             } else if (state.caret.line > 0) {
                 val currentStart = lineStartOffset(state.caret.line)
                 EditPlan(cursorIndex(state), currentStart - 1, currentStart, "", currentStart - 1)
@@ -738,7 +1192,9 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
                 EditPlan(cursorIndex(state), offsetFor(range.first), offsetFor(range.second), "", offsetFor(range.first))
             } else if (state.caret.column < lines[state.caret.line].length) {
                 val start = offsetFor(state.caret)
-                EditPlan(cursorIndex(state), start, start + 1, "", start)
+                val t = lines[state.caret.line]
+                val n = if (t[state.caret.column].isHighSurrogate() && state.caret.column + 1 < t.length && t[state.caret.column + 1].isLowSurrogate()) 2 else 1
+                EditPlan(cursorIndex(state), start, start + n, "", start)
             } else if (state.caret.line < lines.lastIndex) {
                 val start = offsetFor(state.caret)
                 EditPlan(cursorIndex(state), start, start + 1, "", start)
@@ -811,25 +1267,50 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     }
 
     private fun copySelection(): Boolean {
-        val text = selectionText()
+        val hasSelection = selectionRanges().isNotEmpty()
+        val text = if (hasSelection) selectionText()
+        else blocksOf(targetLines()).joinToString("") { b -> b.joinToString("\n") { lines[it] } + "\n" }
         if (text.isEmpty()) return false
-        runCatching {
-            Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
-        }
+        lineCopyText = if (hasSelection) null else text
+        runCatching { clipboard.writeText(text) }
         return true
     }
 
     private fun cutSelection(): Boolean {
         if (!copySelection()) return false
-        edit { deleteSelections() }
+        if (selectionRanges().isNotEmpty()) edit { deleteSelections() } else edit { deleteTargetLines() }
         return true
     }
 
+    fun clipboardHasText(): Boolean = runCatching { clipboard.hasText() }.getOrDefault(false)
+
     private fun pasteClipboard() {
-        val text = runCatching {
-            Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as? String
-        }.getOrNull() ?: return
-        edit { insertTextAtCursors(text) }
+        val raw = runCatching { clipboard.readText() }.getOrNull() ?: return
+        val text = raw.replace("\r\n", "\n").replace('\r', '\n')
+        edit {
+            val noSelection = selectionRanges().isEmpty()
+            val parts = text.split('\n')
+            when {
+                noSelection && text == lineCopyText -> {
+                    val plans = cursors.groupBy { it.caret.line }.map { (line, sts) ->
+                        val s = lineStartOffset(line)
+                        val at = s + text.length + sts.first().caret.column
+                        SelPlan(s, s, text, at, at)
+                    }
+                    applySelPlans(plans)
+                }
+                cursors.size > 1 && parts.size == cursors.size -> {
+                    val ordered = cursors.sortedBy { it.caret }
+                    val plans = ordered.mapIndexed { i, st ->
+                        val r = selectionRange(st)
+                        val s = offsetFor(r?.first ?: st.caret)
+                        SelPlan(s, offsetFor(r?.second ?: st.caret), parts[i], s + parts[i].length, s + parts[i].length)
+                    }
+                    applySelPlans(plans)
+                }
+                else -> insertTextAtCursors(text)
+            }
+        }
     }
 
     private fun selectAll() {
@@ -839,39 +1320,66 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         repaint()
     }
 
+    private fun moveCarets(expand: Boolean, target: (CaretState) -> BufferPosition) {
+        cursorStates().forEach { state ->
+            val t = target(state)
+            if (expand) { if (state.anchor == null) state.anchor = state.caret } else state.anchor = null
+            state.caret = t
+        }
+        normalizeCursors()
+        ensureCaretVisible()
+        notifyCursor()
+        repaint()
+    }
+
     private fun moveHorizontal(delta: Int, expand: Boolean, word: Boolean) {
-        cursorStates().forEach { state ->
-            val target = if (word) nextWordPosition(state.caret, delta) else stepHorizontal(state.caret, delta)
-            if (expand && state.anchor == null) state.anchor = state.caret
-            if (!expand) state.anchor = null
-            state.caret = skipCollapsedPosition(clamp(target), delta)
+        moveCarets(expand) { state ->
+            val sel = selectionRange(state)
+            if (!expand && !word && sel != null) return@moveCarets if (delta < 0) sel.first else sel.second
+            val target = if (word) {
+                val p = if (delta < 0) WordNav.left(buffer, state.caret.line, state.caret.column)
+                else WordNav.right(buffer, state.caret.line, state.caret.column, toWordEnd = macKeys)
+                BufferPosition(p.line, p.column)
+            } else {
+                stepHorizontal(state.caret, delta)
+            }
+            skipCollapsedPosition(clamp(target), delta)
         }
-        ensureCaretVisible()
-        notifyCursor()
-        repaint()
     }
 
+    /** Moves by visual rows (wrapped rows and collapsed folds count as one), remembering the goal column of the primary caret. */
     private fun moveVertical(delta: Int, expand: Boolean) {
-        cursorStates().forEach { state ->
-            val line = visibleVerticalTarget(state.caret.line, delta)
-            val column = state.caret.column.coerceAtMost(lines[line].length)
-            if (expand && state.anchor == null) state.anchor = state.caret
-            if (!expand) state.anchor = null
-            state.caret = BufferPosition(line, column)
+        val rows = visualRowsForCurrentViewport()
+        val primary = cursors.firstOrNull()
+        var newGoal = -1
+        var newCaret: BufferPosition? = null
+        moveCarets(expand) { state ->
+            val idx = rows.indexOfPosition(state.caret.line, state.caret.column)
+            val row = rows[idx]
+            val isPrimary = state === primary
+            val goal = if (isPrimary && goalCaret == state.caret && goalColumn >= 0) goalColumn else state.caret.column - row.startColumn
+            val target = idx + delta
+            val pos = when {
+                target < 0 -> BufferPosition(0, 0)
+                target > rows.lastIndex -> BufferPosition(lines.lastIndex, lines.last().length)
+                else -> {
+                    val r = rows[target]
+                    var col = min(r.startColumn + goal, r.endColumn)
+                    val wrappedMid = r.foldedEndLine == r.lineIndex && r.endColumn < lines[r.lineIndex].length
+                    if (wrappedMid && col == r.endColumn) col = max(r.startColumn, r.endColumn - 1)
+                    BufferPosition(r.lineIndex, col)
+                }
+            }
+            if (isPrimary) { newGoal = goal; newCaret = pos }
+            pos
         }
-        ensureCaretVisible()
-        notifyCursor()
-        repaint()
+        if (newCaret != null) { goalColumn = newGoal; goalCaret = cursors.firstOrNull()?.caret }
     }
 
-    private fun visibleVerticalTarget(currentLine: Int, delta: Int): Int {
-        val target = (currentLine + delta).coerceIn(0, lines.lastIndex)
-        val fold = collapsedFoldContaining(target) ?: return target
-        return if (delta < 0) {
-            fold.startLine
-        } else {
-            (fold.endLine + 1).coerceAtMost(lines.lastIndex)
-        }
+    private fun movePage(dir: Int, expand: Boolean) {
+        val n = max(1, visibleRowCount() - 1)
+        scrollVisualRow = (scrollVisualRow + dir * n).coerceIn(0, maxScrollVisualRow())
+        moveVertical(dir * n, expand)
     }
 
     private fun skipCollapsedPosition(position: BufferPosition, delta: Int): BufferPosition {
@@ -883,60 +1391,68 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         }
     }
 
+    /** Home: first non-blank character, then column 0 (repeat toggles); End: line end. */
     private fun moveToLineBoundary(start: Boolean, expand: Boolean) {
-        cursorStates().forEach { state ->
-            if (expand && state.anchor == null) state.anchor = state.caret
-            if (!expand) state.anchor = null
-            state.caret = clamp(BufferPosition(state.caret.line, if (start) 0 else lines[state.caret.line].length))
+        moveCarets(expand) { state ->
+            val text = lines[state.caret.line]
+            val col = if (start) {
+                val first = text.length - text.trimStart().length
+                if (first >= text.length || state.caret.column == first) 0 else first
+            } else {
+                text.length
+            }
+            clamp(BufferPosition(state.caret.line, col))
         }
-        ensureCaretVisible()
-        notifyCursor()
-        repaint()
     }
 
     private fun stepHorizontal(position: BufferPosition, delta: Int): BufferPosition =
         if (delta < 0) {
             when {
-                position.column > 0 -> BufferPosition(position.line, position.column - 1)
+                position.column > 0 -> {
+                    val t = lines[position.line]
+                    val back = if (position.column >= 2 && t[position.column - 1].isLowSurrogate() && t[position.column - 2].isHighSurrogate()) 2 else 1
+                    BufferPosition(position.line, position.column - back)
+                }
                 position.line > 0 -> BufferPosition(position.line - 1, lines[position.line - 1].length)
                 else -> position
             }
         } else {
             when {
-                position.column < lines[position.line].length -> BufferPosition(position.line, position.column + 1)
+                position.column < lines[position.line].length -> {
+                    val t = lines[position.line]
+                    val fwd = if (t[position.column].isHighSurrogate() && position.column + 1 < t.length && t[position.column + 1].isLowSurrogate()) 2 else 1
+                    BufferPosition(position.line, position.column + fwd)
+                }
                 position.line < lines.lastIndex -> BufferPosition(position.line + 1, 0)
                 else -> position
             }
         }
 
-    private fun nextWordPosition(position: BufferPosition, delta: Int): BufferPosition =
-        if (delta < 0) wordBoundaryLeft(position) else wordBoundaryRight(position)
+    private fun wordBoundaryLeft(position: BufferPosition): BufferPosition =
+        WordNav.left(buffer, position.line, position.column).let { BufferPosition(it.line, it.column) }
 
-    private fun wordBoundaryLeft(position: BufferPosition): BufferPosition {
-        var current = position
-        if (current.column == 0 && current.line == 0) return current
-        if (current.column == 0) current = BufferPosition(current.line - 1, lines[current.line - 1].length)
-        while (current.column > 0 && lines[current.line][current.column - 1].isWhitespace()) {
-            current = BufferPosition(current.line, current.column - 1)
-        }
-        while (current.column > 0 && !lines[current.line][current.column - 1].isWhitespace()) {
-            current = BufferPosition(current.line, current.column - 1)
-        }
-        return current
+    private fun wordBoundaryRight(position: BufferPosition): BufferPosition =
+        WordNav.right(buffer, position.line, position.column, toWordEnd = macKeys).let { BufferPosition(it.line, it.column) }
+
+    private fun selectLines() {
+        val sel = selectionRange()
+        val firstLine = sel?.first?.line ?: caret.line
+        val lastLine = sel?.second?.let { if (it.column == 0 && it.line > firstLine) it.line - 1 else it.line } ?: caret.line
+        val whole = BufferPosition(firstLine, 0) to lineEndExclusive(lastLine)
+        val endLine = if (sel != null && sel == whole && lastLine < lines.lastIndex) lastLine + 1 else lastLine
+        cursors.clear()
+        cursors += CaretState(caret = lineEndExclusive(endLine), anchor = BufferPosition(firstLine, 0))
+        ensureCaretVisible(); notifyCursor(); repaint()
     }
 
-    private fun wordBoundaryRight(position: BufferPosition): BufferPosition {
-        var current = position
-        if (current.column == lines[current.line].length && current.line == lines.lastIndex) return current
-        while (current.column < lines[current.line].length && lines[current.line][current.column].isWhitespace()) {
-            current = BufferPosition(current.line, current.column + 1)
-        }
-        while (current.column < lines[current.line].length && !lines[current.line][current.column].isWhitespace()) {
-            current = BufferPosition(current.line, current.column + 1)
-        }
-        if (current.column == lines[current.line].length && current.line < lines.lastIndex) return BufferPosition(current.line + 1, 0)
-        return current
+    private fun selectLineAt(line: Int) {
+        cursors.clear()
+        cursors += CaretState(caret = lineEndExclusive(line), anchor = BufferPosition(line, 0))
     }
+
+    /** Start of the next line, or the end of the last line. */
+    private fun lineEndExclusive(line: Int): BufferPosition =
+        if (line < lines.lastIndex) BufferPosition(line + 1, 0) else BufferPosition(line, lines[line].length)
 
     private fun drawGutter(
         g2: Graphics2D,
@@ -1157,7 +1673,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
             val col = state.caret.column - segment.startColumn
             val x = gutterWidth + col * charWidth
             val y = row * lineHeight + 2
-            g2.fillRect(x, y, 2, metrics.height - 4)
+            if (overwrite) g2.drawRect(x, y, charWidth - 1, metrics.height - 4) else g2.fillRect(x, y, 2, metrics.height - 4)
         }
     }
 
@@ -1462,6 +1978,214 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         rowIndexCache = null
     }
 
+    // ---- members added for the full keymap ----------------------------------------------------------
+
+    /** Which key column of [EditorKeymap] applies (macOS conventions when true). Defaults to the running platform. */
+    var macKeys: Boolean = EditorKeymap.isMac
+
+    private var overwrite = false
+
+    /** Where Copy/Cut/Paste go; the system clipboard unless a host or test replaces it. */
+    var clipboard: EditorClipboard = SystemEditorClipboard
+
+    /** Every caret with its selection anchor (the first one is the primary caret). */
+    fun carets(): List<EditorCaret> = cursors.map { EditorCaret(it.caret.line, it.caret.column, it.anchor?.line, it.anchor?.column) }
+
+    val isCompletionOpen: Boolean get() = completionItems.isNotEmpty()
+    val completionSelection: Int get() = completionIndex
+
+    /** Current text size in points (changes with zoom). */
+    val fontSize: Float get() = editorFont.size2D
+    private var goalColumn = -1
+    private var goalCaret: BufferPosition? = null
+    private var lineCopyText: String? = null
+    private var popupGestureShown = false
+    private enum class DragMode { CHAR, WORD, LINE }
+    private var dragMode = DragMode.CHAR
+    private var dragAnchorStart = BufferPosition(0, 0)
+    private var dragAnchorEnd = BufferPosition(0, 0)
+    private var boxAnchor: BufferPosition? = null
+    private var lastDragPoint: Point? = null
+    private val dragTimer = Timer(40) { lastDragPoint?.let { dragTo(it) } }
+    private var baseFont: Font = editorFont
+
+    /** Insert/overwrite mode (the Insert key). */
+    val isOverwriteMode: Boolean get() = overwrite
+
+    /** Host hook for Ctrl+= / Ctrl+- / Ctrl+0 and Ctrl+wheel: +1, -1, or 0 to reset. When null the editor zooms its own font. */
+    var onZoomRequested: ((Int) -> Unit)? = null
+
+    /** Host formatter used by Format Document: `(languageId, text) -> formatted text` or null when it cannot format. */
+    var formatter: ((String, String) -> String?)? = null
+
+    /** Called whenever the context menu is built so the host can add items (read-only editors included). */
+    val contextMenuContributors = mutableListOf<(JPopupMenu, EditorMenuContext) -> Unit>()
+
+    /** The context menu currently on screen, if any. */
+    var openContextMenu: JPopupMenu? = null
+        private set
+
+    private fun zoom(delta: Int) {
+        onZoomRequested?.let { it(delta); return }
+        val size = if (delta == 0) baseFont.size2D else (editorFont.size2D + delta).coerceIn(8f, 48f)
+        editorFont = baseFont.deriveFont(size)
+        invalidateLayout()
+        revalidate()
+        repaint()
+    }
+
+    private fun dragTo(point: Point) {
+        val top = pinnedHeaderHeight(getFontMetrics(editorFont))
+        var y = point.y
+        if (point.y < top) { scrollVisualRow = (scrollVisualRow - 1).coerceAtLeast(0); y = top }
+        else if (point.y > height) { scrollVisualRow = (scrollVisualRow + 1).coerceIn(0, maxScrollVisualRow()); y = height - 1 }
+        val pos = positionAt(Point(point.x, y))
+        val box = boxAnchor
+        when {
+            box != null -> {
+                val loCol = min(box.column, pos.column)
+                val hiCol = max(box.column, pos.column)
+                val states = (min(box.line, pos.line)..max(box.line, pos.line)).map { l ->
+                    val len = lines[l].length
+                    val a = min(loCol, len)
+                    val b = min(hiCol, len)
+                    if (a == b) CaretState(BufferPosition(l, a)) else if (pos.column >= box.column) CaretState(BufferPosition(l, b), BufferPosition(l, a)) else CaretState(BufferPosition(l, a), BufferPosition(l, b))
+                }
+                cursors.clear()
+                cursors += states
+            }
+            dragMode == DragMode.WORD -> {
+                val run = WordNav.runAt(lines[pos.line], pos.column, preferLeftWord = false)
+                val ws = if (run == null) pos else BufferPosition(pos.line, run.first)
+                val we = if (run == null) pos else BufferPosition(pos.line, run.last + 1)
+                cursors.clear()
+                cursors += if (ws < dragAnchorStart) CaretState(ws, dragAnchorEnd) else CaretState(we, dragAnchorStart)
+            }
+            dragMode == DragMode.LINE -> {
+                cursors.clear()
+                cursors += if (pos.line < dragAnchorStart.line) CaretState(BufferPosition(pos.line, 0), dragAnchorEnd) else CaretState(lineEndExclusive(pos.line), dragAnchorStart)
+            }
+            else -> cursorStates().forEach { state ->
+                if (state.anchor == null) state.anchor = state.caret
+                state.caret = pos
+            }
+        }
+        ensureCaretVisible()
+        notifyCursor()
+        repaint()
+    }
+
+    // ---- context menu -------------------------------------------------------------------------------
+
+    private fun caretPoint(): Point {
+        val metrics = getFontMetrics(editorFont)
+        val charWidth = max(1, metrics.charWidth('M'))
+        val rows = visualRowsForCurrentViewport()
+        val idx = rows.indexOfPosition(caret.line, caret.column)
+        val row = rows[idx]
+        val x = gutterWidth(metrics, charWidth) + (caret.column - row.startColumn) * charWidth
+        val y = pinnedHeaderHeight(metrics) + (idx - scrollVisualRow + 1) * metrics.height
+        return Point(x, y.coerceIn(0, max(0, height)))
+    }
+
+    /** Builds (and shows, unless headless) the right-click menu. A point outside every selection / caret moves the caret there first. */
+    private fun showContextMenuAt(p: Point, moveCaret: Boolean = true) {
+        if (moveCaret) {
+            val pos = positionAt(p)
+            val inside = cursors.any { st -> selectionRange(st)?.let { pos >= it.first && pos <= it.second } ?: (st.caret == pos) }
+            if (!inside) {
+                cursors.clear()
+                cursors += CaretState(pos)
+                notifyCursor()
+                repaint()
+            }
+        }
+        hideCompletions()
+        val menu = buildContextMenu(if (moveCaret) p else null)
+        openContextMenu = menu
+        menu.addPopupMenuListener(object : javax.swing.event.PopupMenuListener {
+            override fun popupMenuWillBecomeVisible(e: javax.swing.event.PopupMenuEvent) {}
+            override fun popupMenuWillBecomeInvisible(e: javax.swing.event.PopupMenuEvent) { if (openContextMenu === menu) openContextMenu = null }
+            override fun popupMenuCanceled(e: javax.swing.event.PopupMenuEvent) { if (openContextMenu === menu) openContextMenu = null }
+        })
+        runCatching { menu.show(this, p.x, p.y) }
+    }
+
+    /**
+     * The context menu for the current state (pointer [at], or the caret when null): Undo, Redo | Cut, Copy, Paste | Select All |
+     * Find, Replace | Toggle comment, Format | Fold All, Unfold All, then host items. Read-only editors get Copy, Select All, Find.
+     */
+    fun buildContextMenu(at: Point? = null): JPopupMenu {
+        val menu = JPopupMenu()
+        val hasSelection = selectionRanges().isNotEmpty()
+        val editable = !readOnly
+        fun item(title: String, action: EditorAction?, enabled: Boolean = true, run: () -> Unit): JMenuItem = JMenuItem(title).apply {
+            name = title
+            isEnabled = enabled
+            action?.let { EditorKeymap.accelerator(it, macKeys) }?.let { accelerator = it }
+            addActionListener { run(); requestFocusInWindow() }
+        }
+        val ref = at?.let { variableRefAtPoint(it) } ?: variableRefs(caret.line).firstOrNull { caret.column >= it.start && caret.column <= it.end }
+        if (onVariableActivated != null && ref != null) {
+            menu.add(item("Inspect Variable", EditorAction.INSPECT_VARIABLE) { activate(ref, VariableTrigger.Key) })
+            menu.addSeparator()
+        }
+        if (editable) {
+            menu.add(item("Undo", EditorAction.UNDO, onUndoRequested != null || undoLog.canUndo) { runAction(EditorAction.UNDO, false) })
+            menu.add(item("Redo", EditorAction.REDO, onRedoRequested != null || undoLog.canRedo) { runAction(EditorAction.REDO, false) })
+            menu.addSeparator()
+            menu.add(item("Cut", EditorAction.CUT, hasSelection) { runAction(EditorAction.CUT, false) })
+        }
+        menu.add(item("Copy", EditorAction.COPY, hasSelection) { runAction(EditorAction.COPY, false) })
+        if (editable) menu.add(item("Paste", EditorAction.PASTE, clipboardHasText()) { runAction(EditorAction.PASTE, false) })
+        menu.addSeparator()
+        menu.add(item("Select All", EditorAction.SELECT_ALL) { runAction(EditorAction.SELECT_ALL, false) })
+        menu.addSeparator()
+        menu.add(item("Find…", EditorAction.FIND) { runAction(EditorAction.FIND, false) })
+        if (editable) menu.add(item("Replace…", EditorAction.REPLACE) { runAction(EditorAction.REPLACE, false) })
+        if (editable) {
+            val profile = LanguageProfiles.get(languageId)
+            val canComment = profile.lineComments.isNotEmpty() || profile.blockComment != null
+            val canFormat = formatter != null || languageId in setOf("json", "xml", "html")
+            if (canComment || canFormat) menu.addSeparator()
+            if (canComment) menu.add(item("Toggle Comment", EditorAction.TOGGLE_LINE_COMMENT) { runAction(EditorAction.TOGGLE_LINE_COMMENT, false) })
+            if (canFormat) menu.add(item("Format Document", EditorAction.FORMAT) { runAction(EditorAction.FORMAT, false) })
+            menu.addSeparator()
+            val folds = foldCount() > 0
+            menu.add(item("Fold All", EditorAction.FOLD_ALL, folds) { runAction(EditorAction.FOLD_ALL, false) })
+            menu.add(item("Unfold All", EditorAction.UNFOLD_ALL, collapsedFoldStarts.isNotEmpty()) { runAction(EditorAction.UNFOLD_ALL, false) })
+        }
+        val ctx = EditorMenuContext(this, offsetFor(caret), selectedText(), ref?.name, readOnly)
+        contextMenuContributors.forEach { c ->
+            val before = menu.componentCount
+            c(menu, ctx)
+            if (menu.componentCount > before && before > 0) menu.insert(JPopupMenu.Separator(), before)
+        }
+        while (menu.componentCount > 0 && menu.getComponent(menu.componentCount - 1) is JPopupMenu.Separator) menu.remove(menu.componentCount - 1)
+        return menu
+    }
+
+    /** Format the document with the host [formatter], or the built-in JSON / XML pretty printer. One undo step. */
+    fun formatDocument(): Boolean {
+        if (readOnly) return false
+        val hook = formatter
+        if (hook == null) return prettyPrint()
+        val before = buffer.text()
+        val formatted = hook(languageId, before) ?: return false
+        if (formatted == before) return false
+        replaceWholeDocument(formatted)
+        return true
+    }
+
+    private fun replaceWholeDocument(formatted: String) {
+        val old = caret
+        edit {
+            spliceRecorded(0, buffer.size, TextBuffer.splitLines(formatted))
+            cursors.clear()
+            cursors += CaretState(clamp(old))
+        }
+    }
+
     // ---- folds ---------------------------------------------------------------------------------
 
     private fun foldingDisabled(): Boolean = buffer.length > limits.foldMaxChars
@@ -1708,25 +2432,10 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     }
 
     private fun selectWordAt(position: BufferPosition) {
-        val line = lines[position.line]
-        if (line.isEmpty()) {
-            cursors.clear()
-            cursors += CaretState(position)
-            return
-        }
-        val index = position.column.coerceIn(0, line.length - 1)
-        val probe = if (!line[index].isWordChar() && index > 0 && line[index - 1].isWordChar()) index - 1 else index
-        if (!line[probe].isWordChar()) {
-            cursors.clear()
-            cursors += CaretState(position)
-            return
-        }
-        var start = probe
-        var end = probe + 1
-        while (start > 0 && line[start - 1].isWordChar()) start--
-        while (end < line.length && line[end].isWordChar()) end++
+        val run = WordNav.runAt(lines[position.line], position.column, preferLeftWord = false)
         cursors.clear()
-        cursors += CaretState(BufferPosition(position.line, end), BufferPosition(position.line, start))
+        cursors += if (run == null) CaretState(position)
+        else CaretState(BufferPosition(position.line, run.last + 1), BufferPosition(position.line, run.first))
     }
 
     private fun selectionRange(): Pair<BufferPosition, BufferPosition>? {
@@ -1903,9 +2612,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     }
 
     private fun indentSelectedLines() {
-        val selectedLines = selectionRanges()
-            .flatMap { range -> (range.first.line..range.second.line).asSequence() }
-            .toSet()
+        val selectedLines = targetLines().toSet()
         if (selectedLines.isEmpty()) return
         val indent = " ".repeat(EditorSettings.indentSpaces)
         selectedLines.sortedDescending().forEach { lineIndex ->
@@ -1928,9 +2635,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     }
 
     private fun dedentSelectedLines() {
-        val selectedLines = selectionRanges()
-            .flatMap { range -> (range.first.line..range.second.line).asSequence() }
-            .toSet()
+        val selectedLines = targetLines().toSet()
         if (selectedLines.isEmpty()) return
         val removedByLine = mutableMapOf<Int, Int>()
         selectedLines.forEach { lineIndex ->
@@ -1961,31 +2666,6 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
                     }
                 },
             )
-        }
-        normalizeCursors()
-        ensureCaretVisible()
-    }
-
-    private fun dedentCurrentLine() {
-        val lineIndex = caret.line
-        val line = lines[lineIndex]
-        val removed = when {
-            line.startsWith("\t") -> 1
-            else -> line.takeWhile { it == ' ' }.take(EditorSettings.indentSpaces).length
-        }
-        if (removed <= 0) return
-        spliceRecorded(lineIndex, 1, listOf(line.drop(removed)))
-        cursors.replaceAll { state ->
-            if (state.caret.line == lineIndex) {
-                CaretState(
-                    caret = state.caret.copy(column = (state.caret.column - removed).coerceAtLeast(0)),
-                    anchor = state.anchor?.let { anchor ->
-                        if (anchor.line == lineIndex) anchor.copy(column = (anchor.column - removed).coerceAtLeast(0)) else anchor
-                    },
-                )
-            } else {
-                state
-            }
         }
         normalizeCursors()
         ensureCaretVisible()
@@ -2075,8 +2755,8 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
 
     // ---- find / replace --------------------------------------------------------------------------
 
-    /** Host hook: Ctrl+F / Ctrl+H pressed (e.g. show a [FindBar]). */
-    var onFindRequested: (() -> Unit)? = null
+    /** Host hook: Ctrl+F (false) / Ctrl+H (true) pressed. When unset the editor shows its own find bar over the top right corner. */
+    var onFindRequested: ((Boolean) -> Unit)? = null
 
     /** Cheap change notification carrying [version]; fires immediately even when `onTextChanged` is debounced. */
     var onChanged: ((Long) -> Unit)? = null
@@ -2504,4 +3184,24 @@ private fun Char.isWordChar(): Boolean = isLetterOrDigit() || this == '_'
 
 private val FOLD_EXECUTOR = Executors.newSingleThreadExecutor { r ->
     Thread(r, "lh-editor-folds").apply { isDaemon = true }
+}
+
+/** What the host sees when the context menu is built: where, what is selected and the `{{variable}}` under the pointer, if any. */
+class EditorMenuContext(val editor: CodeEditor, val offset: Int, val selection: String, val variableName: String?, val readOnly: Boolean)
+
+/** A caret position (0-based line/column) with the other end of its selection, if any. */
+data class EditorCaret(val line: Int, val column: Int, val anchorLine: Int? = null, val anchorColumn: Int? = null) {
+    val hasSelection: Boolean get() = anchorLine != null && (anchorLine != line || anchorColumn != column)
+}
+
+interface EditorClipboard {
+    fun readText(): String?
+    fun writeText(text: String)
+    fun hasText(): Boolean
+}
+
+object SystemEditorClipboard : EditorClipboard {
+    override fun readText(): String? = Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as? String
+    override fun writeText(text: String) { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
+    override fun hasText(): Boolean = Toolkit.getDefaultToolkit().systemClipboard.isDataFlavorAvailable(DataFlavor.stringFlavor)
 }

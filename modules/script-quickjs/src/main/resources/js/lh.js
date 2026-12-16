@@ -280,7 +280,7 @@ class Body {
   toJSON() { return { mode: this.mode, raw: this.raw, urlencoded: this.urlencoded, formdata: this.formdata, file: this.file, contentType: this.contentType }; }
 }
 const rq = ctx.request;
-const request = rq ? { name: rq.name || (ctx.info && ctx.info.requestName) || '', method: rq.method || 'GET', url: rq.url || '', headers: new HeaderList(rq.headers), body: new Body(rq.body), timeoutMs: rq.timeoutMs, maxRedirects: rq.maxRedirects, auth: rq.auth } : undefined;
+const request = rq ? { name: rq.name || (ctx.info && ctx.info.requestName) || '', method: rq.method || 'GET', url: rq.url || '', headers: new HeaderList(rq.headers), body: new Body(rq.body), timeoutMs: rq.timeoutMs, maxRedirects: rq.maxRedirects, auth: rq.auth, sent: rq.sent ? { method: rq.sent.method, url: rq.sent.url, httpVersion: rq.sent.httpVersion, headers: new HeaderList(rq.sent.headers) } : undefined } : undefined;
 // One frame of a streamed exchange (WebSocket, SSE, MQTT, Socket.IO, ...): response.frames[i].
 class LhFrame {
   constructor(f) { this.index = f.index; this.direction = f.direction; this.time = f.timeMs; this.type = f.type; this.size = f.size; this.event = f.event ?? undefined; this.id = f.id ?? undefined; this.meta = f.meta || {}; this.binary = f.data === undefined || f.data === null; this._text = f.data ?? undefined; this._b64 = f.dataBase64 ?? undefined; }
@@ -442,6 +442,6 @@ I.finish = async function (mainFn) {
     error, tests: results.map(r => ({ name: r.name, passed: r.passed, skipped: r.skipped, error: r.error })), variables: vars, layers, varChanges: varChanges(),
     nextRequest: flow.nextSet ? { value: flow.next } : null, skipRequest: flow.skip, cookieChanges: cookieMut, errors: I.errors.slice(), aiToolResult: aiTool,
   };
-  if (request) out.request = { name: request.name, method: request.method, url: request.url, headers: request.headers.all(), body: request.body.toJSON(), timeoutMs: request.timeoutMs, maxRedirects: request.maxRedirects };
+  if (request) out.request = { name: request.name, method: request.method, url: request.url, headers: request.headers.all(), body: request.body.toJSON(), timeoutMs: request.timeoutMs, maxRedirects: request.maxRedirects, sent: request.sent ? { method: request.sent.method, url: request.sent.url, httpVersion: request.sent.httpVersion, headers: request.sent.headers.all() } : undefined };
   return out;
 };

@@ -3,6 +3,7 @@ package lh.cli
 import kotlinx.coroutines.runBlocking
 import lh.auth.NoBrowserLauncher
 import lh.auth.SystemBrowserLauncher
+import lh.exec.ExecEvent
 import lh.http.HttpEngineConfig
 import lh.report.ConsoleReporter
 import lh.report.HtmlReporter
@@ -74,6 +75,10 @@ data class RunConfig(
     val noSystemTrustStore: Boolean = false,
     /** `--require-tls-verify`: a run in which any request has verification disabled is refused with exit code 3. */
     val requireTlsVerify: Boolean = false,
+    /** `-v/--verbose`: every sent request and response head, curl style (`> ` / `< `), on stderr, secrets masked. */
+    val verbose: Boolean = false,
+    /** `--report-bodies`: the JSON report also carries the (masked, capped) request bodies of every exchange. */
+    val reportBodies: Boolean = false,
 )
 
 /** `lh run` without Clikt: testable, no AWT/Swing anywhere (FR-RUN-06). Returns the process exit code. */
@@ -184,7 +189,16 @@ object RunService {
             val bailed = java.util.concurrent.atomic.AtomicBoolean(false)
             val groupOptions = if (workers > 1 && cfg.bail) options.copy(shouldStop = { bailed.get() }) else options
             val report = try { runBlocking { ParallelRuns.run(plan, workers, cfg.parallelRequests > 1) { part ->
-                Runner(engines, hooks, AuthApplier(oauth)).run(part, environmentModel, groupOptions) { ev -> if (cfg.bail && ev is lh.runner.RunEvent.ItemFinished && !ev.result.passed) bailed.set(true) }
+                Runner(engines, hooks, AuthApplier(oauth)).run(part, environmentModel, groupOptions) { ev ->
+                    if (cfg.bail && ev is lh.runner.RunEvent.ItemFinished && !ev.result.passed) bailed.set(true)
+                    if (cfg.verbose && ev is lh.runner.RunEvent.Exec) {
+                        when (val x = ev.event) {
+                            is ExecEvent.Response -> printExchanges(x.response.exchanges, err)
+                            is ExecEvent.Failed -> printExchanges(x.exchanges, err)
+                            else -> Unit
+                        }
+                    }
+                }
             } } } catch (e: lh.runner.SecretResolutionException) {
                 throw ConfigError(e.message ?: "secret reference could not be resolved")
             }
@@ -205,9 +219,33 @@ object RunService {
         }
     }
 
-    internal fun reporter(id: String): Reporter = when (id) {
+    /**
+     * curl -v style: `> ` request line, headers and a body note, `< ` response head, one block per exchange (redirect hops and challenge
+     * rounds each get theirs). The runner already masked the secrets; this never sees the originals.
+     */
+    internal fun printExchanges(list: List<lh.exec.Exchange>, err: PrintStream) {
+        val text = buildString {
+            for (x in list) {
+                val q = x.request
+                val target = runCatching { java.net.URI(q.url).let { u -> (u.rawPath.ifEmpty { "/" }) + (u.rawQuery?.let { "?$it" } ?: "") } }.getOrDefault(q.url)
+                append("> ${q.method} $target ${q.httpVersion}\n")
+                q.headers.forEach { (k, v) -> append("> $k: $v\n") }
+                append(">\n")
+                if (q.bodySize > 0) append("* request body: ${q.bodySize} bytes${if (q.bodyTruncated) " (shown shortened)" else ""}\n")
+                val h = x.response
+                if (h != null) {
+                    append("< ${h.httpVersion} ${h.status} ${h.statusText}".trimEnd() + "\n")
+                    h.headers.forEach { (k, v) -> append("< $k: $v\n") }
+                    append("<\n")
+                } else append("* no response: ${x.error ?: "none received"}\n")
+            }
+        }
+        synchronized(err) { err.print(text); err.flush() }
+    }
+
+    internal fun reporter(id: String, bodies: Boolean = false): Reporter = when (id) {
         "console" -> ConsoleReporter()
-        "json" -> JsonReporter()
+        "json" -> JsonReporter(includeBodies = bodies)
         "junit" -> JUnitReporter()
         "html" -> HtmlReporter()
         "tap" -> lh.report.TapReporter()
@@ -216,7 +254,7 @@ object RunService {
     }
 
     private fun emit(report: lh.report.RunReport, cfg: RunConfig, out: PrintStream, err: PrintStream) {
-        val reporters = cfg.reporters.distinct().map(::reporter)
+        val reporters = cfg.reporters.distinct().map { reporter(it, cfg.reportBodies) }
         for (r in reporters) {
             val text = r.render(report)
             if (cfg.out != null && r.id != "console") {

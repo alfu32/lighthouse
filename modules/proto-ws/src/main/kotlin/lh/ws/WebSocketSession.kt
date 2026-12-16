@@ -162,11 +162,14 @@ class WebSocketSession(
 
     @Volatile private var peerHost: String? = null
     @Volatile private var peerPort: Int = -1
+    /** The upgrade request of the current connection attempt as it went on the wire (OkHttp shows WebSockets no network interceptors: rebuilt from the response). */
+    @Volatile private var exchanges: List<lh.exec.Exchange> = emptyList()
 
     private fun openSocket(attempt: Int) {
         val gen = generation
         val req: Request
         val client: OkHttpClient
+        exchanges = emptyList()
         try {
             req = buildRequest()
             client = buildWsClient(config, req.url.host, spec.pingIntervalMs, tls)
@@ -199,7 +202,7 @@ class WebSocketSession(
             if (stale()) { webSocket.cancel(); return }
             val headers = response.headers.map { it.first to it.second }
             val elapsed = elapsedMs()
-            val http = HttpResponse(response.code, response.message.ifEmpty { "Switching Protocols" }, headers, ByteArray(0), Timings(connectMs = elapsed, totalMs = elapsed))
+            val http = HttpResponse(response.code, response.message.ifEmpty { "Switching Protocols" }, headers, ByteArray(0), Timings(connectMs = elapsed, totalMs = elapsed), exchanges = listOf(lh.http.ExchangeOf.response(response)).also { exchanges = it })
             synchronized(lock) {
                 reconnectAttempt = 0
                 if (!userClosed) _state.value = WsState.Open(http)
@@ -233,6 +236,7 @@ class WebSocketSession(
             val trust = if (response == null) lh.tls.TlsErrors.failureOf(t, peerHost, peerPort) else null
             if (trust != null) { finishFailed(trust.message, t, trust); return }
             val msg = describeFailure(t, response)
+            if (response != null) exchanges = listOf(lh.http.ExchangeOf.response(response))
             if (spec.autoReconnect && scheduleReconnect(msg)) return
             finishFailed(msg, t)
         }
@@ -278,7 +282,7 @@ class WebSocketSession(
             terminal = true
             _state.value = WsState.Failed(error, trust)
         }
-        emit(ExecEvent.Failed(error, cause, trust))
+        emit(ExecEvent.Failed(error, cause, trust, exchanges))
         firstOpen.completeExceptionally(WsConnectException(error, cause))
         ended.complete(Unit)
     }
