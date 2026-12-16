@@ -24,7 +24,7 @@ data class ScopeSettings(
     val auth: AuthSpec = AuthSpec.Inherit,
     val scripts: Scripts = Scripts(),
     val vars: List<KeyValue> = emptyList(),
-    /** Collection: base URL. Unused for folders. */
+    /** Collection: base URL. Folder: URL fragment appended to the base of the levels above. */
     val baseUrl: String = "",
     /** Collection description or folder docs (markdown). */
     val docs: String = "",
@@ -106,7 +106,7 @@ class ScopeSettingsModel(
             } else {
                 val current = workspace.repo.loadFolderMeta(root, folderPath)
                 workspace.repo.saveFolderMeta(root, folderPath, current.copy(
-                    docs = d.docs.ifBlank { null }, auth = d.auth, headers = d.headers, query = d.query, vars = d.vars, scripts = d.scripts, body = d.body,
+                    docs = d.docs.ifBlank { null }, baseUrl = d.baseUrl.ifBlank { null }, auth = d.auth, headers = d.headers, query = d.query, vars = d.vars, scripts = d.scripts, body = d.body,
                     tls = d.tls?.takeUnless { it.isEmpty() },
                 ))
             }
@@ -129,7 +129,7 @@ class ScopeSettingsModel(
             ScopeSettings(c.headers, c.query, c.body, c.auth, c.scripts, c.vars, c.baseUrl.orEmpty(), c.description.orEmpty(), c.tls)
         } else {
             val m: FolderMeta = workspace.repo.loadFolderMeta(root, folderPath)
-            ScopeSettings(m.headers, m.query, m.body, m.auth, m.scripts, m.vars, "", m.docs.orEmpty(), m.tls)
+            ScopeSettings(m.headers, m.query, m.body, m.auth, m.scripts, m.vars, m.baseUrl.orEmpty(), m.docs.orEmpty(), m.tls)
         }
 
     /** Number of settings defined here, for a summary badge ("3 headers, body, auth, 2 scripts, 1 variable"). */

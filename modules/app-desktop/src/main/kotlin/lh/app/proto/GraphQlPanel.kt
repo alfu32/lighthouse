@@ -3,6 +3,8 @@ package lh.app.proto
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import lh.app.ui.Themes
+import lh.app.ui.indexAt
+import lh.app.ui.onClick
 import lh.app.ui.collectOnEdt
 import lh.app.vm.AppController
 import lh.app.vm.RequestTabModel
@@ -110,13 +112,11 @@ class GraphQlPanel(controller: AppController, tab: RequestTabModel, onSave: () -
             if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) model.loadFile(fc.selectedFile.toPath())
         }
         searchField.onEdit { rebuildExplorer() }
-        explorer.addMouseListener(object : MouseAdapter() {
-            override fun mouseClicked(e: MouseEvent) {
-                val node = explorer.getPathForLocation(e.x, e.y)?.lastPathComponent as? DefaultMutableTreeNode ?: return
-                describeNode(node)
-                if (e.clickCount == 2) (node.userObject as? FieldEntry)?.let { insertField(it.field) }
-            }
-        })
+        explorer.onClick(allowModifiers = true, target = { explorer.getPathForLocation(it.x, it.y)?.lastPathComponent as? DefaultMutableTreeNode }) { _, count, n ->
+            val node = n as DefaultMutableTreeNode
+            describeNode(node)
+            if (count == 2) (node.userObject as? FieldEntry)?.let { insertField(it.field) }
+        }
         explorer.addTreeSelectionListener { (it.path.lastPathComponent as? DefaultMutableTreeNode)?.let(::describeNode) }
 
         model.schema.collectOnEdt(controller.scope) { s ->

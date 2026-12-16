@@ -18,6 +18,16 @@ my-collection/
 - **Inheritance.** Collection and folder `headers`, `auth`, `vars` and `scripts` apply to every protocol. For gRPC the
   headers become call metadata; for WebSocket they go on the upgrade request. A request's own value wins over the folder's,
   and the folder's over the collection's.
+- **Base URL and URL fragments.** A relative URL (HTTP, GraphQL, SSE, SOAP, MCP) is completed with the collection `baseUrl`
+  (`lighthouse.yaml`) followed by the `baseUrl` fragment of each enclosing folder (`_folder.yaml`), outermost first:
+  collection `https://api.example.com/v1`, folder `orders` with `baseUrl: /orders`, subfolder `eu` with `baseUrl: eu` and a
+  request `items/7` call `https://api.example.com/v1/orders/eu/items/7`. Exactly one `/` joins two parts whatever slashes they
+  carry. A fragment with a scheme (`https://other.test`), or one starting with `{{` (a variable may hold a whole URL and
+  variables expand only after the URL is composed), replaces everything before it; so does the same kind of request URL, which
+  ignores all bases. A base must not contain `?` or `#` (reported as a diagnostic when the collection loads). `{{variables}}`
+  are allowed after the first character (`/{{apiVersion}}/orders`) and resolve with the usual precedence. The settings tab of
+  a collection (Base URL) and of a folder (URL fragment) shows the effective base while you type, and the request editor shows
+  the full URL below the URL bar. `lh run`, `lh gen`, `lh export` and mocks from examples all use the composed URL.
 - **Variables.** `{{name}}` works in every string field of the block (URLs, queries, messages, payloads, headers). Values
   are expanded eagerly, once per request, against the final precedence (global < collection < environment < folder <
   request < runtime < iteration data). A missing variable is reported before the request is sent.

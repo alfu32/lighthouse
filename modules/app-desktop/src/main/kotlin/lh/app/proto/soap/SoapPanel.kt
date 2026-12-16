@@ -5,6 +5,8 @@ import lh.app.proto.ProtoResponsePanel
 import lh.app.proto.form
 import lh.app.proto.row
 import lh.app.ui.Themes
+import lh.app.ui.indexAt
+import lh.app.ui.onClick
 import lh.app.ui.collectOnEdt
 import lh.app.vm.AppController
 import lh.app.vm.KvKind
@@ -119,7 +121,7 @@ class SoapPanel(controller: AppController, tab: RequestTabModel, onSave: () -> U
         wsdlLoad.addActionListener { loadWsdl() }
         wsdlPath.addActionListener { loadWsdl() }
         wsdlUse.addActionListener { useSelected() }
-        wsdlList.addMouseListener(object : java.awt.event.MouseAdapter() { override fun mouseClicked(e: java.awt.event.MouseEvent) { if (e.clickCount == 2) useSelected() } })
+        wsdlList.onClick(target = { wsdlList.indexAt(it) }) { _, count, _ -> if (count == 2) useSelected() }
         start()
     }
 

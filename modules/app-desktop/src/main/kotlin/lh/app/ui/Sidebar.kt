@@ -92,16 +92,21 @@ class CollectionsPanel(private val controller: AppController, private val action
         tree.addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) = maybePopup(e)
             override fun mouseReleased(e: MouseEvent) = maybePopup(e)
-            override fun mouseClicked(e: MouseEvent) {
-                if (e.button != MouseEvent.BUTTON1 || e.isPopupTrigger) return
-                val (n, onHandle) = rowAt(e) ?: return
-                // A real single click on a collection or folder row opens (or switches to) its settings tab. Expanding is the arrow
-                // or a double click (the tree's own toggleClickCount of 2); the arrow, right-click, drags, keyboard selection, search
-                // and rebuilds never open a tab.
-                if (e.clickCount == 1 && !onHandle && (n is Node.Col || n is Node.Folder)) openSettings(n)
-                if (e.clickCount == 2 && !onHandle && n is Node.Req) controller.openRequest(n.root, n.path, preview = false)
-            }
         })
+        // Expanding is the arrow or a double click (the tree's own toggleClickCount counts clicks Java resets on any movement, so it is
+        // turned off and the shared click helper counts instead). A single click on a collection or folder row opens (or switches to)
+        // its settings tab when press and release are on the same row, however much the hand moved; the arrow, right-click, keyboard
+        // selection, search and rebuilds never open a tab.
+        tree.toggleClickCount = 0
+        tree.onClick(target = { e -> rowAt(e)?.let { (n, onHandle, path) -> Triple(path, onHandle, n) } }) { _, count, t ->
+            val (path, onHandle, n) = t as Triple<*, *, *>
+            if (onHandle == true) return@onClick
+            when {
+                count == 1 && (n is Node.Col || n is Node.Folder) -> openSettings(n)
+                count == 2 && n is Node.Req -> controller.openRequest(n.root, n.path, preview = false)
+                count == 2 -> (path as javax.swing.tree.TreePath).let { if (tree.isExpanded(it)) tree.collapsePath(it) else tree.expandPath(it) }
+            }
+        }
         tree.addKeyListener(object : java.awt.event.KeyAdapter() {
             override fun keyPressed(e: java.awt.event.KeyEvent) {
                 val n = (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject
@@ -125,22 +130,20 @@ class CollectionsPanel(private val controller: AppController, private val action
                 (cards.layout as java.awt.CardLayout).show(cards, "results")
             }
         })
-        resultList.addMouseListener(object : MouseAdapter() {
-            override fun mouseClicked(e: MouseEvent) {
-                val n = resultList.selectedValue ?: return
-                controller.openRequest(n.root, n.path, preview = e.clickCount < 2)
-            }
-        })
+        resultList.onClick(allowModifiers = true, target = { resultList.indexAt(it) }) { _, count, t ->
+            val n = results.getElementAt(t as Int)
+            controller.openRequest(n.root, n.path, preview = count < 2)
+        }
     }
 
     /** The node whose row contains the pointer and whether the pointer is left of its content (indent / expand arrow), or null below the last row. */
-    private fun rowAt(e: MouseEvent): Pair<Any, Boolean>? {
+    private fun rowAt(e: MouseEvent): Triple<Any, Boolean, javax.swing.tree.TreePath>? {
         val row = tree.getClosestRowForLocation(e.x, e.y)
         if (row < 0) return null
         val b = tree.getRowBounds(row) ?: return null
         if (e.y < b.y || e.y >= b.y + b.height) return null
         val node = (tree.getPathForRow(row)?.lastPathComponent as? DefaultMutableTreeNode)?.userObject ?: return null
-        return node to (e.x < b.x)
+        return Triple(node, e.x < b.x, tree.getPathForRow(row))
     }
 
     private fun maybePopup(e: MouseEvent) {
@@ -332,11 +335,7 @@ class EnvironmentsPanel(private val controller: AppController, private val actio
                 return c
             }
         }
-        list.addMouseListener(object : MouseAdapter() {
-            override fun mouseClicked(e: MouseEvent) {
-                if (e.clickCount == 2) activate()
-            }
-        })
+        list.onClick(target = { list.indexAt(it) }) { _, count, _ -> if (count == 2) activate() }
         controller.workspace.collections.collectOnEdt(controller.scope) { refresh() }
         controller.workspace.activeRoot.collectOnEdt(controller.scope) { refresh() }
         controller.workspace.activeEnvironments.collectOnEdt(controller.scope) { list.repaint() }
@@ -379,11 +378,9 @@ class HistoryPanel(private val controller: AppController) : JPanel(BorderLayout(
                 return c
             }
         }
-        list.addMouseListener(object : MouseAdapter() {
-            override fun mouseClicked(e: MouseEvent) {
-                if (e.clickCount == 2) list.selectedValue?.let { controller.newRequest(controller.workspace.activeRoot.value, it.request) }
-            }
-        })
+        list.onClick(target = { list.indexAt(it) }) { _, count, t ->
+            if (count == 2) model.getElementAt(t as Int)?.let { controller.newRequest(controller.workspace.activeRoot.value, it.request) }
+        }
         controller.history.entries.collectOnEdt(controller.scope) { refresh() }
         search.document.addDocumentListener(object : DocumentListener {
             override fun insertUpdate(e: DocumentEvent) = refresh()

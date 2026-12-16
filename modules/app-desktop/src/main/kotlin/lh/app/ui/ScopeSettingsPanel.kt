@@ -39,7 +39,14 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
     val saveButton = JButton("Save").apply { putClientProperty("JButton.buttonType", "default"); toolTipText = "Save (Ctrl+S)" }
     val revertButton = JButton("Revert")
 
-    private val baseUrl = JTextField().apply { putClientProperty("JTextField.placeholderText", "https://api.example.com/v1 — prepended to relative request URLs") }
+    private val baseUrl = JTextField().apply {
+        name = "scope-base-url"
+        putClientProperty("JTextField.placeholderText",
+            if (model.isCollection) "https://api.example.com/v1 — prepended to relative request URLs"
+            else "/v2/orders — appended to the collection's base URL")
+    }
+    /** The effective base for requests in this scope, the way the other previews resolve variables. */
+    private val effectiveLine = JLabel(" ").apply { name = "scope-effective-base" }
     private val headers = KeyValueEditor(lh.app.vm.KvKind.HEADERS, keyHeader = "Header")
     private val query = KeyValueTable(keyHeader = "Query parameter")
     private val body = BodyEditorPanel(unsetLabel = "Not set (inherit)")
@@ -70,7 +77,6 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
         border = BorderFactory.createEmptyBorder(8, 10, 8, 10)
 
         add(buildHeader(), BorderLayout.NORTH)
-        if (isCollection) tabs.addTab("General", buildGeneral())
         tabs.addTab("Headers", headers)
         tabs.addTab("Query", query)
         tabs.addTab("Body", body)
@@ -105,22 +111,26 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
 
     private fun buildHeader(): JPanel = JPanel(BorderLayout()).apply {
         border = BorderFactory.createEmptyBorder(0, 0, 8, 0)
+        val inheritanceNote = "Headers, body, auth, scripts and variables set here apply to every request " +
+            (if (model.isCollection) "in the collection; a folder can override them for its own requests, and a request overrides both."
+            else "below this folder; a subfolder or a request can override them.")
+        subline.toolTipText = inheritanceNote
+        val urlRow = JPanel(GridBagLayout()).apply {
+            border = BorderFactory.createEmptyBorder(8, 0, 0, 0)
+            add(JLabel(if (model.isCollection) "Base URL" else "URL fragment").apply { toolTipText = inheritanceNote },
+                GridBagConstraints().apply { gridx = 0; gridy = 0; anchor = GridBagConstraints.WEST; insets = Insets(0, 0, 2, 8) })
+            add(baseUrl, GridBagConstraints().apply { gridx = 1; gridy = 0; weightx = 1.0; fill = GridBagConstraints.HORIZONTAL; insets = Insets(0, 0, 2, 0) })
+            add(effectiveLine.apply { foreground = Themes.muted() }, GridBagConstraints().apply { gridx = 1; gridy = 1; weightx = 1.0; fill = GridBagConstraints.HORIZONTAL })
+        }
         add(JPanel(BorderLayout()).apply {
             add(headline.apply { font = font.deriveFont(java.awt.Font.BOLD, 15f) }, BorderLayout.NORTH)
             add(JPanel(BorderLayout()).apply {
                 add(subline.apply { foreground = Themes.muted() }, BorderLayout.NORTH)
-                add(summaryLine.apply { foreground = Themes.muted() }, BorderLayout.SOUTH)
+                add(summaryLine.apply { foreground = Themes.muted() }, BorderLayout.CENTER)
+                add(urlRow, BorderLayout.SOUTH)
             }, BorderLayout.SOUTH)
         }, BorderLayout.CENTER)
         add(JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply { add(dirtyLabel); add(revertButton); add(saveButton) }, BorderLayout.EAST)
-    }
-
-    private fun buildGeneral(): JPanel = JPanel(GridBagLayout()).apply {
-        add(JLabel("Base URL"), GridBagConstraints().apply { gridx = 0; gridy = 0; anchor = GridBagConstraints.WEST; insets = Insets(8, 6, 4, 8) })
-        add(baseUrl, GridBagConstraints().apply { gridx = 1; gridy = 0; weightx = 1.0; fill = GridBagConstraints.HORIZONTAL; insets = Insets(8, 0, 4, 6) })
-        add(JLabel("<html>Headers, body, auth, scripts and variables set here apply to every request in the collection; a folder can override them for its own requests, and a request overrides both.</html>").apply { foreground = Themes.muted() },
-            GridBagConstraints().apply { gridx = 0; gridy = 1; gridwidth = 2; weightx = 1.0; fill = GridBagConstraints.HORIZONTAL; insets = Insets(12, 6, 4, 6) })
-        add(javax.swing.Box.createVerticalGlue(), GridBagConstraints().apply { gridy = 2; weighty = 1.0 })
     }
 
     private fun edit(f: (ScopeSettings) -> ScopeSettings) { if (!updating) model.update(f) }
@@ -156,6 +166,12 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
     /** Saves and reports; returns true on success. */
     fun save(): Boolean = model.save()
 
+    private fun effectiveBaseText(draftBase: String): String {
+        lh.storage.BaseUrls.problem(draftBase)?.let { return "Not supported: base URL $it" }
+        val raw = controller.effectiveScopeBase(model.root, model.folderPath, draftBase) ?: return "Effective: no base URL, requests use their own URLs"
+        return "Effective: " + frozenVars.interpolate(raw).text
+    }
+
     private fun setIfChanged(f: JTextField, text: String) { if (f.text != text) f.text = text }
 
     private fun render(s: ScopeSettingsModel.State) {
@@ -174,6 +190,7 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
             errorLabel.text = s.error?.let { "Could not save: $it" } ?: " "
 
             setIfChanged(baseUrl, d.baseUrl)
+            effectiveLine.text = effectiveBaseText(d.baseUrl)
             headers.setRows(d.headers)
             query.setRows(d.query)
             body.load(d.body)

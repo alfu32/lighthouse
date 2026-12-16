@@ -1,6 +1,8 @@
 package lh.app.session
 
 import lh.app.ui.Themes
+import lh.app.ui.indexAt
+import lh.app.ui.onClick
 import lh.model.SessionState
 import java.awt.BasicStroke
 import java.awt.Color
@@ -93,9 +95,9 @@ class StateGraphPanel : JPanel() {
 
     init {
         name = "session-graph"
-        addMouseListener(object : MouseAdapter() {
-            override fun mouseClicked(e: MouseEvent) { layout.nodeAt(e.x.toDouble(), e.y.toDouble())?.takeIf { n -> layout.model.nodes.none { it.name == n && it.missing } }?.let { selected = it; repaint(); onSelect(it) } }
-        })
+        onClick(target = { e -> layout.nodeAt(e.x.toDouble(), e.y.toDouble())?.takeIf { n -> layout.model.nodes.none { it.name == n && it.missing } } }) { _, _, n ->
+            selected = n as String; repaint(); onSelect(n)
+        }
     }
 
     val graph: StateGraphModel get() = layout.model

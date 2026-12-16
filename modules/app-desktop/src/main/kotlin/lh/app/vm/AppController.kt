@@ -234,6 +234,18 @@ class AppController(
         return Inheritance.resolve(config, folders, path ?: "", tab.draft)
     }
 
+    /**
+     * The base URL (variables unexpanded) requests in a scope are completed with: the collection `baseUrl`, then the fragments of the
+     * folders from the outermost down to [folderPath] (empty: the collection itself). [draftBase] replaces the saved value of that
+     * scope, so the settings editor can preview what it is typing.
+     */
+    fun effectiveScopeBase(root: Path, folderPath: String, draftBase: String): String? {
+        val oc = workspace.collection(root)
+        val collectionBase = if (folderPath.isEmpty()) draftBase else oc?.loaded?.config?.baseUrl
+        val fragments = if (folderPath.isEmpty() || oc == null) emptyList() else oc.loaded.folderChain("$folderPath/_").map { if (it.path == folderPath) draftBase else it.meta.baseUrl }
+        return lh.storage.BaseUrls.compose(listOf(collectionBase) + fragments)
+    }
+
     fun activeEnvironment(tab: RequestTabModel): Environment? = tab.collectionRoot?.let(workspace::loadActiveEnvironment)
 
     /** Name of the environment selected for the collection at [root] (null: none). */

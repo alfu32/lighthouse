@@ -292,7 +292,7 @@ class CommandPaletteDialog(owner: Window?, private val model: CommandPaletteMode
                 }
             }
         })
-        list.addMouseListener(object : MouseAdapter() { override fun mouseClicked(e: MouseEvent) { if (e.clickCount >= 1) run() } })
+        list.onClick(target = { list.indexAt(it) }) { _, _, _ -> run() }
         refresh()
         size = Dimension(620, 340)
         setLocationRelativeTo(owner)

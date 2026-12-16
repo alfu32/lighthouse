@@ -399,9 +399,9 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
             addMouseListener(object : java.awt.event.MouseAdapter() {
                 override fun mousePressed(e: java.awt.event.MouseEvent) {
                     val i = tabPane.indexOfComponent(workbenches[tabModel]); if (i >= 0) tabPane.selectedIndex = i
-                    if (e.clickCount == 2) tabModel.pin()
                 }
             })
+            onClick { _, count, _ -> if (count == 2) tabModel.pin() }   // counted by the helper: survives a few pixels of hand movement
         }
     }
 

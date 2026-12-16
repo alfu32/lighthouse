@@ -61,7 +61,7 @@ class TlsBadge(private val controller: AppController, private val onClick: (() -
         font = font.deriveFont(java.awt.Font.BOLD)
         if (onClick != null) {
             cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
-            addMouseListener(object : java.awt.event.MouseAdapter() { override fun mouseClicked(e: java.awt.event.MouseEvent) { onClick.invoke() } })
+            this.onClick(target = { if (contains(it.point)) Unit else null }) { _, _, _ -> onClick.invoke() }
         }
         controller.activeTab.collectOnEdt(controller.scope) { tab ->
             job?.cancel()

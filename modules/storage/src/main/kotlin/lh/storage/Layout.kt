@@ -86,6 +86,11 @@ data class FolderMeta(
     val body: Body? = null,
     /** Default query parameters (see [CollectionConfig.query]); an inner entry replaces an outer one of the same name, a disabled entry removes it. */
     val query: List<KeyValue> = emptyList(),
+    /**
+     * URL fragment appended to the collection's [CollectionConfig.baseUrl] (and to the fragments of the folders above) for every
+     * request in this folder: `/v2/orders`. See [BaseUrls] for the joining rules.
+     */
+    val baseUrl: String? = null,
     /** Folder-level TLS trust settings (FR-TLS); certificate paths are relative to the collection root. */
     val tls: lh.model.TlsConfig? = null,
 )

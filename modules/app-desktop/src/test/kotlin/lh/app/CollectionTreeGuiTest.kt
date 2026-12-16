@@ -66,15 +66,20 @@ class CollectionTreeGuiTest {
         (0 until tree.rowCount).first { (tree.getPathForRow(it).lastPathComponent as DefaultMutableTreeNode).userObject.toString().equals(name, ignoreCase = true) }
     }
 
+    /** Virtual event time: separate clicks are further apart than the multi-click interval, the two clicks of a double click are not. */
+    private var clock = System.currentTimeMillis()
+
     private fun send(tree: JTree, id: Int, x: Int, y: Int, clicks: Int, button: Int = MouseEvent.BUTTON1) {
         edt {
-            tree.dispatchEvent(MouseEvent(tree, id, System.currentTimeMillis(), if (id == MouseEvent.MOUSE_RELEASED || id == MouseEvent.MOUSE_CLICKED) 0 else InputEvent.BUTTON1_DOWN_MASK, x, y, clicks, id == MouseEvent.MOUSE_PRESSED && button == MouseEvent.BUTTON3, button))
+            tree.dispatchEvent(MouseEvent(tree, id, clock, if (id == MouseEvent.MOUSE_RELEASED || id == MouseEvent.MOUSE_CLICKED) 0 else InputEvent.BUTTON1_DOWN_MASK, x, y, clicks, id == MouseEvent.MOUSE_PRESSED && button == MouseEvent.BUTTON3, button))
         }
     }
 
     /** A complete click: press, release, click (as the toolkit delivers it); [clicks] 2 sends the second click of a double click too. */
     private fun click(tree: JTree, x: Int, y: Int, clicks: Int = 1, button: Int = MouseEvent.BUTTON1) {
+        clock += 5000
         for (n in 1..clicks) {
+            clock += 40
             send(tree, MouseEvent.MOUSE_PRESSED, x, y, n, button)
             send(tree, MouseEvent.MOUSE_RELEASED, x, y, n, button)
             send(tree, MouseEvent.MOUSE_CLICKED, x, y, n, button)
@@ -172,6 +177,77 @@ class CollectionTreeGuiTest {
             assertEquals(2, scopeTabs(f).size)
         } finally {
             job.cancel()
+            edt { f.frame.isVisible = false; f.frame.dispose() }
+        }
+    }
+
+    private fun screen(tree: JTree, p: Pair<Int, Int>) = edtGet { val o = tree.locationOnScreen; java.awt.Point(o.x + p.first, o.y + p.second) }
+
+    /** Real pointer input through java.awt.Robot (xvfb): hand-held clicks move a few pixels between press and release. */
+    @Test
+    fun realMouseClicksWithHandMovementOpenSettingsOnce() {
+        assumeTrue(System.getProperty("lh.gui.test") == "true" && !GraphicsEnvironment.isHeadless(), "needs a display and -Dlh.gui.test=true")
+        val f = fixture()
+        val robot = RobotInput()
+        try {
+            // xvfb has no window manager: place the frame explicitly and bring it to the front so nothing obscures it
+            edt { f.frame.setBounds(0, 0, 1200, 800); f.frame.toFront(); f.frame.requestFocus() }
+            robot.idle()
+            val tree = f.tree
+            await("tree on screen") { tree.isShowing && tree.locationOnScreen.x >= 0 }
+            val folder = rowOf(tree, "Orders")
+            val col = rowOf(tree, "Orders API")
+            fun tabs() = scopeTabs(f)
+            fun label(row: Int) = screen(tree, labelPoint(tree, row))
+            fun arrow(row: Int) = screen(tree, arrowPoint(tree, row))
+
+            // 0 px: opens, does not expand
+            robot.click(label(folder))
+            await("tab after a 0 px click") { tabs() == listOf("orders" to false) }
+            assertFalse(expanded(tree, folder))
+
+            // close it again by clearing state is not needed: a click with 6 px of movement on another scope must open that tab
+            robot.click(label(col), dx = 6)
+            await("collection tab after a 6 px click") { tabs().size == 2 && tabs().any { it.second } }
+            assertFalse(expanded(tree, folder))
+
+            // 6 px on the folder row again: switches, no duplicate
+            robot.click(label(folder), dx = 6)
+            robot.idle(); edt { }
+            assertEquals(2, tabs().size, "no duplicate tab")
+            assertFalse(expanded(tree, folder), "a single click must not expand")
+
+            // arrow: expands, then collapses, no tab changes
+            robot.click(arrow(folder))
+            await("arrow expands") { expanded(tree, folder) }
+            robot.click(arrow(folder))
+            await("arrow collapses") { !expanded(tree, folder) }
+            assertEquals(2, tabs().size)
+
+            // double click with slight movement on a collection that has no tab yet is covered by the folder: close tabs first
+            edt { f.c.scopeTabs.tabs.value.toList().forEach { f.c.scopeTabs.close(it) } }
+            await("tabs closed") { tabs().isEmpty() }
+            robot.click(label(folder), dx = 4, clicks = 2)
+            await("double click expands") { expanded(tree, folder) }
+            robot.idle(); edt { }
+            assertEquals(listOf("orders" to false), tabs(), "exactly one tab")
+            robot.click(label(folder), dx = 4, clicks = 2)
+            await("double click collapses") { !expanded(tree, folder) }
+            assertEquals(1, tabs().size)
+
+            // press on one row, release on another: nothing opens
+            edt { f.c.scopeTabs.tabs.value.toList().forEach { f.c.scopeTabs.close(it) } }
+            await("tabs closed again") { tabs().isEmpty() }
+            robot.dragClick(label(folder), label(col))
+            robot.idle(); edt { }
+            assertTrue(tabs().isEmpty(), "press and release on different rows opens nothing: ${tabs()}")
+
+            // right-click: the menu only
+            robot.click(label(folder), button = InputEvent.BUTTON3_DOWN_MASK)
+            robot.idle(); edt { }
+            assertTrue(tabs().isEmpty(), "right-click opens no tab")
+            robot.key(KeyEvent.VK_ESCAPE)
+        } finally {
             edt { f.frame.isVisible = false; f.frame.dispose() }
         }
     }

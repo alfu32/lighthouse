@@ -26,6 +26,7 @@ data class Sourced<T>(val value: T, val origin: String)
 data class EffectiveRequest(
     val path: String,
     val request: Request,
+    /** The effective base for relative URLs: the collection `baseUrl` followed by the folder fragments, composed by [BaseUrls.compose]. */
     val baseUrl: String?,
     /** Nearest explicit auth walking outwards; [AuthSpec.NoAuth] when nothing is configured. */
     val auth: AuthSpec,
@@ -67,8 +68,8 @@ data class EffectiveRequest(
         get() {
             val u = ProtocolInheritance.url(request) ?: return ""
             val base = baseUrl
-            return if (base == null || !ProtocolInheritance.usesBaseUrl(request.protocol) || u.contains("://") || u.startsWith("{{")) u
-            else base.trimEnd('/') + "/" + u.trimStart('/')
+            return if (base == null || !ProtocolInheritance.usesBaseUrl(request.protocol) || BaseUrls.isAbsolute(u)) u
+            else BaseUrls.join(base, u)
         }
 
     /**
@@ -156,7 +157,7 @@ object Inheritance {
         return EffectiveRequest(
             path = path,
             request = request,
-            baseUrl = config.baseUrl,
+            baseUrl = BaseUrls.compose(listOf(config.baseUrl) + folders.map { it.second.baseUrl }),
             auth = auth,
             authOrigin = origin,
             inheritedHeaders = inherited,

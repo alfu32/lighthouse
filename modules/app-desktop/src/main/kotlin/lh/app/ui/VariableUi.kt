@@ -307,9 +307,7 @@ object VariableUi {
                 }
             })
             c.addFocusListener(object : java.awt.event.FocusAdapter() { override fun focusLost(e: java.awt.event.FocusEvent) { hide() } })
-            list.addMouseListener(object : MouseAdapter() {
-                override fun mouseClicked(e: MouseEvent) { list.locationToIndex(e.point).takeIf { it >= 0 }?.let { apply(list.model.getElementAt(it)) } }
-            })
+            list.onClick(allowModifiers = true, target = { list.indexAt(it) }) { _, _, i -> apply(list.model.getElementAt(i as Int)) }
         }
 
         private fun schedule() {

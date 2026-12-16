@@ -68,8 +68,9 @@ class SessionGraphAndRecordVmTest {
         assertTrue(java.awt.Color(plain.getRGB(inside.first, inside.second)) != java.awt.Color(0xffd33d))
         var clicked: String? = null
         panel.onSelect = { clicked = it }
-        val e = java.awt.event.MouseEvent(panel, java.awt.event.MouseEvent.MOUSE_CLICKED, 0, 0, r.centerX.toInt(), r.centerY.toInt(), 1, false)
-        panel.mouseListeners.forEach { it.mouseClicked(e) }
+        fun ev(id: Int) = java.awt.event.MouseEvent(panel, id, System.currentTimeMillis(), 0, r.centerX.toInt(), r.centerY.toInt(), 1, false, java.awt.event.MouseEvent.BUTTON1)
+        panel.mouseListeners.forEach { it.mousePressed(ev(java.awt.event.MouseEvent.MOUSE_PRESSED)) }
+        panel.mouseListeners.forEach { it.mouseReleased(ev(java.awt.event.MouseEvent.MOUSE_RELEASED)) }
         assertEquals("login", clicked)
         assertEquals(setOf("greeting", "login"), panel.visited)
     }

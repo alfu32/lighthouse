@@ -33,6 +33,7 @@ class CollectionRepository(private val writer: AtomicFileWriter = AtomicFileWrit
         if (!Files.isRegularFile(configFile)) throw CollectionNotFoundException(root)
         val diagnostics = mutableListOf<Diagnostic>()
         val config = LhYaml.decode(CollectionConfig.serializer(), Files.readString(configFile))
+        BaseUrls.problem(config.baseUrl)?.let { diagnostics += Diagnostic(Layout.COLLECTION_FILE, "baseUrl $it") }
         val items = loadChildren(root.toAbsolutePath().normalize(), root.toAbsolutePath().normalize(), FolderMetaOrEmpty(root, diagnostics), diagnostics, atRoot = true)
         return LoadedCollection(root.toAbsolutePath().normalize(), config, items, diagnostics)
     }
@@ -43,7 +44,9 @@ class CollectionRepository(private val writer: AtomicFileWriter = AtomicFileWrit
         val f = dir.resolve(Layout.FOLDER_FILE)
         if (!Files.isRegularFile(f)) return FolderMeta()
         return try {
-            LhYaml.decode(FolderMeta.serializer(), Files.readString(f))
+            LhYaml.decode(FolderMeta.serializer(), Files.readString(f)).also { m ->
+                BaseUrls.problem(m.baseUrl)?.let { diagnostics += Diagnostic(Layout.relativePosix(root, f), "baseUrl $it") }
+            }
         } catch (e: Exception) {
             diagnostics += Diagnostic(Layout.relativePosix(root, f), "invalid folder metadata: ${e.message?.lineSequence()?.firstOrNull()}", Diagnostic.Severity.ERROR)
             FolderMeta()

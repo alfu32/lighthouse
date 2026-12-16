@@ -63,6 +63,8 @@ class RequestPanel(
     private val saveButton = JButton("Save").apply { toolTipText = "Save (Ctrl+S)" }
     private val nameField = JTextField().apply { putClientProperty("JTextField.placeholderText", "Request name") }
     private val noticeLabel = JLabel(" ")
+    /** The URL actually called when the typed one is relative (collection base URL and folder fragments applied). */
+    private val fullUrlLabel = JLabel(" ").apply { name = "request-full-url" }
 
     private val queryTable = KeyValueTable(keyHeader = "Query parameter")
     private val pathTable = KeyValueTable(keyHeader = "Path variable (:name)")
@@ -151,6 +153,7 @@ class RequestPanel(
         p.add(sendButton, gbc(2, 1))
         p.add(saveButton, gbc(3, 1))
         p.add(noticeLabel.apply { foreground = Color(0xcf222e); isVisible = false }, gbc(0, 2, 1.0, 4))
+        p.add(fullUrlLabel.apply { foreground = Themes.muted(); isVisible = false }, gbc(0, 3, 1.0, 4))
         return p
     }
 
@@ -391,6 +394,9 @@ class RequestPanel(
             else -> "Uses the auth defined by the folder or collection."
         }
         refreshInherited(view)
+        val typed = lh.storage.ProtocolInheritance.url(tab.draft)
+        fullUrlLabel.isVisible = typed != null && eff.url != typed
+        if (fullUrlLabel.isVisible) fullUrlLabel.text = "Full URL: " + varCtx.interpolate(eff.url).text
         val prepared = runCatching { controller.prepare(tab) }.getOrNull()
         val notes = buildList {
             prepared?.unresolved?.takeIf { it.isNotEmpty() }?.let { add("Unresolved variables: " + it.joinToString(", ")) }

@@ -1,6 +1,8 @@
 package lh.app.git
 
 import lh.app.ui.Themes
+import lh.app.ui.indexAt
+import lh.app.ui.onClick
 import lh.app.ui.collectOnEdt
 import lh.app.vm.AppController
 import lh.git.ChangeKind
@@ -146,13 +148,12 @@ class GitPanel(private val controller: AppController, private val git: GitModel)
             git.select(sel.path, staged)
             updateButtons()
         }
-        addMouseListener(object : java.awt.event.MouseAdapter() {
-            override fun mouseClicked(e: java.awt.event.MouseEvent) {
-                if (e.clickCount != 2 || conflict) return
-                val sel = selectedValuesList.map { it.path }.ifEmpty { return }
+        onClick(target = { indexAt(it) }) { _, count, _ ->
+            if (count == 2 && !conflict) {
+                val sel = selectedValuesList.map { it.path }.ifEmpty { return@onClick }
                 if (staged) git.unstage(sel) else git.stage(sel)
             }
-        })
+        }
     }
 
     init {

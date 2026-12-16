@@ -2,6 +2,8 @@ package lh.app.proto
 
 import lh.app.ui.BodyEditorPanel
 import lh.app.ui.Themes
+import lh.app.ui.indexAt
+import lh.app.ui.onClick
 import lh.app.ui.collectOnEdt
 import lh.app.vm.AppController
 import lh.app.vm.RequestTabModel
@@ -124,11 +126,9 @@ class WsPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Uni
 
         connectButton.addActionListener { toggle() }
         sendSaved.addActionListener { stopEditing(); savedTable.selectedRow.takeIf { it >= 0 }?.let(model::sendSaved) }
-        savedTable.addMouseListener(object : MouseAdapter() {
-            override fun mouseClicked(e: MouseEvent) {
-                if (e.clickCount == 2 && model.connected) { stopEditing(); savedTable.rowAtPoint(e.point).takeIf { it >= 0 }?.let(model::sendSaved) }
-            }
-        })
+        savedTable.onClick(target = { savedTable.rowAtPoint(it.point).takeIf { r -> r >= 0 } }) { _, count, r ->
+            if (count == 2 && model.connected) { stopEditing(); model.sendSaved(r as Int) }
+        }
         model.state.collectOnEdt(controller.scope) { s ->
             connectButton.text = if (s is WsState.Open || s is WsState.Connecting || s is WsState.Reconnecting) "Disconnect" else "Connect"
             stateLabel.show(WsModel.describe(s), when (s) { is WsState.Open -> GREEN; is WsState.Failed -> RED; is WsState.Connecting, is WsState.Reconnecting -> AMBER; else -> Themes.muted() })
