@@ -2,8 +2,8 @@
 
 # Lighthouse
 
-You found it useful or entertaining, buy me a C0FFEE or a BEER
-<img width="200" height="200" alt="qr-code" src="https://github.com/user-attachments/assets/8ee4d468-164b-4c07-a2df-cfdc068181e5" />
+You found it useful or entertaining, buy me a C0FFEE or a BEER<br>
+<img width="150" height="150" alt="qr-code" src="https://github.com/user-attachments/assets/8ee4d468-164b-4c07-a2df-cfdc068181e5" />
 
 An API client IDE in Kotlin: collections as local files in Git, scripts on QuickJS, headless runs, mock servers, OAuth/OIDC. **Preview software, not production ready.**
 
