@@ -43,6 +43,7 @@ class Run : CliktCommand() {
     private val reporter by option("--reporter", "-r", help = "console, json, junit, html, tap or github (repeatable, or comma separated)").split(",").multiple()
     private val out by option("--out", "-o", help = "directory for non-console reports").path()
     private val vars by option("--var", help = "variable name=value (repeatable)").multiple()
+    private val globalsFile by option("--globals", help = "YAML file of global variables (the shape of an environment file; secret values need LH_MASTER_KEY). The desktop app's globals file is never read implicitly").path(mustExist = true, canBeDir = false)
     private val folder by option("--folder", help = "run only this folder (path or name)")
     private val request by option("--request", help = "run only this request (path or name)")
     private val seed by option("--seed", help = "seed for dynamic variables").long()
@@ -80,7 +81,7 @@ class Run : CliktCommand() {
                 folder, request, seed, trust, secretsFile, oauthCallbackUrl, openBrowser, insecure, compat, withMock,
                 KeePassOptions(keepass, keepassKeyFile, keepassPasswordFile, keepassPasswordStdin),
                 withIdp = withIdp, parallel = parallel, parallelRequests = parallelRequests,
-                cacerts = cacert, noSystemTrustStore = noSystemTrustStore, requireTlsVerify = requireTlsVerify, verbose = verbose, reportBodies = reportBodies,
+                cacerts = cacert, noSystemTrustStore = noSystemTrustStore, requireTlsVerify = requireTlsVerify, verbose = verbose, reportBodies = reportBodies, globals = globalsFile,
             ),
         )
         if (code != 0) throw ProgramResult(code)

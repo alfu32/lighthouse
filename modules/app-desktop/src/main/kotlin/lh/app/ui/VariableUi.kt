@@ -56,6 +56,9 @@ data class VariableSpan(val start: Int, val end: Int, val name: String)
  * itself. Components look the support up when they use it, so replacing it (the KeePass binding changed) needs no re-install.
  */
 object VariableUi {
+    /** Opens the Variables tab on a name ("Show all scopes" in the popover); set by the main window. */
+    @Volatile var showAllScopes: ((String) -> Unit)? = null
+
     private const val SUPPORT_KEY = "lh.var.support"
     private const val INSTALLED_KEY = "lh.var.installed"
     /** Client property that opts a component (and nothing below it) out of variable handling. */

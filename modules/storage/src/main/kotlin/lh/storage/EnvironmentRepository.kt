@@ -42,13 +42,14 @@ class EnvironmentRepository(
         }.sortedBy { it.lowercase() }
     }
 
-    fun load(root: Path, name: String): LoadedEnvironment {
-        val file = envFile(root, name)
+    fun load(root: Path, name: String): LoadedEnvironment = loadAt(envFile(root, name), secretsFile(root, name))
+
+    /** [load] for an environment-shaped file that lives anywhere (the user's globals file): same secrets rules. */
+    fun loadAt(file: Path, sf: Path): LoadedEnvironment {
         val env = LhYaml.decodeEnvironment(Files.readString(file))
         val secretVars = env.vars.filter { it.secret }
         if (secretVars.isEmpty()) return LoadedEnvironment(env)
         val plaintext = secretVars.filter { it.value.isNotEmpty() }.map { it.key }
-        val sf = secretsFile(root, name)
         if (!Files.isRegularFile(sf)) return LoadedEnvironment(env, secretsLocked = false, plaintextSecrets = plaintext)
         val values: Map<String, String>? = try {
             cipher?.takeIf { it.isAvailable() }?.decrypt(Files.readString(sf))
@@ -58,9 +59,11 @@ class EnvironmentRepository(
         return LoadedEnvironment(env.copy(vars = merged), plaintextSecrets = plaintext)
     }
 
-    fun save(root: Path, env: Environment) {
+    fun save(root: Path, env: Environment) = saveAt(env, envFile(root, env.name), secretsFile(root, env.name))
+
+    /** [save] for an environment-shaped file that lives anywhere: secrets are encrypted into [sf], never written to [file]. */
+    fun saveAt(env: Environment, file: Path, sf: Path) {
         val secrets = env.vars.filter { it.secret && it.value.isNotEmpty() }.associate { it.key to it.value }
-        val sf = secretsFile(root, env.name)
         if (secrets.isNotEmpty()) {
             val c = cipher?.takeIf { it.isAvailable() } ?: throw SecretsException("cannot save secret variables: no master key available (set LH_MASTER_KEY or configure a keystore)")
             // encrypt before touching any file so a failure leaves nothing half-written
@@ -69,7 +72,7 @@ class EnvironmentRepository(
             Files.deleteIfExists(sf)
         }
         val placeholders = env.vars.map { if (it.secret) KeyValue(it.key, "", it.enabled, secret = true) else it }
-        writer.write(envFile(root, env.name), LhYaml.encodeEnvironment(env.copy(vars = placeholders)))
+        writer.write(file, LhYaml.encodeEnvironment(env.copy(vars = placeholders)))
     }
 
     fun delete(root: Path, name: String) {

@@ -60,6 +60,13 @@ class EnvironmentsDialog(owner: Window?, private val controller: AppController, 
             add(JPanel(FlowLayout(FlowLayout.LEFT, 4, 4)).apply {
                 add(JButton("New").apply { addActionListener { create() } })
                 add(JButton("Delete").apply { addActionListener { delete() } })
+                add(JButton("Import…").apply {
+                    name = "env-dialog-import"
+                    addActionListener {
+                        EnvTransfer.importFiles(this@EnvironmentsDialog, controller, root)
+                        names.clear(); (controller.workspace.collection(root)?.environments.orEmpty() + pending.keys).distinct().forEach(names::addElement)
+                    }
+                })
             }, BorderLayout.SOUTH)
             preferredSize = Dimension(200, 300)
         }

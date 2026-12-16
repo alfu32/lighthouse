@@ -109,12 +109,15 @@ class AppController(
 
     val secrets = KeePassManager({ _settings.value }, ::updateSettings)
     val clipboardGuard = ClipboardGuard(clipboard, _settings.value.clipboardClearSeconds * 1000L)
-    val sessionVars = SessionVars()
+    /** The saved global variables: `globals.yaml` next to the settings file; secrets are encrypted like environment secrets. */
+    val globals = Globals(lh.storage.GlobalsStore(settingsStore.file.resolveSibling("globals.yaml"), lh.storage.EnvironmentRepository(cipher = cipher)))
+    val sessionVars = SessionVars(globals, persistGlobals = { _settings.value.scriptsChangeGlobals })
 
-    /** Bumped when a variable was written through the value popover; open editors re-evaluate their `{{variable}}` state. */
+    /** Bumped when a variable was written through the value popover or the Variables tab; open editors re-evaluate their `{{variable}}` state. */
     private val _variablesVersion = MutableStateFlow(0L)
     val variablesVersion: StateFlow<Long> = _variablesVersion
     fun variablesChanged() { _variablesVersion.value = _variablesVersion.value + 1 }
+    init { sessionVars.onChange = ::variablesChanged }
     val scripts = if (scriptFactory != null) ScriptRuntime({ this.engine }, scriptFactory) else ScriptRuntime({ this.engine })
     val oauth = OAuthService(this.engine, oauthStore ?: OAuthService.defaultStore(), browser).also { o -> o.tlsPolicy = { key -> tls.collectionPolicy(workspace.collections.value.firstOrNull { oauthKey(it.root) == key }?.root) } }
 
@@ -283,6 +286,7 @@ class AppController(
             external = externalSources(root, withSecrets),
             runtime = sessionVars.runtime(),
             collectionOverride = sessionVars.overlay(config, rootKey).vars,
+            secretNames = sessionVars.secretGlobalNames(),
         )
     }
 
@@ -312,6 +316,7 @@ class AppController(
             folder = folderVars,
             runtime = sessionVars.runtime(),
             external = externalSources(root, withSecrets = false),
+            secretNames = sessionVars.secretGlobalNames(),
         )
     }
 
@@ -328,6 +333,7 @@ class AppController(
             eff, sessionVars.overlay(activeEnvironment(tab), rootKey, activeEnvironmentName(root)),
             globals = sessionVars.globals(), external = externalSources(root, withSecrets = false),
             runtime = sessionVars.runtime(), collectionOverride = sessionVars.overlay(config, rootKey).vars,
+            secretNames = sessionVars.secretGlobalNames(),
         )
         // `{{kp:...}}` is resolved by the runner at send time and highlighted in the editors; it is not a missing variable.
         return if (secrets.session(tab.collectionRoot) == null) p else p.copy(unresolved = p.unresolved.filterNot { it.startsWith("kp:", ignoreCase = true) }.toSet())
@@ -383,7 +389,7 @@ class AppController(
                 val (collection, item) = draftCollection(tab)
                 val environment = sessionVars.overlay(activeEnvironment(tab), rootKey, envName)
                 val options = RunOptions(
-                    environmentName = envName, vars = sessionVars.runtime(), globals = sessionVars.globals(),
+                    environmentName = envName, vars = sessionVars.runtime(), globals = sessionVars.globals(), secretGlobals = sessionVars.secretGlobalNames(),
                     scriptsTrusted = trusted && scripts.available, secretProviders = secrets.providers(root),
                     tlsApp = tls.appLayer(), keepUnmaskedExchanges = true,
                 )
@@ -463,7 +469,7 @@ class AppController(
         val envName = root?.let(workspace::activeEnvironmentName)
         val (collection, item) = draftCollection(tab)
         val options = RunOptions(
-            environmentName = envName, vars = sessionVars.runtime(), globals = sessionVars.globals(), scriptsTrusted = allowed && scripts.available,
+            environmentName = envName, vars = sessionVars.runtime(), globals = sessionVars.globals(), secretGlobals = sessionVars.secretGlobalNames(), scriptsTrusted = allowed && scripts.available,
             secretProviders = secrets.providers(root), tlsApp = tls.appLayer(),
         )
         val runner = Runner(emptyMap(), scripts.hooks { call, outcome -> sessionVars.record(rootKey, envName, call, outcome) }, AuthApplier(oauth.runtime(oauthKey(root))))

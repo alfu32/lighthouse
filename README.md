@@ -10,7 +10,7 @@ An API client IDE in Kotlin: collections as local files in Git, scripts on Quick
 - **Desktop layout:** one title bar (icon, menus, open / import / export / save / undo / redo / settings buttons, the open collection, the version and the command palette) above a row that switches between Requests, Runner, Mocks, Git and KeePass. Preferences > Window turns the combined title bar off for a native one. ![title bar](modules/app-desktop/docs/title-bar.png)
 - **Downloads and release notes:** see [Releases](../../releases).
 
-Documentation is under [`docs/`](docs): [CLI](docs/cli.md), [protocols](docs/protocols.md), [TLS trust](docs/tls.md), [auth](docs/auth.md), [mocks](docs/mock.md), [code generation](docs/codegen.md), [editor keyboard shortcuts](docs/editor-keys.md), [editor languages and folding](docs/editor-languages.md), [negotiation sessions](docs/negotiation.md), [AI and MCP](docs/ai-mcp.md), [packaging](docs/packaging.md).
+Documentation is under [`docs/`](docs): [CLI](docs/cli.md), [protocols](docs/protocols.md), [TLS trust](docs/tls.md), [auth](docs/auth.md), [variables, scopes and precedence](docs/variables.md), [mocks](docs/mock.md), [code generation](docs/codegen.md), [editor keyboard shortcuts](docs/editor-keys.md), [editor languages and folding](docs/editor-languages.md), [negotiation sessions](docs/negotiation.md), [AI and MCP](docs/ai-mcp.md), [packaging](docs/packaging.md).
 
 ## Build
 

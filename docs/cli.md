@@ -82,6 +82,9 @@ Options:
   -r, --reporter=<text>           console, json, junit, html, tap or github (repeatable, or comma separated)
   -o, --out=<path>                directory for non-console reports
   --var=<text>                    variable name=value (repeatable)
+  --globals=<path>                YAML file of global variables (the shape of an environment file; secret
+                                  values need LH_MASTER_KEY). The desktop app's globals file is never read
+                                  implicitly
   --folder=<text>                 run only this folder (path or name)
   --request=<text>                run only this request (path or name)
   --seed=<int>                    seed for dynamic variables

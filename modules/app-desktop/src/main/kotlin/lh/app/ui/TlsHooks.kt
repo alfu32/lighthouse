@@ -36,6 +36,7 @@ class PreferencesDialog(owner: Frame?, private val controller: AppController) : 
     init {
         tabs.addTab("Security", security)
         tabs.addTab("Editor font", EditorFontPanel(controller))
+        tabs.addTab("Variables", VariablesPrefsPanel(controller))
         tabs.addTab("Window", WindowPrefsPanel(controller))
         contentPane.add(tabs, BorderLayout.CENTER)
         contentPane.add(JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT)).apply { add(JButton("Close").apply { addActionListener { dispose() } }) }, BorderLayout.SOUTH)
@@ -50,6 +51,28 @@ class PreferencesDialog(owner: Frame?, private val controller: AppController) : 
             page?.let { p -> (0 until d.tabs.tabCount).firstOrNull { d.tabs.getTitleAt(it) == p }?.let { d.tabs.selectedIndex = it } }
             d.isVisible = true
         }
+    }
+}
+
+/** Preferences > Variables: the globals file and whether scripts may change it. */
+class VariablesPrefsPanel(controller: AppController) : JPanel(BorderLayout()) {
+    val scriptsChange = javax.swing.JCheckBox("Scripts may change saved globals", controller.settings.value.scriptsChangeGlobals).apply {
+        name = "pref-scripts-change-globals"
+        toolTipText = "On: lh.globals.set, pm.globals.set and bru.setGlobalEnvVar update the saved globals file (Postman behaviour). Off: such changes stay in memory until the app closes."
+        addActionListener { controller.updateSettings { it.copy(scriptsChangeGlobals = isSelected) } }
+    }
+    init {
+        border = BorderFactory.createEmptyBorder(12, 14, 12, 14)
+        add(Box.createVerticalBox().apply {
+            add(scriptsChange.apply { alignmentX = Component.LEFT_ALIGNMENT })
+            add(JLabel("When off, a script's global changes behave like runtime values: visible to later requests, gone when the app closes.").apply {
+                alignmentX = Component.LEFT_ALIGNMENT; foreground = Themes.muted(); border = BorderFactory.createEmptyBorder(4, 24, 8, 0)
+            })
+            add(JLabel("Globals file: " + (controller.globals.file?.toString() ?: "-")).apply { name = "pref-globals-path"; alignmentX = Component.LEFT_ALIGNMENT })
+            add(JLabel("Globals are saved there for every collection. `lh run` does not read this file; pass --globals FILE to use one.").apply {
+                alignmentX = Component.LEFT_ALIGNMENT; foreground = Themes.muted()
+            })
+        }, BorderLayout.NORTH)
     }
 }
 

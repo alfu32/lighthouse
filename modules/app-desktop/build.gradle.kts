@@ -68,7 +68,7 @@ tasks.register<Test>("guiTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     systemProperty("lh.gui.test", "true")
-    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.SentRequestGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest"); includeTestsMatching("lh.app.CollectionTreeGuiTest"); includeTestsMatching("lh.app.EditorMenusGuiTest"); includeTestsMatching("lh.app.FolderBaseUrlGuiTest"); includeTestsMatching("lh.app.EditorFontGuiTest"); includeTestsMatching("lh.app.TitleBarGuiTest"); includeTestsMatching("lh.app.BodyViewerGuiTest"); includeTestsMatching("lh.app.EditorLanguagesGuiTest") }
+    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.SentRequestGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest"); includeTestsMatching("lh.app.CollectionTreeGuiTest"); includeTestsMatching("lh.app.EditorMenusGuiTest"); includeTestsMatching("lh.app.FolderBaseUrlGuiTest"); includeTestsMatching("lh.app.EditorFontGuiTest"); includeTestsMatching("lh.app.TitleBarGuiTest"); includeTestsMatching("lh.app.BodyViewerGuiTest"); includeTestsMatching("lh.app.EditorLanguagesGuiTest"); includeTestsMatching("lh.app.VariablesGuiTest") }
     useJUnitPlatform()
 }
 
@@ -186,4 +186,16 @@ tasks.register<JavaExec>("languageShots") {
     mainClass.set("lh.app.LanguageScreenshotKt")
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     args(layout.projectDirectory.dir("docs").asFile.absolutePath, providers.gradleProperty("shot.theme").orElse("light").get())
+}
+
+// Renders the Variables tab, By scope and Resolved: docs/variables-manager.png, docs/variables-resolved.png
+//   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:variablesShots
+tasks.register<JavaExec>("variablesShots") {
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = testRuntime
+    mainClass.set("lh.app.VariablesScreenshotKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    val dir = layout.projectDirectory.dir("docs").asFile.absolutePath
+    args("$dir/variables-manager.png", "$dir/variables-resolved.png", providers.gradleProperty("shot.theme").orElse("light").get())
 }

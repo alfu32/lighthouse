@@ -8,6 +8,8 @@ interface UiActions {
     fun newCollectionDialog()
     fun importDialog(targetRoot: Path? = null)
     fun manageEnvironments(root: Path? = null)
+    /** Opens the Variables tab (all scopes, what wins), optionally on [name]. */
+    fun openVariables(name: String? = null) {}
     fun saveActive()
     fun status(message: String)
     fun showError(title: String, message: String)

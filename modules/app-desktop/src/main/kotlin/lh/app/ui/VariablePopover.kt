@@ -147,6 +147,15 @@ class VariablePopover {
         if (info.problem != null) body.add(note("⚠ ${info.problem}", warn = true))
         if (info.note != null) body.add(note(info.note))
         if (info.shadows.isNotEmpty()) body.add(shadowSection(info))
+        VariableUi.showAllScopes?.takeIf { !info.name.startsWith("kp:", true) }?.let { open ->
+            body.add(JButton("Show all scopes").apply {
+                name = "var-popover-all-scopes"
+                toolTipText = "Open the Variables tab: every scope that defines this name, and which one wins"
+                putClientProperty("JButton.buttonType", "borderless"); isFocusable = false
+                alignmentX = Component.LEFT_ALIGNMENT
+                addActionListener { val n = info.name; hide(); open(n) }
+            })
+        }
         status?.let { body.add(note(it, warn = statusError).apply { name = "var-popover-status" }) }
         w.contentPane = body
         w.pack()

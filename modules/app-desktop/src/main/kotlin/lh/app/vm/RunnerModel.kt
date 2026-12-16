@@ -180,7 +180,7 @@ class RunnerModel(private val controller: AppController) {
                 val env = cfg.environment?.let { controller.workspace.loadEnvironment(root, it) }?.let { controller.sessionVars.overlay(it, rootKey, cfg.environment) }
                 val options = RunOptions(
                     environmentName = cfg.environment, iterations = cfg.iterations, data = data, delayMs = cfg.delayMs, bail = cfg.bail,
-                    timeoutMs = cfg.timeoutMs, vars = controller.sessionVars.runtime(), globals = controller.sessionVars.globals(),
+                    timeoutMs = cfg.timeoutMs, vars = controller.sessionVars.runtime(), globals = controller.sessionVars.globals(), secretGlobals = controller.sessionVars.secretGlobalNames(),
                     scriptsTrusted = trusted && controller.scripts.available, secretProviders = controller.secrets.providers(root),
                     tlsApp = controller.tls.appLayer(),
                 )

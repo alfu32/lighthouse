@@ -152,7 +152,7 @@ object ProtoRuns {
         val bare = item.copy(request = item.request.copy(assertions = emptyList()))
         val environment = controller.sessionVars.overlay(controller.activeEnvironment(tab), rootKey, envName)
         val options = RunOptions(
-            environmentName = envName, vars = controller.sessionVars.runtime(), globals = controller.sessionVars.globals(),
+            environmentName = envName, vars = controller.sessionVars.runtime(), globals = controller.sessionVars.globals(), secretGlobals = controller.sessionVars.secretGlobalNames(),
             scriptsTrusted = preScripts, secretProviders = controller.secrets.providers(root),
             tlsApp = controller.tls.appLayer(),   // app-level TLS settings must reach protocol sessions too
         )

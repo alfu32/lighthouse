@@ -17,7 +17,7 @@ enum class VarOrigin(val label: String, val writable: Boolean) {
     ENVIRONMENT("environment", true),
     FOLDER("folder", true),
     REQUEST("request", true),
-    RUNTIME("runtime (session)", true),
+    RUNTIME("runtime (until the app closes)", true),
     ITERATION_DATA("iteration data", false),
     DOTENV(".env file", false),
     PROCESS_ENV("process env", false),
@@ -115,19 +115,19 @@ class VariableInspector(private val controller: AppController, val site: VarSite
     }
 
     private fun originOf(scope: Scope, name: String): Pair<VarOrigin, String> = when (scope) {
-        Scope.GLOBAL -> VarOrigin.GLOBAL to "global"
-        Scope.COLLECTION -> VarOrigin.COLLECTION to ("collection" + if (root?.let { controller.sessionVars.collectionOverlaid(it.toString(), name) } == true) " (changed by a script this session)" else "")
+        Scope.GLOBAL -> VarOrigin.GLOBAL to ("global (saved, all collections)" + if (controller.globals.overlaid().contains(name)) " (changed by a script, not saved)" else "")
+        Scope.COLLECTION -> VarOrigin.COLLECTION to ("collection" + if (root?.let { controller.sessionVars.collectionOverlaid(it.toString(), name) } == true) " (changed by a script, until the app closes)" else "")
         Scope.ENVIRONMENT -> {
             val env = controller.activeEnvironmentName(root)
             val scripted = root?.let { controller.sessionVars.environmentOverlaid(it.toString(), env, name) } == true
-            VarOrigin.ENVIRONMENT to ("environment" + (env?.let { " \"$it\"" } ?: "") + if (scripted) " (changed by a script this session)" else "")
+            VarOrigin.ENVIRONMENT to ("environment" + (env?.let { " \"$it\"" } ?: "") + if (scripted) " (changed by a script, until the app closes)" else "")
         }
         Scope.FOLDER -> {
             val f = definingFolder(name)
             VarOrigin.FOLDER to ("folder" + (f?.let { " \"$it\"" } ?: ""))
         }
         Scope.REQUEST -> VarOrigin.REQUEST to "this request"
-        Scope.RUNTIME -> VarOrigin.RUNTIME to "runtime (set by a script or a run)"
+        Scope.RUNTIME -> VarOrigin.RUNTIME to "runtime (until the app closes)"
         Scope.ITERATION_DATA -> VarOrigin.ITERATION_DATA to "iteration data"
     }
 
@@ -197,8 +197,8 @@ class VariableInspector(private val controller: AppController, val site: VarSite
             controller.activeEnvironmentName(r)?.let { add(VarTarget(VarOrigin.ENVIRONMENT, "environment \"$it\"", r, envName = it)) }
             add(VarTarget(VarOrigin.COLLECTION, "collection", r))
         }
-        add(VarTarget(VarOrigin.GLOBAL, "global (this session)"))
-        add(VarTarget(VarOrigin.RUNTIME, "runtime (this session)"))
+        add(VarTarget(VarOrigin.GLOBAL, "global (saved, all collections)"))
+        add(VarTarget(VarOrigin.RUNTIME, "runtime (until the app closes)"))
     }
 
     private fun targetFor(origin: VarOrigin, name: String): VarTarget? = when (origin) {
@@ -215,7 +215,7 @@ class VariableInspector(private val controller: AppController, val site: VarSite
 
     /**
      * Writes [name] = [value] into [target] (updating the existing row, else adding one) through the stores the variable editors
-     * use. Global and runtime values go to the session only; everything else is a file or the request draft. [secret] null keeps
+     * use. Global values go to the globals file, runtime values stay in memory; everything else is a file or the request draft. [secret] null keeps
      * the existing flag. Open editors re-evaluate afterwards.
      */
     fun write(target: VarTarget, name: String, value: String, secret: Boolean? = null): VarWrite {
@@ -223,8 +223,8 @@ class VariableInspector(private val controller: AppController, val site: VarSite
         val r = target.root ?: root
         return try {
             when (target.origin) {
-                VarOrigin.GLOBAL -> controller.sessionVars.put(Scope.GLOBAL, name, value)
-                VarOrigin.RUNTIME -> controller.sessionVars.put(Scope.RUNTIME, name, value)
+                VarOrigin.GLOBAL -> controller.globals.upsert(name, value, secret)?.let { return VarWrite.Failed(it) }
+                VarOrigin.RUNTIME -> controller.sessionVars.put(Scope.RUNTIME, name, value, "variable popover")
                 VarOrigin.REQUEST -> (site as? VarSite.OfRequest ?: return VarWrite.Failed("Not inside a request.")).tab.update { it.copy(vars = upsert(it.vars, name, value, secret)) }
                 VarOrigin.COLLECTION -> {
                     r ?: return VarWrite.Failed("No collection.")

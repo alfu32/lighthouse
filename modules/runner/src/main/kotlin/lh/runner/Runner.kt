@@ -60,6 +60,8 @@ data class RunOptions(
     /** CI secrets (`LH_SECRET_*`, `--secrets-file`): runtime scope, flagged secret, masked in logs and reports. */
     val secrets: Map<String, String> = emptyMap(),
     val globals: Map<String, String> = emptyMap(),
+    /** Names of [globals] that are secrets (masked in logs and reports). */
+    val secretGlobals: Set<String> = emptySet(),
     /** Scripts only run for trusted collections (03 §10). */
     val scriptsTrusted: Boolean = false,
     /** Seed for dynamic variables (`$randomInt`, `$guid`, ...), NFR-10. */
@@ -134,6 +136,7 @@ class Runner(
             environment?.vars?.filter { it.secret }?.forEach { s += it.key }
             plan.collection.config.vars.filter { it.secret }.forEach { s += it.key }
             s += options.secrets.keys
+            s += options.secretGlobals
         }
         var runtime = LinkedHashMap<String, String>()
         @Volatile var secretFailure: SecretResolutionException? = null

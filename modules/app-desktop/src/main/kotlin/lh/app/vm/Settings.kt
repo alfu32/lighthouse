@@ -14,6 +14,8 @@ object AppDirs {
     val historyFile: Path get() = home.resolve("history.json")
     val keystoreFile: Path get() = home.resolve("master.key")
     val tokensFile: Path get() = home.resolve("tokens.enc")
+    /** The user's global variables (same YAML shape as an environment file). */
+    val globalsFile: Path get() = home.resolve("globals.yaml")
 }
 
 @Serializable
@@ -63,6 +65,8 @@ data class AppSettings(
     val varsTextFormat: String = "properties",
     /** Menu, buttons and window controls share one title bar (custom window decorations). Off: native title bar with the buttons in a row below it. Read at start-up. */
     val combinedTitleBar: Boolean = true,
+    /** Scripts that set a global (`lh.globals.set`, `pm.globals.set`, `bru.setGlobalEnvVar`) change the saved globals; off: only in memory. */
+    val scriptsChangeGlobals: Boolean = true,
 )
 
 class SettingsStore(

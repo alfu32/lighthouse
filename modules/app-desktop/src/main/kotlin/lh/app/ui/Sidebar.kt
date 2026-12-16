@@ -325,6 +325,9 @@ class EnvironmentsPanel(private val controller: AppController, private val actio
         add(JScrollPane(list), BorderLayout.CENTER)
         add(JPanel(FlowLayout(FlowLayout.LEFT, 4, 4)).apply {
             add(JButton("Manage…").apply { addActionListener { actions.manageEnvironments() } })
+            add(JButton("Import…").apply { name = "sidebar-env-import"; toolTipText = "Import environment files (Postman, Insomnia, Bruno, .env, Lighthouse)"
+                addActionListener { controller.workspace.activeRoot.value?.let { r -> EnvTransfer.importFiles(this@EnvironmentsPanel, controller, r).takeIf { it.isNotEmpty() }?.let { actions.status(it.joinToString(" · ")) }; refresh() } } })
+            add(JButton("Variables…").apply { name = "sidebar-variables"; toolTipText = "All variable scopes and what wins"; addActionListener { actions.openVariables() } })
             add(JButton("Use none").apply { addActionListener { controller.workspace.activeRoot.value?.let { controller.workspace.setActiveEnvironment(it, null); controller.persistSession() } } })
         }, BorderLayout.SOUTH)
         list.cellRenderer = object : DefaultListCellRenderer() {

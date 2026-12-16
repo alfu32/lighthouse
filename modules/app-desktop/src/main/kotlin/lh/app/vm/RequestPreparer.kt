@@ -27,11 +27,12 @@ object RequestPreparer {
         external: List<ExternalVariableSource> = emptyList(),
         runtime: Map<String, String> = emptyMap(),
         collectionOverride: List<KeyValue>? = null,
+        secretNames: Set<String> = emptySet(),
     ): Prepared {
         val http = requireNotNull(effective.request.http) { "request '${effective.request.name}' has no http section" }
         // The same shared builder the runner uses, evaluated eagerly (FR-ENV-13): every variable is expanded once, here, and
         // every field below is interpolated against the same frozen view.
-        val ctx = effective.variableContext(environment, globals, external, runtime = runtime, collectionOverride = collectionOverride).freeze()
+        val ctx = effective.variableContext(environment, globals, external, runtime = runtime, collectionOverride = collectionOverride, secretNames = secretNames).freeze()
         val unresolved = linkedSetOf<String>()
         val secrets = linkedSetOf<String>()
         val warnings = mutableListOf<String>()

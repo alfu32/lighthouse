@@ -31,6 +31,7 @@ import lh.storage.CollectionNotFoundException
 import lh.storage.CollectionRepository
 import lh.storage.Diagnostic
 import lh.storage.EnvironmentRepository
+import lh.storage.GlobalsStore
 import lh.vars.EnvFile
 import lh.vars.EnvKeyProvider
 import lh.vars.SecretCipher
@@ -79,6 +80,8 @@ data class RunConfig(
     val verbose: Boolean = false,
     /** `--report-bodies`: the JSON report also carries the (masked, capped) request bodies of every exchange. */
     val reportBodies: Boolean = false,
+    /** `--globals FILE`: global variables (environment-shaped YAML). Never read implicitly. */
+    val globals: Path? = null,
 )
 
 /** `lh run` without Clikt: testable, no AWT/Swing anywhere (FR-RUN-06). Returns the process exit code. */
@@ -106,6 +109,14 @@ object RunService {
             if (loaded.secretsLocked) err.println("warning: environment '$match' has secret variables that could not be decrypted (set LH_MASTER_KEY); they are empty")
             loaded.environment
         }
+
+        val globals: Map<String, String> = cfg.globals?.let { f ->
+            val loaded = GlobalsStore.read(f, envRepo)
+            if (loaded.unreadable) throw ConfigError(loaded.warning ?: "cannot read globals file $f")
+            if (loaded.secretsLocked) err.println("warning: globals file $f has secret variables that could not be decrypted (set LH_MASTER_KEY); they are empty")
+            loaded.vars.filter { it.enabled }.associate { it.key to it.value }
+        }.orEmpty()
+        val secretGlobals: Set<String> = cfg.globals?.let { f -> GlobalsStore.read(f, envRepo).vars.filter { it.secret && it.enabled }.map { it.key }.toSet() }.orEmpty()
 
         val secrets = LinkedHashMap<String, String>()
         environment.forEach { (k, v) -> if (k.startsWith(SECRET_PREFIX) && k.length > SECRET_PREFIX.length) secrets[k.removePrefix(SECRET_PREFIX)] = v }
@@ -183,7 +194,7 @@ object RunService {
             )
             val options = RunOptions(
                 environmentName = environmentModel?.name, iterations = cfg.iterations, data = data, delayMs = cfg.delayMs, bail = cfg.bail,
-                timeoutMs = cfg.timeoutMs, vars = mockVars + cfg.vars, secrets = secrets, scriptsTrusted = trusted, seed = cfg.seed, secretProviders = keepass?.providers,
+                timeoutMs = cfg.timeoutMs, vars = mockVars + cfg.vars, globals = globals, secretGlobals = secretGlobals, secrets = secrets, scriptsTrusted = trusted, seed = cfg.seed, secretProviders = keepass?.providers,
                 tlsApp = tlsApp, tlsOverride = tlsOverride,
             )
             val bailed = java.util.concurrent.atomic.AtomicBoolean(false)

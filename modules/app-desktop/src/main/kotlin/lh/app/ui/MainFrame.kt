@@ -79,6 +79,9 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
     /** Collection/folder settings tabs, in the same strip as the requests. */
     private val scopePanels = LinkedHashMap<ScopeSettingsModel, ScopeSettingsPanel>()
     private var pendingReveal: ScopeSettingsModel? = null
+    /** The Variables tab (built when first opened, closed with its tab). */
+    var variablesPanel: VariablesPanel? = null
+        private set
     private var syncing = false
     private var statusTimer: Timer? = null
     /** Last run of the active tab, shown when no transient message is up. */
@@ -193,6 +196,8 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
             controller.persistSession()
         }
 
+        VariableUi.showAllScopes = { n -> openVariables(n) }
+        controller.globals.warning.collectOnEdt(controller.scope) { w -> if (w != null) status(w) }
         controller.clipboardGuard.port = AwtClipboard()
         controller.trustPrompt = { root, name ->
             kotlinx.coroutines.withContext(Edt) {
@@ -266,6 +271,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
             envBox.prototypeDisplayValue = "a long environment name"
             add(envBox)
             add(JButton("Manage…").apply { addActionListener { manageEnvironments() } })
+            add(JButton("Variables…").apply { name = "topbar-variables"; toolTipText = "All variable scopes: what is defined where and what wins"; addActionListener { openVariables() } })
         }, BorderLayout.EAST)
     }
 
@@ -403,6 +409,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
             add(item("Send", "ctrl ENTER") { sendActive() })
             add(item("Generate code…", "ctrl shift G") { generateCode() })
             add(item("Manage environments…") { manageEnvironments() })
+            add(item("Variables…") { openVariables() })
             add(item("Collection settings…") { openCollectionSettings() })
         })
         add(JMenu("View").apply {
@@ -419,6 +426,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
             })
             add(item("Larger editor text") { zoom(1) }); add(item("Smaller editor text") { zoom(-1) })
             add(item("Editor font…") { openPreferences("Editor font") })
+            add(item("Variables", "ctrl alt V") { openVariables() })
             addSeparator()
             add(item("Requests", "ctrl alt 1") { showView("requests") })
             add(item("Collection runner", "ctrl alt 2") { showView("runner") })
@@ -459,7 +467,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
             }
             refreshCard()
             // keep a settings tab in front unless a request tab was just opened; otherwise show the active request
-            if (added || tabPane.selectedComponent !is ScopeSettingsPanel) controller.activeTab.value?.let { a -> workbenches[a]?.let { tabPane.selectedComponent = it } }
+            if (added || (tabPane.selectedComponent !is ScopeSettingsPanel && tabPane.selectedComponent !is VariablesPanel)) controller.activeTab.value?.let { a -> workbenches[a]?.let { tabPane.selectedComponent = it } }
         } finally { syncing = false }
         refreshStatusRight()
     }
@@ -573,7 +581,50 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
     private fun closeSelected() {
         when (val c = tabPane.selectedComponent) {
             is ScopeSettingsPanel -> closeScopeTab(c.model)
+            is VariablesPanel -> closeVariables()
             else -> controller.activeTab.value?.let(::closeTab)
+        }
+    }
+
+    /** Opens (or brings forward) the Variables tab for the active collection and the request that is active now; with [name] on that name's resolution. */
+    override fun openVariables(name: String?) {
+        if (controller.workspace.activeRoot.value == null && controller.tabs.value.isEmpty()) { status("Open a collection first"); return }
+        val panel = variablesPanel ?: VariablesPanel(controller).also { p ->
+            variablesPanel = p
+            syncing = true
+            try {
+                tabPane.addTab("Variables", p)
+                tabPane.setTabComponentAt(tabPane.indexOfComponent(p), VariablesTabHeader())
+                tabPane.setToolTipTextAt(tabPane.indexOfComponent(p), "Variables: what is defined where, and what wins")
+            } finally { syncing = false }
+            refreshCard()
+        }.also { it.manager.focusActive() }
+        selectTab(panel)
+        panel.refresh()
+        if (name != null) panel.showResolved(name)
+    }
+
+    private fun closeVariables() {
+        val p = variablesPanel ?: return
+        tabPane.remove(p)
+        variablesPanel = null
+        refreshCard()
+        (tabPane.selectedComponent as? Workbench)?.let { controller.activate(it.model) }
+    }
+
+    private inner class VariablesTabHeader : JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)) {
+        init {
+            isOpaque = false
+            name = "variables-tab-header"
+            add(JLabel("Variables"))
+            add(JButton("×").apply {
+                putClientProperty("JButton.buttonType", "borderless"); isFocusable = false; toolTipText = "Close (Ctrl+W)"
+                margin = java.awt.Insets(0, 2, 0, 2)
+                addActionListener { closeVariables() }
+            })
+            addMouseListener(object : java.awt.event.MouseAdapter() {
+                override fun mousePressed(e: java.awt.event.MouseEvent) { variablesPanel?.let(::selectTab) }
+            })
         }
     }
 
@@ -883,6 +934,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
         add(Command("import", "Import…", "File", "Ctrl+Shift+I") { importDialog() })
         add(Command("sample", "Create sample collection", "File") { createSample() })
         add(Command("envs", "Manage environments…", "Environment") { manageEnvironments() })
+        add(Command("variables", "Variables: show all scopes", "Environment", "Ctrl+Alt+V") { openVariables() })
         ThemeMode.entries.forEach { m -> add(Command("theme-${m.id}", "Theme: ${m.label}", "View") { setTheme(m) }) }
         add(Command("below", "Response below the request", "View") { setResponseBelow(true) })
         add(Command("beside", "Response beside the request", "View") { setResponseBelow(false) })

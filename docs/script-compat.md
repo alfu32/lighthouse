@@ -24,6 +24,8 @@ Module: `modules/script-quickjs` (`lh.script.api.ScriptSession`). Status: measur
 ## The `variables` API (FR-JS-14)
 One store, seven scopes (low → high precedence): `global`, `collection`, `environment` (`env`), `folder`, `request`, `runtime` (`local`), `iteration` (`iterationData`, `data`). `lh.environment`, `lh.collectionVariables`, `lh.globals`, `lh.iterationData`, `pm.*` and `bru.*` variable calls are views over it; `variables` is a global (also `lh.vars`).
 
+**Where a write ends up (desktop app).** `runtime` values live in memory until the app closes. `global` writes (`lh.globals.set`, `pm.globals.set`, `bru.setGlobalEnvVar`, `insomnia.setGlobalVar`) change the saved globals file, like Postman, unless Preferences > Variables > "Scripts may change saved globals" is off; then they are kept in memory like runtime values. `collection` and `environment` writes stay in memory for the session. Scripts never write collection, folder or request files. `lh run` starts with the globals given by `--globals FILE` (none by default) and never saves anything.
+
 ```js
 variables.get('base')                         // expanded against the FINAL context (request > ... > global), memoized
 variables.get('base', { scope: 'collection' })// the collection's definition, still expanded against the final context
