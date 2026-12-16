@@ -2,8 +2,6 @@
 
 # Lighthouse
 
-You found it useful or entertaining, buy me a C0FFEE or a BEER<br>
-<img width="150" height="150" alt="qr-code" src="https://github.com/user-attachments/assets/8ee4d468-164b-4c07-a2df-cfdc068181e5" />
 
 An API client IDE in Kotlin: collections as local files in Git, scripts on QuickJS, headless runs, mock servers, OAuth/OIDC. **Preview software, not production ready.**
 
@@ -34,3 +32,7 @@ Every release publishes `lighthouse.ico`, `lighthouse.svg`, `lighthouse.png` (51
 ```
 
 The QuickJS native libraries come from the `quickjs-ffi-libraries.zip` asset of [alfu32/quickjs](https://github.com/alfu32/quickjs/releases). The JARs are written to `modules/distribution/build/libs/`.
+
+
+You found it useful or entertaining, buy me a C0FFEE or a BEER<br>
+<img width="300" height="300" alt="qr-code" src="https://github.com/user-attachments/assets/8ee4d468-164b-4c07-a2df-cfdc068181e5" />
