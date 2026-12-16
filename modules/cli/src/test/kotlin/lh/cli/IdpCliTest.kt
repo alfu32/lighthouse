@@ -95,7 +95,14 @@ class IdpCliTest {
             kotlin.test.assertFailsWith<ConfigError> { IdpService.start(idpConfig(), null, "idp-bg", out, reg) }
         } finally {
             val (_, sOut) = stream()
+            val entry = reg.get("idp-bg")
             MockService.stop(listOf("idp-bg"), false, sOut, reg)
+            if (entry != null) {
+                assertTrue(ProcessHandle.of(entry.pid).map { !it.isAlive }.orElse(true), "the IdP process must be gone after stop")
+                // Windows releases a terminated process's file handles a moment after it exits; @TempDir cleanup must not race that.
+                val end = System.nanoTime() + 15_000_000_000
+                while (runCatching { java.nio.file.Files.deleteIfExists(java.nio.file.Path.of(entry.log)) }.isFailure && System.nanoTime() < end) Thread.sleep(50)
+            }
         }
         val deadline = System.nanoTime() + 15_000_000_000
         while (reg.live().isNotEmpty() && System.nanoTime() < deadline) Thread.sleep(50)

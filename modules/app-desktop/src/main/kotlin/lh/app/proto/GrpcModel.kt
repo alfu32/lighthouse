@@ -138,8 +138,17 @@ class GrpcModel(
             if (g == null || g.target.isBlank()) { failCall("enter the target (host:port) first"); return@launch }
             val s = newSession(g, resolved.tls)
             session = s
+            // Frames reach the live list through an asynchronous collector; `shown` lets the end of the call deliver
+            // whatever the collector has not got to yet, so the last message is never lost when the watchers are cancelled.
+            val shownLock = Any(); var lastShown: lh.exec.ExecEvent.Message? = null
+            fun show(e: lh.exec.ExecEvent.Message) = synchronized(shownLock) { tab.appendLive(e); lastShown = e }
+            fun showRest() = synchronized(shownLock) {
+                val recent = s.events.replayCache.filterIsInstance<lh.exec.ExecEvent.Message>()
+                val from = lastShown?.let { last -> recent.indexOfLast { it === last } + 1 } ?: 0
+                for (i in from until recent.size) { tab.appendLive(recent[i]); lastShown = recent[i] }
+            }
             val watchers = listOf(
-                launch { s.events.collect { e -> if (e is lh.exec.ExecEvent.Message) tab.appendLive(e) } },
+                launch { s.events.collect { e -> if (e is lh.exec.ExecEvent.Message) synchronized(shownLock) { if (lastShown !== e) show(e) } } },
                 launch { s.state.collect { if (session === s) _call.value = it } },   // a replaced call must not overwrite its successor's state
             )
             try {
@@ -157,6 +166,8 @@ class GrpcModel(
                 // the flows are asynchronous: settle on what the session itself finished with
                 val end = s.state.value
                 if (session !== s) return@launch
+                watchers.forEach { it.cancel() }; watchers.forEach { it.join() }
+                showRest()
                 _call.value = end
                 when (end) {
                     is GrpcState.Closed -> tab.setResponse(lh.app.vm.ResponseState.Done(lh.app.vm.ResponseViews.from(end.response, logs(s)), prepared()))
