@@ -21,7 +21,6 @@ import javax.swing.DefaultListModel
 import javax.swing.JButton
 import javax.swing.JComboBox
 import javax.swing.JComponent
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JList
 import javax.swing.JPanel
@@ -29,7 +28,6 @@ import javax.swing.JRadioButton
 import javax.swing.JScrollPane
 import javax.swing.JSplitPane
 import javax.swing.ListSelectionModel
-import javax.swing.filechooser.FileNameExtensionFilter
 
 private fun Request.rpc(): GrpcSpec = grpc ?: GrpcSpec(target = "")
 private fun Request.rpc(f: (GrpcSpec) -> GrpcSpec): Request = copy(grpc = f(rpc()))
@@ -188,14 +186,11 @@ class GrpcPanel(controller: AppController, tab: RequestTabModel, onSave: () -> U
 
     private fun chooseFiles(directories: Boolean): List<String>? {
         val root = tab.collectionRoot
-        val fc = JFileChooser(root?.toFile()).apply {
-            isMultiSelectionEnabled = true
-            if (directories) fileSelectionMode = JFileChooser.DIRECTORIES_ONLY else fileFilter = FileNameExtensionFilter("Protocol Buffers (*.proto)", "proto")
-        }
-        if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return null
+        val picked = (if (directories) lh.app.ui.FileDialogs.chooseFolders(this, lh.app.ui.FilePurpose.PROTO_IMPORT_DIR, "Add import folders", initial = root)
+        else lh.app.ui.FileDialogs.openFiles(this, lh.app.ui.FilePurpose.PROTO_FILE, "Add .proto files", listOf(lh.app.ui.FileTypeFilter("Protocol Buffers (*.proto)", "proto")), initial = root)) ?: return null
         // inside the collection: store collection-relative paths, which is what the runner resolves and what travels in Git
-        return fc.selectedFiles.map { f ->
-            val p = f.toPath().toAbsolutePath().normalize()
+        return picked.map { f ->
+            val p = f.toAbsolutePath().normalize()
             if (root != null && p.startsWith(root)) root.relativize(p).joinToString("/").ifEmpty { "." } else p.toString()
         }
     }

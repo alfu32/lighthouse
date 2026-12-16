@@ -237,6 +237,9 @@ abstract class ProtoPanel(
         val pre = editor(EditorSpot.PROTO_SCRIPT, "proto-pre", { it.scripts.pre.orEmpty() }) { r, t -> r.copy(scripts = r.scripts.copy(pre = t.ifBlank { null })) }
         val post = editor(EditorSpot.PROTO_SCRIPT, "proto-post", { it.scripts.post.orEmpty() }) { r, t -> r.copy(scripts = r.scripts.copy(post = t.ifBlank { null })) }
         val tests = editor(EditorSpot.PROTO_SCRIPT, "proto-tests", { it.scripts.tests.orEmpty() }) { r, t -> r.copy(scripts = r.scripts.copy(tests = t.ifBlank { null })) }
+        listOf(pre, post, tests).forEach { ed ->
+            lh.app.ui.RequireUi.attach(ed, { lh.app.vm.RequireSupport(tab.collectionRoot, "/" + tab.path.orEmpty().substringBeforeLast('/', "").trim('/'), controller.globalScriptsDir) }, { f -> lh.app.ui.RequireUi.openFile(controller, f, tab.collectionRoot) })
+        }
         tabs.addTab("Scripts", scriptTabs.apply {
             addTab("Pre-request", pre); addTab("Post-response", post); addTab("Tests", tests); addTab("Inherited", inheritedScripts)
         })

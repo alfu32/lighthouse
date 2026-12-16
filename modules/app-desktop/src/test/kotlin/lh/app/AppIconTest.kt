@@ -29,4 +29,20 @@ class AppIconTest {
         val img = AppIcon.image(96)
         assertEquals(96, img.width); assertEquals(96, img.height)
     }
+
+    @Test fun monoVariantsAreOneColourPlusAlpha() {
+        for (dark in listOf(false, true)) for (size in listOf(16, 24, 32, 96, 256)) {
+            val img = AppIcon.mono(size, dark)
+            assertEquals(size, img.width); assertEquals(size, img.height)
+            var visible = 0
+            for (y in 0 until size) for (x in 0 until size) {
+                val p = img.getRGB(x, y)
+                if (p ushr 24 == 0) continue
+                visible++
+                assertEquals(if (dark) 0xffffff else 0x000000, p and 0xffffff, "pixel colour at $x,$y, $size px, dark=$dark")
+            }
+            assertTrue(visible > size * size / 12, "a lighthouse is drawn at $size px (dark=$dark): $visible pixels")
+            assertTrue(visible < size * size / 2, "and it is a glyph, not a block")
+        }
+    }
 }

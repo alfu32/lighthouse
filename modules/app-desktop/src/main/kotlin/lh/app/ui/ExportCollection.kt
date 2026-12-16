@@ -14,7 +14,6 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import javax.swing.JComboBox
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JOptionPane
 import javax.swing.JPanel
@@ -56,15 +55,13 @@ object ExportCollection {
         val form = JPanel(java.awt.GridLayout(0, 1, 0, 4)).apply { add(JLabel("Export \"$name\" as:")); add(box) }
         if (JOptionPane.showConfirmDialog(parent, form, "Export collection", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return null
         val format = Format.entries[box.selectedIndex]
-        val fc = JFileChooser().apply {
-            dialogTitle = "Export ${format.label}"
-            if (format == Format.BRUNO) fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
-            else selectedFile = File("${name.replace(Regex("[^A-Za-z0-9._-]+"), "-")}.${format.extension}")
-        }
-        if (fc.showSaveDialog(parent) != JFileChooser.APPROVE_OPTION) return null
+        val target = if (format == Format.BRUNO) FileDialogs.chooseFolder(parent, FilePurpose.EXPORT, "Export ${format.label}")
+        else FileDialogs.saveFile(parent, FilePurpose.EXPORT, "Export ${format.label}", "${name.replace(Regex("[^A-Za-z0-9._-]+"), "-")}.${format.extension}",
+            listOf(FileTypeFilter(format.label, format.extension!!)))
+        if (target == null) return null
         return try {
-            val warnings = write(controller, root, format, fc.selectedFile.toPath())
-            "Exported $name to ${fc.selectedFile.name}" + if (warnings > 0) " ($warnings warning(s))" else ""
+            val warnings = write(controller, root, format, target)
+            "Exported $name to ${target.fileName}" + if (warnings > 0) " ($warnings warning(s))" else ""
         } catch (e: Exception) {
             JOptionPane.showMessageDialog(parent, e.message ?: e.toString(), "Export failed", JOptionPane.ERROR_MESSAGE)
             null

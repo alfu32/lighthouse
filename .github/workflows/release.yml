@@ -23,9 +23,14 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           ./gradlew build :distribution:fatJars -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" -Plh.version="$VERSION" --console=plain
+          # The icon set (rendered from the SVG masters by the build, pure JVM): lighthouse-icons-<version>.zip plus the three files
+          # people link to, lighthouse.ico, lighthouse.svg and lighthouse.png (512 px).
+          ./gradlew :distribution:releaseIcons -Plh.version="$VERSION" --console=plain
           mkdir -p out && cp modules/distribution/build/libs/lighthouse-"$VERSION"-*.jar out/
           test "$(ls out/lighthouse-*.jar | wc -l)" -eq 7   # universal + linux/macos/windows x x86_64/aarch64
-          (cd out && sha256sum *.jar > SHA256SUMS)
+          cp modules/distribution/build/release-icons/* out/
+          for f in lighthouse-icons-"$VERSION".zip lighthouse.ico lighthouse.svg lighthouse.png; do test -s "out/$f"; done
+          (cd out && sha256sum $(ls | grep -v '^SHA256SUMS$' | sort) > SHA256SUMS)
       - name: Check the file that will be published
         run: |
           VERSION="${GITHUB_REF_NAME#v}"

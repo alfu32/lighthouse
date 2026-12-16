@@ -105,8 +105,7 @@ class MockPanel(private val controller: AppController, private val model: MockMo
     }
 
     private fun chooseExampleFile(): Path? {
-        val fc = javax.swing.JFileChooser(controller.workspace.activeRoot.value?.toFile())
-        return if (fc.showOpenDialog(this) == javax.swing.JFileChooser.APPROVE_OPTION) fc.selectedFile.toPath() else null
+        return FileDialogs.openFile(this, FilePurpose.MOCK_SPEC, "Mock from a file")
     }
 
     private fun selected(): MockRow? = mocksModel.rows.getOrNull(mocksTable.selectedRow)

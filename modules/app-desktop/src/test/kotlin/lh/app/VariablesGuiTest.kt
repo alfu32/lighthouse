@@ -208,17 +208,17 @@ class VariablesGuiTest {
     fun importButtonReadsAPostmanEnvironmentAndItAppearsInTheSelector() {
         gui()
         val (f, robot) = start()
-        val saved = Triple(lh.app.ui.EnvTransfer.chooseFiles, lh.app.ui.EnvTransfer.review, 0)
+        val saved = lh.app.ui.EnvTransfer.review
         try {
             val file = f.home.resolve("Prod.postman_environment.json")
             Files.writeString(file, """{"name":"Prod","values":[{"key":"host","value":"https://p.example","type":"default","enabled":true}],"_postman_variable_scope":"environment"}""")
-            lh.app.ui.EnvTransfer.chooseFiles = { listOf(file) }
+            lh.app.ui.FileDialogs.backend = StubFileDialogs { listOf(file) }
             lh.app.ui.EnvTransfer.review = { _, cands, _ -> cands.map { lh.app.ui.EnvTransfer.Plan(it, false, lh.app.vm.Collision.KEEP_BOTH) } }
             val p = openVariables(f, robot)
             select(p, "environment:staging", robot)
             robot.click(center(named(p, "vars-env-import")))
             await("Prod in the environment selector") { val b = named(p, "vars-env") as javax.swing.JComboBox<*>; (0 until b.itemCount).any { b.getItemAt(it) == "Prod" } }
             assertTrue(Files.isRegularFile(f.controller.workspace.envRepo.envFile(f.root, "Prod")))
-        } finally { lh.app.ui.EnvTransfer.chooseFiles = saved.first; lh.app.ui.EnvTransfer.review = saved.second; edt { f.frame.dispose() } }
+        } finally { lh.app.ui.FileDialogs.backend = null; lh.app.ui.EnvTransfer.review = saved; edt { f.frame.dispose() } }
     }
 }

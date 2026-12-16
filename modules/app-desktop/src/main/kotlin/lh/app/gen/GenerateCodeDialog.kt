@@ -23,7 +23,6 @@ import javax.swing.JCheckBox
 import javax.swing.JComboBox
 import javax.swing.JComponent
 import javax.swing.JDialog
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JList
 import javax.swing.JPanel
@@ -142,8 +141,8 @@ class GenerateCodeDialog(
     }
 
     private fun chooseFolder() {
-        val fc = JFileChooser(outField.text.takeIf { it.isNotBlank() } ?: root?.parent?.toString()).apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = "Output folder" }
-        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) outField.text = fc.selectedFile.absolutePath
+        val start = (outField.text.takeIf { it.isNotBlank() } ?: root?.parent?.toString())?.let { runCatching { java.nio.file.Path.of(it) }.getOrNull() }
+        lh.app.ui.FileDialogs.chooseFolder(this, lh.app.ui.FilePurpose.CODEGEN_OUTPUT, "Output folder", initial = start)?.let { outField.text = it.toAbsolutePath().toString() }
     }
 
     /** Runs the generation with the values on screen and prints the summary (or the reason it could not run). */

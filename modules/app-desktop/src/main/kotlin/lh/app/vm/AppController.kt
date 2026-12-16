@@ -118,7 +118,22 @@ class AppController(
     val variablesVersion: StateFlow<Long> = _variablesVersion
     fun variablesChanged() { _variablesVersion.value = _variablesVersion.value + 1 }
     init { sessionVars.onChange = ::variablesChanged }
-    val scripts = if (scriptFactory != null) ScriptRuntime({ this.engine }, scriptFactory) else ScriptRuntime({ this.engine })
+    /** The user's global script libraries (`require('x')` falls back to them): `scripts/` next to the settings file. Headless runs never read it. */
+    val globalScriptsDir: Path = settingsStore.file.resolveSibling("scripts")
+    val scripts = if (scriptFactory != null) ScriptRuntime({ this.engine }, scriptFactory, globalScriptsDir) else ScriptRuntime({ this.engine }, globalLibraries = globalScriptsDir)
+    /** Open script library files (editor tabs of the Scripts tree). */
+    val scriptFiles = ScriptFileTabs(globalScriptsDir)
+
+    init {
+        scriptFiles.nameTakenInCollections = { name ->
+            workspace.collections.value.any { oc ->
+                runCatching { Files.walk(oc.root).use { w -> w.anyMatch { d -> Files.isDirectory(d) && d.fileName?.toString() == lh.storage.Layout.LIBRARIES_DIR && name in lh.script.api.ScriptLibraries.names(d) } } }.getOrDefault(false)
+            }
+        }
+        history.max = _settings.value.maxHistory
+        // each open collection's history is attached (read from its own file) while it is open and dropped from memory when it closes
+        scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) { workspace.collections.collect { list -> history.sync(list.map { it.root }) } }
+    }
     val oauth = OAuthService(this.engine, oauthStore ?: OAuthService.defaultStore(), browser).also { o -> o.tlsPolicy = { key -> tls.collectionPolicy(workspace.collections.value.firstOrNull { oauthKey(it.root) == key }?.root) } }
 
     /** Engines by protocol id: the injected/default `http` engine plus every other registered engine. */
@@ -145,6 +160,7 @@ class AppController(
 
     fun updateSettings(edit: (AppSettings) -> AppSettings) {
         _settings.update(edit)
+        history.max = _settings.value.maxHistory
         runCatching { settingsStore.save(_settings.value) }
     }
 
@@ -197,6 +213,7 @@ class AppController(
 
     fun closeTabsFor(root: Path, pathPrefix: String? = null) {
         scopeTabs.closeFor(root, pathPrefix)
+        if (pathPrefix == null) scriptFiles.closeFor(root)
         _tabs.value.filter { it.collectionRoot == root.toAbsolutePath().normalize() && (pathPrefix == null || it.path == pathPrefix || it.path?.startsWith("$pathPrefix/") == true) }
             .forEach(::closeTab)
     }
@@ -499,7 +516,8 @@ class AppController(
         val active = _activeTab.value?.let { a -> tabs.indexOfFirst { it.collection == a.collectionRoot?.toString() && it.path == a.path } } ?: -1
         val envs = workspace.activeEnvironments.value.mapKeys { it.key.toString() }
         val scopes = scopeTabs.toSession()
-        updateSettings { s.copy(collections = roots, tabs = tabs, activeTab = active, environments = envs, scopeTabs = scopes) }
+        val scriptTabs = scriptFiles.toSession()
+        updateSettings { s.copy(collections = roots, tabs = tabs, activeTab = active, environments = envs, scopeTabs = scopes, scriptTabs = scriptTabs) }
     }
 
     /** Re-opens collections, tabs and environments from the last session; missing items are skipped. */
@@ -513,6 +531,7 @@ class AppController(
         s.tabs.forEach { t -> openRequest(Path.of(t.collection), t.path, preview = false) }
         _tabs.value.getOrNull(s.activeTab)?.let { _activeTab.value = it }
         s.scopeTabs.forEach { t -> runCatching { scopeTabs.open(Path.of(t.collection), t.folder, reveal = false) } }
+        s.scriptTabs.forEach { t -> runCatching { val f = Path.of(t.file); if (Files.isRegularFile(f)) scriptFiles.open(f, t.collection.takeIf { it.isNotEmpty() }?.let(Path::of), reveal = false) } }
     }
 
     override fun close() {

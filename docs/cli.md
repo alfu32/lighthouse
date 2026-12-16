@@ -104,6 +104,9 @@ Options:
   --report-bodies                 JSON report: include the (masked) request body of every sent exchange;
                                   headers are always included
   --compat=<text>                 script shims: auto (detect pm./bru. use), none, all, pm, bru
+  --scripts=<path>                directory of global script libraries: require('x') finds *.js there after
+                                  the collection's and folders' _scripts/ libraries, require('global:x') only
+                                  there. The desktop app's own folder is never read implicitly
   --keepass=<path>                KeePass database (.kdbx) resolving {{kp:Group/Entry#Field}} (repeatable);
                                   unlock with LH_KEEPASS_PASSWORD, --keepass-password-file or
                                   --keepass-password-stdin

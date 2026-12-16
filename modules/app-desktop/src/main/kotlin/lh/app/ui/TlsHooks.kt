@@ -72,20 +72,35 @@ class VariablesPrefsPanel(controller: AppController) : JPanel(BorderLayout()) {
             add(JLabel("Globals are saved there for every collection. `lh run` does not read this file; pass --globals FILE to use one.").apply {
                 alignmentX = Component.LEFT_ALIGNMENT; foreground = Themes.muted()
             })
+            add(JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0)).apply {
+                alignmentX = Component.LEFT_ALIGNMENT; border = BorderFactory.createEmptyBorder(14, 0, 0, 0)
+                add(JLabel("History: keep at most"))
+                add(javax.swing.JSpinner(javax.swing.SpinnerNumberModel(controller.settings.value.maxHistory, 10, 10000, 50)).apply {
+                    name = "pref-max-history"; toolTipText = "Entries kept per collection (and for requests without a collection); older ones are dropped"
+                    addChangeListener { controller.updateSettings { s -> s.copy(maxHistory = (value as Int)) } }
+                })
+                add(JLabel("entries per collection"))
+            })
         }, BorderLayout.NORTH)
     }
 }
 
-/** Preferences > Window: title bar layout. */
+/** Preferences > Window: file dialogs and title bar layout. */
 class WindowPrefsPanel(controller: AppController) : JPanel(BorderLayout()) {
     val combined = javax.swing.JCheckBox("Use combined title bar (menu, buttons and version share the window's title bar)", controller.settings.value.combinedTitleBar).apply {
         name = "pref-combined-title-bar"
         toolTipText = "Off: the system's own title bar, with the same buttons in a row below it. Takes effect the next time Lighthouse starts."
         addActionListener { controller.updateSettings { it.copy(combinedTitleBar = isSelected) } }
     }
+    val systemDialogs = javax.swing.JCheckBox("Use system file dialogs", controller.settings.value.useSystemFileDialogs).apply {
+        name = "pref-system-file-dialogs"
+        toolTipText = "On: open/save dialogs are the operating system's own (Windows, macOS, GTK on Linux). Off: Swing's file chooser. Takes effect immediately."
+        addActionListener { controller.updateSettings { it.copy(useSystemFileDialogs = isSelected) } }
+    }
     init {
         border = BorderFactory.createEmptyBorder(12, 14, 12, 14)
         add(Box.createVerticalBox().apply {
+            add(systemDialogs.apply { alignmentX = Component.LEFT_ALIGNMENT; border = BorderFactory.createEmptyBorder(0, 0, 10, 0) })
             add(combined.apply { alignmentX = Component.LEFT_ALIGNMENT })
             add(JLabel("Applies the next time Lighthouse starts. Not available on macOS, where the native title bar and menu bar are always used.").apply {
                 alignmentX = Component.LEFT_ALIGNMENT; foreground = Themes.muted(); border = BorderFactory.createEmptyBorder(4, 24, 0, 0)

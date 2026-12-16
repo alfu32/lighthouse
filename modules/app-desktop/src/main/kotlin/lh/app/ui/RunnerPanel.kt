@@ -17,7 +17,6 @@ import javax.swing.BorderFactory
 import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JComboBox
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JOptionPane
 import javax.swing.JPanel
@@ -151,15 +150,13 @@ class RunnerPanel(private val controller: AppController, private val model: Runn
 
     private fun export(id: String) {
         if (model.lastReport == null) { JOptionPane.showMessageDialog(this, "Run something first; there is no finished run to export.", "Export", JOptionPane.INFORMATION_MESSAGE); return }
-        val fc = JFileChooser().apply { selectedFile = java.io.File("lighthouse-report.${RunnerExports.extension(id)}") }
-        if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return
-        try { val p = model.export(id, fc.selectedFile.toPath()); summary.text = "Report written to $p" }
+        val target = FileDialogs.saveFile(this, FilePurpose.RUNNER_REPORT, "Export run report", "lighthouse-report.${RunnerExports.extension(id)}") ?: return
+        try { val p = model.export(id, target); summary.text = "Report written to $p" }
         catch (e: Exception) { JOptionPane.showMessageDialog(this, e.message ?: e.toString(), "Export failed", JOptionPane.ERROR_MESSAGE) }
     }
 
     private fun chooseData() {
-        val fc = JFileChooser()
-        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) dataField.text = fc.selectedFile.absolutePath
+        FileDialogs.openFile(this, FilePurpose.DATA_FILE, "Data file (CSV or JSON)", initial = dataField.text.trim().takeIf { it.isNotEmpty() }?.let { runCatching { Path.of(it) }.getOrNull() })?.let { dataField.text = it.toAbsolutePath().toString() }
     }
 
     // ---- state ------------------------------------------------------------------------------

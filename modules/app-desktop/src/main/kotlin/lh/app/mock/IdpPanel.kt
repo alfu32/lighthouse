@@ -14,7 +14,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import javax.swing.BorderFactory
 import javax.swing.JButton
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JScrollPane
@@ -92,8 +91,8 @@ class IdpPanel(scope: CoroutineScope, private val defaultDir: () -> Path?, val m
     }
 
     private fun browse() {
-        val fc = JFileChooser(configField.text.takeIf { it.isNotBlank() } ?: defaultDir()?.toString()).apply { dialogTitle = "Mock IdP config" }
-        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) configField.text = fc.selectedFile.absolutePath
+        val start = (configField.text.takeIf { it.isNotBlank() } ?: defaultDir()?.toString())?.let { runCatching { java.nio.file.Path.of(it) }.getOrNull() }
+        lh.app.ui.FileDialogs.openFile(this, lh.app.ui.FilePurpose.MOCK_IDP, "Mock IdP config", initial = start)?.let { configField.text = it.toAbsolutePath().toString() }
     }
 
     private fun selectedDevice(): IdpDevice? = devices.rows.getOrNull(devicesTable.selectedRow)

@@ -21,7 +21,6 @@ import java.nio.file.Path
 import javax.swing.BorderFactory
 import javax.swing.ButtonGroup
 import javax.swing.JButton
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JProgressBar

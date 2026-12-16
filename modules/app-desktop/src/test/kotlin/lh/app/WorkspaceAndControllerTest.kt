@@ -137,8 +137,13 @@ class WorkspaceAndControllerTest {
         val h = c.history.entries.value.single()
         assertEquals(200, h.status)
         assertEquals("{{host}}/ping", h.url)
-        // history survives a restart
-        assertEquals(1, newController(home).history.entries.value.size)
+        // history survives a restart: it lives in the collection (.lighthouse/history.json) and comes back with the collection
+        c.persistSession()
+        val restarted = newController(home)
+        assertEquals(0, restarted.history.entries.value.size, "nothing is shown before the collection is open")
+        restarted.restoreSession()
+        assertEquals(1, restarted.history.entries.value.size)
+        assertEquals(1, restarted.history.entriesOf(root).size)
     }
 
     @Test

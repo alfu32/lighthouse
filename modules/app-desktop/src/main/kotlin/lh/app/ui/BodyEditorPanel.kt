@@ -13,7 +13,6 @@ import java.awt.FlowLayout
 import javax.swing.BorderFactory
 import javax.swing.JButton
 import javax.swing.JComboBox
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JTextField
@@ -152,7 +151,6 @@ class BodyEditorPanel(
     }
 
     private fun chooseFile(): String? {
-        val fc = JFileChooser()
-        return if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) fc.selectedFile.absolutePath else null
+        return FileDialogs.openFile(this, FilePurpose.BODY_FILE, "Choose file")?.toAbsolutePath()?.toString()
     }
 }

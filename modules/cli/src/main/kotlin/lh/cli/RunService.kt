@@ -82,6 +82,8 @@ data class RunConfig(
     val reportBodies: Boolean = false,
     /** `--globals FILE`: global variables (environment-shaped YAML). Never read implicitly. */
     val globals: Path? = null,
+    /** `--scripts DIR`: global script libraries (`require('x')` falls back to them, `global:x`). Never defaults to the desktop app's folder. */
+    val scripts: Path? = null,
 )
 
 /** `lh run` without Clikt: testable, no AWT/Swing anywhere (FR-RUN-06). Returns the process exit code. */
@@ -180,7 +182,7 @@ object RunService {
             val workers = maxOf(cfg.parallel, cfg.parallelRequests)
             val hooks: ScriptHooks = if (!trusted) NoScriptHooks else try {
                 val se = QuickJsScriptEngine(poolSize = workers.coerceIn(1, 16)).also { scriptEngine = it }
-                ScriptSessionHooks(se, EngineHttpBridge(engines.getValue("http")), compatMode)
+                ScriptSessionHooks(se, EngineHttpBridge(engines.getValue("http")), compatMode, globalLibraries = cfg.scripts)
             } catch (e: Throwable) {
                 err.println("warning: scripting unavailable (${e.message?.lineSequence()?.firstOrNull()}); run `lh doctor`. Scripts are skipped.")
                 NoScriptHooks

@@ -70,6 +70,14 @@ FlatLaf's window-decoration libraries (`com/formdev/flatlaf/natives/`) and JNA's
 (`com/sun/jna/…`, used by the CLI's terminal detection). They are shared objects too; Lighthouse's own code never loads them
 by path. JNA alone brings about 180 files (5 MB uncompressed, 1.8 MB inside the jar) for platforms from AIX to Windows ARM. They could be pruned per platform to make the platform jars about 1.7 MB smaller; this is not done because the effect on terminal detection on the pruned platforms was not tested.
 
+**Open and save dialogs.** The operating system's own file dialogs (Windows, macOS, GTK 3 on Linux) come from the same FlatLaf
+library: `SystemFileChooser` calls `com/formdev/flatlaf/natives/` (`flatlaf-windows-x86_64|x86|arm64.dll`,
+`libflatlaf-macos-x86_64|arm64.dylib`, `libflatlaf-linux-x86_64|arm64.so`, all in every jar), which FlatLaf extracts to
+`<java.io.tmpdir>/flatlaf.temp` and loads in-process; on Linux it opens GTK 3 (`libgtk-3.so.0`) itself. No external program
+(zenity, kdialog, a portal client) is ever started. Without a usable library or GTK 3 (or on a Wayland-native Java toolkit, or
+with a `noexec` temp directory) the dialogs are Swing's, and **Preferences > Window > Use system file dialogs** switches to
+Swing on purpose.
+
 Other bundled resources: the JetBrains Mono code font (four TTF faces, SIL OFL 1.1, `com/formdev/flatlaf/fonts/jetbrains_mono/`,
 about 1.1 MB) with its licence text `OFL.txt`; see `THIRD-PARTY-NOTICES.md`. `JarContentTest` asserts both are in every jar.
 
@@ -101,6 +109,15 @@ per platform whose natives were available. `assemble` builds the universal jar a
 (`-Plh.dist.platform=<os>-<arch>` overrides it). The version comes from `-Plh.version` (default `0.1.0-dev`) and is what
 `lh version`, the desktop title bar and the About box show. `./gradlew :cli:distZip` still builds the older zip with launcher
 scripts (releases up to v0.1.0-alpha.3 shipped only that; it is not published any more).
+
+## Icons
+
+The icons are released next to the jars: `lighthouse.ico`, `lighthouse.svg`, `lighthouse.png` (512 px) and `lighthouse-icons-<version>.zip` with `svg/`, `png/<variant>/<size>.png`, `ico/`, `icns/` and a `README.txt`. All are listed in `SHA256SUMS`.
+
+- **Masters** are hand-written SVGs in `docs/assets`: `lighthouse-icon.svg` (colour) and the one-colour designs `lighthouse-icon-black`, `-white`, `-mono-tile`, `-mono-tile-light` and `-symbolic` (`currentColor`). The one-colour ones are a separate drawing, not a desaturated copy: stripes are cut out of the tower, the beams are solid wedges. `-small` masters (no stripes, bolder beams, a sea line on the pixel grid) are used for 24 px and below.
+- **Rendering** is `:app-desktop:renderIcons`: a small program in the `icontools` source set (JSVG and Java2D, fixed rendering hints, no external tools) writes `build/icons/{png,ico,icns}`. PNGs are 16, 20, 24, 32, 40, 48, 64, 128, 256, 512, 1024 px. ICO files hold 16 to 256 px (32-bit BMP pictures below 256, PNG at 256); ICNS files hold PNG pictures (`icp4`..`icp6`, `ic07`..`ic14`).
+- **Committed outputs**: the window icon PNGs (`modules/app-desktop/src/main/resources/lh/app/icons/lighthouse[-black|-white]-<size>.png`) and `docs/assets/lighthouse*.ico`, so a plain checkout builds and the repository shows them. After changing a master run `./gradlew :app-desktop:generateIcons`. `IconsUpToDateTest` (in `test`, so in `check` and CI) renders into a temporary directory and fails when a committed file differs from its master. It compares decoded pixels with a tolerance of 12 per channel rather than bytes, because PNG encoders and anti-aliasing may differ between JDKs and operating systems.
+- **Release**: `./gradlew :distribution:iconsZip` builds the zip; `:distribution:releaseIcons` lays out the zip and the three top-level files in `modules/distribution/build/release-icons`, which the release workflow copies to the files it publishes. `:distribution:verifyIconsZip` (part of `check`) lists the zip.
 
 ## Verification (part of `./gradlew check` and of CI)
 

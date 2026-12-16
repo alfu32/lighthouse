@@ -3,6 +3,7 @@ package lh.app
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import lh.app.ui.FileDialogs
 import lh.app.ui.MainFrame
 import lh.app.ui.PreferencesDialog
 import lh.app.ui.ScopeSettingsPanel
@@ -37,6 +38,8 @@ import kotlin.test.assertTrue
 
 /** Opt-in Swing tests (`./gradlew :app-desktop:guiTest` under xvfb-run) of the TLS screens, against the real trust files in temp folders. */
 class TlsGuiTest {
+    @kotlin.test.AfterTest fun resetFileDialogs() { FileDialogs.backend = null }
+
     private fun all(c: Component): Sequence<Component> =
         sequenceOf(c) + ((c as? Container)?.components?.asSequence()?.flatMap { all(it) } ?: emptySequence())
 
@@ -193,7 +196,7 @@ class TlsGuiTest {
 
                 // the one list: add a file, look at it, remove it
                 val pem = tempDir("certs-").resolve("acme-ca.pem").also { Files.writeString(it, TlsFixtures.CA_PEM) }
-                edt { p.certs.chooser = { listOf(pem) }; p.certs.addButton.doClick() }
+                edt { FileDialogs.backend = StubFileDialogs { listOf(pem) }; p.certs.addButton.doClick() }
                 await("the certificate row") { p.certs.table.rowCount == 1 }
                 edt {
                     val t = p.certs.table
@@ -232,7 +235,7 @@ class TlsGuiTest {
                 assertEquals(listOf("Inherit", "Use the certificate store + my trusted certificates", "Trust everything (not recommended)"), listOf(e.inheritRadio, e.verifyRadio, e.allowAllRadio).map { it.text })
                 assertTrue(e.inheritRadio.isSelected); assertFalse(e.systemStoreCheck.isEnabled)
                 assertEquals("Effective: verify certificates · OS store on · no extra certificates", e.effectiveLabel.text)
-                e.certs.chooser = { listOf(pem) }; e.certs.addButton.doClick()
+                FileDialogs.backend = StubFileDialogs { listOf(pem) }; e.certs.addButton.doClick()
                 assertEquals(1, e.certs.table.rowCount)
                 assertEquals(pem.toAbsolutePath().normalize().toString(), e.certs.table.getValueAt(0, 4), "listed by its path until Save")
                 assertFalse(Files.exists(root.resolve("certs")), "the file is not copied into the collection before Save")

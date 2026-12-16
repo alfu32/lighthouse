@@ -32,7 +32,6 @@ import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JComboBox
 import javax.swing.JComponent
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JMenuItem
 import javax.swing.JOptionPane
@@ -43,7 +42,6 @@ import javax.swing.JScrollPane
 import javax.swing.JTable
 import javax.swing.JTextArea
 import javax.swing.ListSelectionModel
-import javax.swing.filechooser.FileNameExtensionFilter
 import javax.swing.table.DefaultTableModel
 
 /** Words and colours shared by the TLS screens, so every level reads the same. */
@@ -96,17 +94,16 @@ object TlsUi {
         "Turn certificate checks off", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE,
     ) == JOptionPane.OK_OPTION
 
-    /** Certificate files (several) and folders of certificates. */
-    fun chooseCertificates(parent: Component?, multiple: Boolean = true): List<Path> {
-        val fc = JFileChooser().apply {
-            dialogTitle = "Add certificate"
-            fileSelectionMode = JFileChooser.FILES_AND_DIRECTORIES
-            isMultiSelectionEnabled = multiple
-            fileFilter = FileNameExtensionFilter("Certificates (PEM, CRT, CER, DER, P7B, P12, PFX, JKS) or a folder", "pem", "crt", "cer", "der", "p7b", "p7c", "p12", "pfx", "jks")
-        }
-        if (fc.showOpenDialog(parent) != JFileChooser.APPROVE_OPTION) return emptyList()
-        return (if (multiple) fc.selectedFiles.toList() else listOfNotNull(fc.selectedFile)).map { it.toPath() }
-    }
+    private val CERT_FILTER = FileTypeFilter("Certificates (PEM, CRT, CER, DER, P7B, P12, PFX, JKS)", "pem", "crt", "cer", "der", "p7b", "p7c", "p12", "pfx", "jks")
+
+    /** Certificate files (several unless [multiple] is false). */
+    fun chooseCertificates(parent: Component?, multiple: Boolean = true): List<Path> =
+        if (multiple) FileDialogs.openFiles(parent, FilePurpose.CERTIFICATE, "Add certificate", listOf(CERT_FILTER)).orEmpty()
+        else listOfNotNull(FileDialogs.openFile(parent, FilePurpose.CERTIFICATE, "Add certificate", listOf(CERT_FILTER)))
+
+    /** A folder of certificates (a native dialog cannot pick a file or a folder in one go, so this is its own button). */
+    fun chooseCertificateFolder(parent: Component?): List<Path> =
+        listOfNotNull(FileDialogs.chooseFolder(parent, FilePurpose.CERTIFICATE, "Add a folder of certificates"))
 }
 
 /** A small padlock: closed when certificates are checked, open and amber when they are not. Drawn, so it needs no icon font. */
@@ -133,8 +130,6 @@ class LockIcon(private val open: Boolean, private val color: Color, private val 
 class TrustedCertsPanel(
     private val onAdd: (List<Path>) -> Unit,
     private val onRemove: (TrustedCert) -> Unit,
-    /** Opens the file chooser; replaced in tests. */
-    var chooser: (Component) -> List<Path> = { TlsUi.chooseCertificates(it) },
 ) : JPanel(BorderLayout(0, 4)) {
     private val model = object : DefaultTableModel(COLUMNS, 0) { override fun isCellEditable(row: Int, column: Int) = false }
     val table = JTable(model).apply {
@@ -142,6 +137,7 @@ class TrustedCertsPanel(
         preferredScrollableViewportSize = Dimension(640, 130); fillsViewportHeight = true
     }
     val addButton = JButton("Add certificate…").apply { name = "tls-add" }
+    val addFolderButton = JButton("Add folder…").apply { name = "tls-add-folder"; toolTipText = "Trust every certificate file in a folder" }
     val detailsButton = JButton("View details").apply { name = "tls-details" }
     val removeButton = JButton("Remove").apply { name = "tls-remove" }
     private val empty = TlsUi.note("No certificates added here.")
@@ -149,8 +145,9 @@ class TrustedCertsPanel(
 
     init {
         add(JScrollPane(table), BorderLayout.CENTER)
-        add(JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { add(addButton); add(detailsButton); add(removeButton); add(empty) }, BorderLayout.SOUTH)
-        addButton.addActionListener { chooser(this).takeIf { it.isNotEmpty() }?.let(onAdd) }
+        add(JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { add(addButton); add(addFolderButton); add(detailsButton); add(removeButton); add(empty) }, BorderLayout.SOUTH)
+        addButton.addActionListener { TlsUi.chooseCertificates(this).takeIf { it.isNotEmpty() }?.let(onAdd) }
+        addFolderButton.addActionListener { TlsUi.chooseCertificateFolder(this).takeIf { it.isNotEmpty() }?.let(onAdd) }
         detailsButton.addActionListener { selected()?.let { TlsUi.showDetails(this, "Certificate", TlsUi.details(it)) } }
         removeButton.addActionListener { selected()?.let(onRemove) }
         table.selectionModel.addListSelectionListener { buttons() }
@@ -332,7 +329,6 @@ class TlsFailureCard(
     val model: TlsFailureCardModel,
     /** Back to the plain error text. */
     private val onCancel: () -> Unit,
-    var chooser: (Component) -> List<Path> = { TlsUi.chooseCertificates(it, multiple = false) },
     var confirm: (Component, String) -> Boolean = { c, what -> TlsUi.confirmAllowEverything(c, what) },
 ) : JPanel(BorderLayout(0, 8)) {
     val whichBox = JComboBox<String>().apply { name = "tls-which" }
@@ -378,7 +374,7 @@ class TlsFailureCard(
         }, BorderLayout.SOUTH)
 
         trustButton.addActionListener { choices.getOrNull(whichBox.selectedIndex)?.let { report(model.trust(it, target())) } }
-        addFileButton.addActionListener { chooser(this).firstOrNull()?.let { report(model.addFile(it, target())) } }
+        addFileButton.addActionListener { TlsUi.chooseCertificates(this, multiple = false).firstOrNull()?.let { report(model.addFile(it, target())) } }
         allowButton.addActionListener { allowMenu().show(allowButton, 0, allowButton.height) }
         cancelButton.addActionListener { onCancel() }
     }

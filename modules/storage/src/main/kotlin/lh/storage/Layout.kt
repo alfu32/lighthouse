@@ -19,11 +19,15 @@ object Layout {
     const val SECRETS_SUFFIX = ".secrets"
     /** Collection-level trusted certificates (TLS); not a request folder. */
     const val CERTS_DIR = "certs"
+    /** Script libraries of a collection or folder (`require('x')`); not a request folder. Global libraries live in the application configuration folder. */
+    const val LIBRARIES_DIR = "_scripts"
+    /** Local, git-ignored per-collection data (history, OAuth tokens). */
+    const val LOCAL_DIR = ".lighthouse"
     val IGNORED_DIRS = setOf("node_modules", "build", "target", "dist")
     val GITIGNORE_LINES = listOf("*.secrets", ".lighthouse/", "*.lhtmp")
 
     fun isIgnoredDir(name: String, atRoot: Boolean) =
-        name.startsWith(".") || name in IGNORED_DIRS || (atRoot && (name == ENV_DIR || name == CERTS_DIR))
+        name.startsWith(".") || name in IGNORED_DIRS || name == LIBRARIES_DIR || (atRoot && (name == ENV_DIR || name == CERTS_DIR))
 
     fun slug(name: String, fallback: String = "request"): String {
         val s = name.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-').take(80).trim('-')

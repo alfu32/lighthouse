@@ -378,18 +378,26 @@ Object.defineProperty(g, 'chai', { value: chai, configurable: true, writable: tr
 // filesystem or dynamic loading at runtime. Keys: builtin names ('lodash') or collection paths ('/lib/x.js').
 const registry = I.modules; const cache = new Map();
 const normalize = p => { const out = []; for (const s of p.split('/')) { if (s === '' || s === '.') continue; if (s === '..') { if (!out.length) throw new Error('Cannot require a path outside the collection'); out.pop(); } else out.push(s); } return '/' + out.join('/'); };
-const dirOf = p => p.slice(0, p.lastIndexOf('/')) || '/';
+const GLOBAL = 'global:';
+const dirOf = p => { const i = p.lastIndexOf('/'); if (p.startsWith(GLOBAL)) return i <= GLOBAL.length ? GLOBAL + '/' : p.slice(0, i); return p.slice(0, i) || '/'; };
+const isBundled = k => !k.startsWith('/') && !k.startsWith('@') && !k.startsWith(GLOBAL);
 function makeRequire(fromDir) {
   return function require(spec) {
     spec = String(spec); if (spec.startsWith('node:')) spec = spec.slice(5);
     let key;
     if (spec.startsWith('./') || spec.startsWith('../') || spec.startsWith('/')) {
-      const base = spec.startsWith('/') ? normalize(spec) : normalize(fromDir + '/' + spec);
-      key = [base, base + '.js', base + '.json', base + '/index.js'].find(k => k in registry);
-      if (!key) throw new Error(`Cannot find module '${spec}' (relative modules must be required with a string literal inside the collection folder)`);
+      const ns = fromDir.startsWith(GLOBAL) ? GLOBAL : '';
+      const dir = ns ? fromDir.slice(GLOBAL.length) : fromDir;
+      const base = spec.startsWith('/') ? normalize(spec) : normalize(dir + '/' + spec);
+      key = [base, base + '.js', base + '.json', base + '/index.js'].map(k => ns + k).find(k => k in registry);
+      if (!key) throw new Error(`Cannot find module '${spec}' (relative modules must be required with a string literal inside the ${ns ? 'global scripts' : 'collection'} folder)`);
     } else {
-      key = spec in registry ? spec : null;
-      if (!key) throw new Error(`Cannot find module '${spec}'. Available bundled modules: ${Object.keys(registry).filter(k => !k.startsWith('/')).sort().join(', ') || '(none loaded)'}; dynamic require() is not supported, use a string literal.`);
+      key = (spec in registry && isBundled(spec)) ? spec : null;
+      if (!key) {
+        const miss = registry['@miss:' + fromDir + '|' + spec]; if (typeof miss === 'string') throw new Error(miss);
+        const lib = registry['@lib:' + fromDir + '|' + spec]; if (typeof lib === 'string') key = lib;
+      }
+      if (!key) throw new Error(`Cannot find module '${spec}'. Available bundled modules: ${Object.keys(registry).filter(isBundled).sort().join(', ') || '(none loaded)'}; dynamic require() is not supported, use a string literal.`);
     }
     const fn = registry[key];
     if (cache.has(fn)) return cache.get(fn).exports;

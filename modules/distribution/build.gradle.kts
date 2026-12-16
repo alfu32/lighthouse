@@ -228,7 +228,7 @@ tasks.withType<ShadowJar>().configureEach { dependsOn(verifyShadingConflicts) }
 
 // ---- verification: static checks on the jars and real `java -jar` smoke runs -------------------------------------------------
 // Both need the built jars, so they are separate tasks (not part of the module's plain `test`) that `check` pulls in.
-tasks.test { exclude("**/JarContentTest*", "**/FatJarSmokeTest*") }
+tasks.test { exclude("**/JarContentTest*", "**/FatJarSmokeTest*", "**/IconsZipTest*") }
 
 // -Plh.verify.allFlavors, or CI=true (set by GitHub Actions), makes verifyFatJars scan EVERY per-platform jar (what ships), not just this host's.
 val verifyEveryFlavor = providers.gradleProperty("lh.verify.allFlavors").map { true }.orElse(providers.environmentVariable("CI").map { true }).orElse(false).get()
@@ -259,3 +259,83 @@ val verifyFatJars = registerJarTest("verifyFatJars", "Scans the produced jars: s
 val smokeTestFatJar = registerJarTest("smokeTestFatJar", "Runs the produced jars with the real `java -jar`: version, doctor, a scripted collection run, ServiceLoader", "lh.dist.FatJarSmokeTest", everyFlavor = false)
 smokeTestFatJar.configure { mustRunAfter(verifyFatJars) }
 tasks.check { dependsOn(verifyFatJars, smokeTestFatJar) }
+
+// ---- the icon set released next to the jars -------------------------------------------------------------------------------------
+// lighthouse-icons-<version>.zip: svg/ (the masters), png/<variant>/<size>.png, ico/, icns/, README.txt. The pictures are rendered from
+// the masters in docs/assets by :app-desktop:renderIcons (pure JVM). `releaseIcons` also lays out the files the release publishes at top level:
+// the zip, lighthouse.ico, lighthouse.svg and lighthouse.png (512 px).
+val iconAssets = rootProject.layout.projectDirectory.dir("docs/assets")
+val renderedIcons = rootProject.layout.projectDirectory.dir("modules/app-desktop/build/icons")
+val iconsReadme = tasks.register("iconsReadme") {
+    val out = layout.buildDirectory.file("generated/icons/README.txt")
+    val version = lhVersion
+    inputs.property("version", version)
+    outputs.file(out)
+    doLast {
+        out.get().asFile.also { it.parentFile.mkdirs() }.writeText("""
+            Lighthouse icons ${version.get()}
+
+            Lighthouse is an API client IDE: https://github.com/alfu32/lighthouse
+            Licence: the icons are part of Lighthouse and are used under the licence of the Lighthouse project (see the repository).
+
+            Variants (the file name part used below is in brackets)
+              colour [colour]            night-blue rounded tile, red and white tower, yellow lantern; the application icon
+              black [black]              one-colour glyph, black on transparent (for light surfaces)
+              white [white]              one-colour glyph, white on transparent (for dark surfaces)
+              mono-tile [mono-tile]      white glyph on a black rounded tile
+              mono-tile-light [mono-tile-light]  black glyph on a white rounded tile with a thin black outline
+              symbolic (svg only)        black glyph painted with currentColor, so the host (CSS, GTK, Qt) sets the colour
+
+            Contents
+              svg/    the masters. lighthouse-icon.svg is the colour one; lighthouse-icon-<variant>.svg the others.
+                      The "-small" masters are simplified for 24 px and below and are what the PNG and ICO sizes up to 24 use.
+              png/<variant>/<size>.png   16, 20, 24, 32, 40, 48, 64, 128, 256, 512 and 1024 px, transparent background
+              ico/    lighthouse.ico (colour) and lighthouse-<variant>.ico: 16, 20, 24, 32, 40, 48, 64, 128 and 256 px
+                      (BMP pictures up to 128 px, PNG at 256 px) for Windows
+              icns/   lighthouse.icns (colour) and lighthouse-<variant>.icns for macOS
+
+            Rendering is reproducible: the files are generated from the svg/ masters by the Lighthouse build.
+        """.trimIndent() + "\n")
+    }
+}
+val iconsZip = tasks.register<Zip>("iconsZip") {
+    group = "distribution"
+    description = "lighthouse-icons-<version>.zip: svg, png, ico and icns of every icon variant"
+    dependsOn(":app-desktop:renderIcons", iconsReadme)
+    archiveBaseName.set("lighthouse-icons")
+    archiveVersion.set(lhVersion)
+    destinationDirectory.set(layout.buildDirectory.dir("libs"))
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    from(iconAssets) { include("lighthouse-icon*.svg"); into("svg") }
+    from(renderedIcons.dir("png")) { into("png") }
+    from(renderedIcons.dir("ico")) { into("ico") }
+    from(renderedIcons.dir("icns")) { into("icns") }
+    from(iconsReadme.map { layout.buildDirectory.file("generated/icons/README.txt") })
+}
+tasks.register<Sync>("releaseIcons") {
+    group = "distribution"
+    description = "The icon files the release publishes: the zip plus lighthouse.ico, lighthouse.svg, lighthouse.png (512 px)"
+    dependsOn(iconsZip, ":app-desktop:renderIcons")
+    into(layout.buildDirectory.dir("release-icons"))
+    from(iconsZip.flatMap { it.archiveFile })
+    from(renderedIcons.file("ico/lighthouse.ico"))
+    from(iconAssets.file("lighthouse-icon.svg").asFile) { rename { "lighthouse.svg" } }
+    from(renderedIcons.file("png/colour/512.png").asFile) { rename { "lighthouse.png" } }
+}
+tasks.assemble { dependsOn(iconsZip) }
+val verifyIconsZip = tasks.register<Test>("verifyIconsZip") {
+    group = "verification"
+    description = "Lists the icon zip: every variant at every size in every format, masters, README"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter { includeTestsMatching("lh.dist.IconsZipTest") }
+    val zip = iconsZip.flatMap { it.archiveFile }
+    inputs.files(zip)
+    val version = lhVersion
+    doFirst {
+        systemProperty("lh.icons.zip", zip.get().asFile.absolutePath)
+        systemProperty("lh.icons.version", version.get())
+    }
+}
+tasks.check { dependsOn(verifyIconsZip) }

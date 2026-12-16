@@ -206,4 +206,23 @@ object GitIgnore {
         val text = (existing + missing).joinToString("\n", postfix = "\n")
         AtomicFileWriter().write(f, text)
     }
+
+    private val LOCAL_FORMS = setOf(".lighthouse", ".lighthouse/", "/.lighthouse", "/.lighthouse/", ".lighthouse/*", ".lighthouse/**", "/.lighthouse/*", "**/.lighthouse/")
+
+    /**
+     * Makes sure `.lighthouse/` (local per-collection data: history, token cache) is ignored by Git: appends the line only when no
+     * equivalent line exists, keeps everything else byte for byte, and does nothing (returns false) when the collection folder is not writable.
+     */
+    fun ensureLocalDir(root: Path): Boolean {
+        if (!Files.isWritable(root)) return false
+        val f = root.resolve(".gitignore")
+        return try {
+            val text = if (Files.isRegularFile(f)) Files.readString(f) else ""
+            if (text.lineSequence().any { it.trim() in LOCAL_FORMS }) return true
+            if (Files.isRegularFile(f) && !Files.isWritable(f)) return false
+            val prefix = if (text.isEmpty() || text.endsWith("\n")) text else text + "\n"
+            AtomicFileWriter().write(f, prefix + Layout.LOCAL_DIR + "/\n")
+            true
+        } catch (_: Exception) { false }
+    }
 }

@@ -28,7 +28,6 @@ import javax.swing.DefaultListModel
 import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JComboBox
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JList
 import javax.swing.JMenuItem
@@ -276,6 +275,19 @@ class VariablesPanel(private val controller: AppController, val manager: Variabl
         controller.scopeTabs.tabs.collectOnEdt(controller.scope) { kick() }
     }
 
+    /**
+     * Shows one scope picked in the sidebar: [scopeId] is `global`, `collection`, `environment:<name>` (any environment of the collection, not only
+     * the active one) or `folder:<path>`.
+     */
+    fun focusScope(root: Path?, scopeId: String) {
+        val env = scopeId.takeIf { it.startsWith("environment:") }?.removePrefix("environment:")?.takeIf { it.isNotEmpty() }
+        val folder = scopeId.takeIf { it.startsWith("folder:") }?.removePrefix("folder:")
+        manager.focusScope(root, folder, env)
+        selectedId = scopeId
+        showCard("scope")
+        refresh()
+    }
+
     // ---- state -> view -------------------------------------------------------------------------------------
 
     private fun showCard(id: String) { (cards.layout as CardLayout).show(cards, id); byScope.isSelected = id == "scope"; byResolved.isSelected = id == "resolved" }
@@ -406,9 +418,9 @@ class VariablesPanel(private val controller: AppController, val manager: Variabl
     }
 
     private fun chooseFile(save: Boolean): Path? {
-        val fc = JFileChooser().apply { fileFilter = javax.swing.filechooser.FileNameExtensionFilter("YAML", "yaml", "yml"); if (save) selectedFile = java.io.File("globals.yaml") }
-        val ok = if (save) fc.showSaveDialog(this) else fc.showOpenDialog(this)
-        return if (ok == JFileChooser.APPROVE_OPTION) fc.selectedFile.toPath() else null
+        val yaml = listOf(FileTypeFilter("YAML", "yaml", "yml"))
+        return if (save) FileDialogs.saveFile(this, FilePurpose.GLOBALS, "Save globals", "globals.yaml", yaml)
+        else FileDialogs.openFile(this, FilePurpose.GLOBALS, "Open globals", yaml)
     }
 
     /** Escapes [s] and renders `backticked` parts as code. */

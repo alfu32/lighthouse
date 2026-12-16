@@ -18,7 +18,6 @@ import java.nio.file.Path
 import javax.swing.BorderFactory
 import javax.swing.ButtonGroup
 import javax.swing.JButton
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JOptionPane
 import javax.swing.JPanel
@@ -207,9 +206,8 @@ class BodyViewer : JPanel(BorderLayout()) {
 
     fun saveBody() {
         val c = content ?: return
-        val fc = JFileChooser().apply { selectedFile = java.io.File("response." + extensionOf(c)) }
-        if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return
-        runCatching { writeTo(c, fc.selectedFile.toPath()) }
+        val target = FileDialogs.saveFile(this, FilePurpose.SAVE_RESPONSE, "Save response body", "response." + extensionOf(c)) ?: return
+        runCatching { writeTo(c, target) }
             .onFailure { JOptionPane.showMessageDialog(this, "Could not save: ${it.message}", "Save failed", JOptionPane.ERROR_MESSAGE) }
     }
 

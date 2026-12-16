@@ -14,6 +14,7 @@ import lh.app.vm.ThemeMode
 import lh.storage.CollectionNotFoundException
 import java.awt.BorderLayout
 import java.awt.CardLayout
+import java.awt.Container
 import java.awt.Component
 import java.awt.Dimension
 import java.awt.FlowLayout
@@ -28,7 +29,6 @@ import javax.swing.BorderFactory
 import javax.swing.ButtonGroup
 import javax.swing.JButton
 import javax.swing.JComboBox
-import javax.swing.JFileChooser
 import javax.swing.JFrame
 import javax.swing.JLabel
 import javax.swing.JMenu
@@ -68,7 +68,7 @@ private class Workbench(val model: RequestTabModel, val request: javax.swing.JCo
 }
 
 class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller)), UiActions {
-    private val sidebarTabs = JTabbedPane()
+    private val sidebarTabs = SidebarTabs(controller)
     private val tabPane = JTabbedPane()
     private val center = JPanel(CardLayout())
     private val welcome = JPanel(BorderLayout())
@@ -79,6 +79,12 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
     /** Collection/folder settings tabs, in the same strip as the requests. */
     private val scopePanels = LinkedHashMap<ScopeSettingsModel, ScopeSettingsPanel>()
     private var pendingReveal: ScopeSettingsModel? = null
+    /** Script library file tabs. */
+    private val scriptPanels = LinkedHashMap<lh.app.vm.ScriptFileModel, ScriptFilePanel>()
+    private var pendingScriptReveal: lh.app.vm.ScriptFileModel? = null
+    /** Scripts sub-tab to show once a settings / request tab's panel exists (opened from the Scripts tree). */
+    private val pendingScopeFocus = HashMap<ScopeSettingsModel, String>()
+    private val pendingRequestFocus = HashMap<RequestTabModel, String>()
     /** The Variables tab (built when first opened, closed with its tab). */
     var variablesPanel: VariablesPanel? = null
         private set
@@ -88,6 +94,11 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
     private var runStatus = " "
     private var activeResponseJob: Job? = null
     private val collectionsPanel = CollectionsPanel(controller, this)
+    val variablesTree = VariablesTreePanel(controller, this)
+    val scriptsTree = ScriptsTreePanel(controller, this)
+    val historyTree = HistoryTreePanel(controller)
+    /** The left panel (tab strip and the four trees). */
+    val sidebar: SidebarTabs get() = sidebarTabs
     private val mainSplit: JSplitPane
     private val views = JPanel(CardLayout())
     private val viewButtons = LinkedHashMap<String, javax.swing.JToggleButton>()
@@ -134,10 +145,11 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
         setLocationRelativeTo(null)
         AppIcon.applyTo(this); AppIcon.applyToTaskbar()
 
-        sidebarTabs.addTab("Collections", collectionsPanel)
-        sidebarTabs.addTab("Environments", EnvironmentsPanel(controller, this))
-        sidebarTabs.addTab("History", HistoryPanel(controller))
-        sidebarTabs.minimumSize = Dimension(180, 100)
+        sidebarTabs.addTab("collections", "Collections", "Collections, folders and requests", collectionsPanel)
+        sidebarTabs.addTab("variables", "Variables", "Variables and environments: global, per collection and folder", variablesTree)
+        sidebarTabs.addTab("scripts", "Scripts", "Script libraries and scripts: global, per collection and folder", scriptsTree)
+        sidebarTabs.addTab("history", "History", "Sent requests, per collection", historyTree)
+        sidebarTabs.select(controller.settings.value.sidebarTab)
 
         buildWelcome()
         center.add(welcome, "welcome")
@@ -182,6 +194,8 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
         }
         controller.scopeTabs.tabs.collectOnEdt(controller.scope) { syncScopeTabs(it) }
         controller.scopeTabs.reveal.collectOnEdt(controller.scope) { m -> scopePanels[m]?.let { selectTab(it) } ?: run { pendingReveal = m } }
+        controller.scriptFiles.tabs.collectOnEdt(controller.scope) { syncScriptTabs(it) }
+        controller.scriptFiles.reveal.collectOnEdt(controller.scope) { m -> scriptPanels[m]?.let { selectTab(it) } ?: run { pendingScriptReveal = m } }
         controller.tabs.collectOnEdt(controller.scope) { syncTabs(it) }
         controller.activeTab.collectOnEdt(controller.scope) { onActiveChanged(it) }
         controller.workspace.activeRoot.collectOnEdt(controller.scope) { refreshEnvBox(); refreshStatusRight(); gitModel.setRoot(it) }
@@ -460,6 +474,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
                 val wb = if (lh.app.proto.ProtoPanels.supports(m.draft.protocol)) lh.app.proto.ProtoPanels.create(controller, m) { saveTab(m) }.let { Workbench(m, it.editor, it.response, controller.settings.value.responseBelow) }
                 else Workbench(m, RequestPanel(controller, m) { saveTab(m) }, ResponsePanel(controller, m), controller.settings.value.responseBelow)
                 workbenches[m] = wb
+                pendingRequestFocus.remove(m)?.let { ph -> SwingUtilities.invokeLater { focusScripts(wb, ph) } }
                 val at = if (freedSlot in 0..tabPane.tabCount) freedSlot.also { freedSlot = -1 } else tabPane.tabCount
                 tabPane.insertTab(m.state.value.title, null, wb, null, at)
                 tabPane.setTabComponentAt(tabPane.indexOfComponent(wb), TabHeader(m))
@@ -470,6 +485,100 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
             if (added || (tabPane.selectedComponent !is ScopeSettingsPanel && tabPane.selectedComponent !is VariablesPanel)) controller.activeTab.value?.let { a -> workbenches[a]?.let { tabPane.selectedComponent = it } }
         } finally { syncing = false }
         refreshStatusRight()
+    }
+
+    private fun syncScriptTabs(list: List<lh.app.vm.ScriptFileModel>) {
+        syncing = true
+        try {
+            for (i in tabPane.tabCount - 1 downTo 0) {
+                val p = tabPane.getComponentAt(i) as? ScriptFilePanel ?: continue
+                if (p.model !in list) { tabPane.removeTabAt(i); scriptPanels.remove(p.model) }
+            }
+            list.forEach { m ->
+                if (scriptPanels[m] != null) return@forEach
+                val panel = ScriptFilePanel(controller, m, this)
+                scriptPanels[m] = panel
+                tabPane.addTab("Script: ${m.title}", panel)
+                tabPane.setTabComponentAt(tabPane.indexOfComponent(panel), ScriptTabHeader(m))
+                tabPane.setToolTipTextAt(tabPane.indexOfComponent(panel), m.file.toString())
+                if (pendingScriptReveal == m) { pendingScriptReveal = null; tabPane.selectedComponent = panel }
+            }
+            refreshCard()
+        } finally { syncing = false }
+        (tabPane.selectedComponent as? Workbench)?.let { controller.activate(it.model) }
+        refreshStatusRight()
+    }
+
+    /** Header of a script library tab: "Script: auth.js", a dot while unsaved, and a close button. */
+    private inner class ScriptTabHeader(private val m: lh.app.vm.ScriptFileModel) : JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)) {
+        private val label = JLabel(" ")
+        init {
+            isOpaque = false
+            name = "script-tab-header"
+            add(label)
+            add(JButton("×").apply {
+                putClientProperty("JButton.buttonType", "borderless"); isFocusable = false; toolTipText = "Close (Ctrl+W)"
+                margin = java.awt.Insets(0, 2, 0, 2)
+                addActionListener { closeScriptTab(m) }
+            })
+            m.state.collectOnEdt(controller.scope) { s -> label.text = "<html><i>Script:</i> " + m.title.replace("<", "&lt;") + (if (s.dirty) " ●" else "") + "</html>"; refreshActions() }
+            addMouseListener(object : java.awt.event.MouseAdapter() { override fun mousePressed(e: java.awt.event.MouseEvent) { scriptPanels[m]?.let(::selectTab) } })
+        }
+    }
+
+    private fun closeScriptTab(m: lh.app.vm.ScriptFileModel) {
+        if (m.dirty) {
+            val choice = JOptionPane.showOptionDialog(this, "Save changes to ${m.title}?", "Unsaved changes", JOptionPane.YES_NO_CANCEL_OPTION,
+                JOptionPane.WARNING_MESSAGE, null, arrayOf("Save", "Discard", "Cancel"), "Save")
+            when (choice) { 0 -> if (!m.save()) { showError("Save failed", m.state.value.error ?: "unknown error"); return }; 1 -> Unit; else -> return }
+        }
+        controller.scriptFiles.close(m)
+        controller.persistSession()
+    }
+
+    override fun openScriptFile(file: Path, root: Path?) {
+        controller.scriptFiles.open(file, root)
+        controller.persistSession()
+    }
+
+    /** Selects the Scripts sub-tab (and the [phase] inside it) of a settings or request panel. */
+    private fun focusScripts(c: Container, phase: String) {
+        fun tabbed(n: Container): Sequence<JTabbedPane> = (if (n is JTabbedPane) sequenceOf(n) else emptySequence()) + n.components.asSequence().filterIsInstance<Container>().flatMap { tabbed(it) }
+        val panes = tabbed(c).toList()
+        val outer = panes.firstOrNull { p -> (0 until p.tabCount).any { p.getTitleAt(it).startsWith("Scripts") } } ?: return
+        val idx = (0 until outer.tabCount).first { outer.getTitleAt(it).startsWith("Scripts") }
+        outer.selectedIndex = idx
+        val inner = outer.getComponentAt(idx) as? JTabbedPane ?: return
+        val title = when (phase) { "pre" -> "Pre-request"; "post" -> "Post-response"; else -> "Tests" }
+        (0 until inner.tabCount).firstOrNull { inner.getTitleAt(it).startsWith(title) }?.let { inner.selectedIndex = it }
+    }
+
+    override fun openScopeScripts(root: Path, folder: String, phase: String) {
+        val m = controller.scopeTabs.open(root, folder)
+        val p = scopePanels[m]
+        if (p != null) { SwingUtilities.invokeLater { focusScripts(p, phase) } } else pendingScopeFocus[m] = phase
+    }
+
+    override fun openRequestScripts(root: Path, requestPath: String, phase: String) {
+        val t = controller.openRequest(root, requestPath, preview = false) ?: return
+        val wb = workbenches[t]
+        if (wb != null) SwingUtilities.invokeLater { focusScripts(wb, phase) } else pendingRequestFocus[t] = phase
+    }
+
+    override fun openVariablesScope(root: Path?, scopeId: String) {
+        if (controller.workspace.activeRoot.value == null && controller.tabs.value.isEmpty() && root == null && scopeId != "global") { status("Open a collection first"); return }
+        val panel = variablesPanel ?: VariablesPanel(controller).also { p ->
+            variablesPanel = p
+            syncing = true
+            try {
+                tabPane.addTab("Variables", p)
+                tabPane.setTabComponentAt(tabPane.indexOfComponent(p), VariablesTabHeader())
+                tabPane.setToolTipTextAt(tabPane.indexOfComponent(p), "Variables: what is defined where, and what wins")
+            } finally { syncing = false }
+            refreshCard()
+        }
+        panel.focusScope(root ?: panel.manager.root ?: controller.workspace.activeRoot.value, scopeId)
+        selectTab(panel)
     }
 
     private fun syncScopeTabs(list: List<ScopeSettingsModel>) {
@@ -486,6 +595,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
                 tabPane.addTab("Settings: ${m.title}", panel)
                 tabPane.setTabComponentAt(tabPane.indexOfComponent(panel), ScopeTabHeader(m))
                 if (pendingReveal == m) { pendingReveal = null; tabPane.selectedComponent = panel }
+                pendingScopeFocus.remove(m)?.let { ph -> SwingUtilities.invokeLater { focusScripts(panel, ph) } }
             }
             refreshCard()
         } finally { syncing = false }
@@ -582,6 +692,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
         when (val c = tabPane.selectedComponent) {
             is ScopeSettingsPanel -> closeScopeTab(c.model)
             is VariablesPanel -> closeVariables()
+            is ScriptFilePanel -> closeScriptTab(c.model)
             else -> controller.activeTab.value?.let(::closeTab)
         }
     }
@@ -697,6 +808,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
     private fun saveAll() {
         controller.tabs.value.filter { it.state.value.dirty && it.path != null }.forEach { saveTab(it) }
         controller.scopeTabs.dirtyTabs().forEach { saveScope(it) }
+        controller.scriptFiles.dirty().forEach { it.save() }
     }
 
     /** The editor or text field the keyboard is in, if it belongs to this window. */
@@ -721,6 +833,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
 
     private fun activeDirty(): Boolean = when (val c = tabPane.selectedComponent) {
         is ScopeSettingsPanel -> c.model.dirty
+        is ScriptFilePanel -> c.model.dirty
         is Workbench -> c.model.state.value.dirty
         else -> false
     }
@@ -807,6 +920,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
     override fun saveActive() {
         when (val c = tabPane.selectedComponent) {
             is ScopeSettingsPanel -> saveScope(c.model)
+            is ScriptFilePanel -> { if (c.model.save()) { status("Saved ${c.model.title}"); controller.persistSession() } else showError("Save failed", c.model.state.value.error ?: "unknown error") }
             else -> controller.activeTab.value?.let(::saveTab)
         }
     }
@@ -853,8 +967,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
     }
 
     override fun openCollectionDialog() {
-        val fc = JFileChooser().apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = "Open collection folder" }
-        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) openCollection(fc.selectedFile.toPath())
+        FileDialogs.chooseFolder(this, FilePurpose.OPEN_COLLECTION, "Open collection folder")?.let { openCollection(it) }
     }
 
     private fun openCollection(dir: Path) {
@@ -870,9 +983,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
     }
 
     override fun newCollectionDialog() {
-        val fc = JFileChooser().apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = "Choose or create a folder for the collection" }
-        if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return
-        val dir = fc.selectedFile.toPath()
+        val dir = FileDialogs.chooseFolder(this, FilePurpose.NEW_COLLECTION, "Choose or create a folder for the collection") ?: return
         val name = (JOptionPane.showInputDialog(this, "Collection name:", dir.fileName?.toString() ?: "My collection") as? String)?.trim() ?: return
         if (name.isNotEmpty()) createCollectionAt(dir, name)
     }
@@ -1001,7 +1112,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
     }
 
     private fun exit() {
-        val dirty = controller.tabs.value.filter { it.state.value.dirty && (it.path != null || hasContent(it)) } + controller.scopeTabs.dirtyTabs()
+        val dirty = controller.tabs.value.filter { it.state.value.dirty && (it.path != null || hasContent(it)) } + controller.scopeTabs.dirtyTabs() + controller.scriptFiles.dirty()
         if (dirty.isNotEmpty() && JOptionPane.showConfirmDialog(this, "${dirty.size} tab(s) have unsaved changes. Quit and discard them?", "Quit", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return
         val dirtyKp = controller.workspace.collections.value.mapNotNull { controller.secrets.session(it.root) }.filter { it.state.value.dirty }
         if (dirtyKp.isNotEmpty()) {

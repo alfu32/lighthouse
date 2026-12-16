@@ -90,6 +90,9 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
 
         wire()
         installVariables()
+        listOf(preEditor, postEditor, testsEditor).forEach { ed ->
+            RequireUi.attach(ed, { lh.app.vm.RequireSupport(model.root, "/" + model.folderPath.trim('/'), controller.globalScriptsDir) }, { f -> RequireUi.openFile(controller, f, model.root) })
+        }
         model.state.collectOnEdt(controller.scope) { s -> render(s) }
     }
 

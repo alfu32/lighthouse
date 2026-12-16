@@ -7,6 +7,7 @@ Module: `modules/script-quickjs` (`lh.script.api.ScriptSession`). Status: measur
 - Host calls are async, so `require()` is synchronous only because `require('literal')` calls are **statically scanned** (also transitively) and embedded before the run.
 - Scripts run only if the collection is **trusted** (`ScriptTrust`, `LH_TRUST=1`, `--trust`); otherwise the run outcome is `skippedUntrusted`.
 - Local modules are confined to the collection folder (no `..`, no symlink escape, ≤1 MB each, ≤200 modules).
+- **Script libraries** (`_scripts/` of folders and the collection, a global `scripts/` folder, `lh run --scripts DIR`): bare `require('lib/x')` searches them innermost first after the bundled modules; prefixes `global:`, `collection:`, `folder:`. Not a Node `node_modules` lookup. See [scripts.md](scripts.md).
 
 ## Supported
 | Area | Support |
@@ -76,7 +77,7 @@ Semantics:
 
 ## Not supported (throws a clear error unless noted)
 - CryptoJS `AES/DES/TripleDES/RC4/Rabbit/PBKDF2/EvpKDF/SHA3/RIPEMD160/SHA224` (use `crypto.subtle` for HMAC/digest).
-- `cheerio`, `node-fetch`, `fs`, `child_process`, `process`, `XMLHttpRequest`, any other npm package; ES-module `import`.
+- `cheerio`, `node-fetch`, `fs`, `child_process`, `process`, `XMLHttpRequest`, any other npm package; ES-module `import` (use `require` / `module.exports`; libraries are CommonJS too).
 - Dynamic `require(expr)` unless the same module is also required with a literal elsewhere in the run.
 - `pm.sendRequest` with formdata/file bodies; `pm.visualizer`; `pm.vault`; `pm.collectionVariables` persistence beyond the returned change log (the caller persists); writing folder/request definitions from scripts (by design).
 - Bruno `@usebruno/query` deep queries beyond dotted/indexed paths; `bru.interpolate` is supported, `bru.cookies.jar()` is not.

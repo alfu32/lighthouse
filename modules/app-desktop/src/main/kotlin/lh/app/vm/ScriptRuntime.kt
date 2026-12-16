@@ -18,7 +18,12 @@ import lh.vars.Scope
  * The scripting side of the desktop app: a lazily created QuickJS engine (native library loaded through the FFM API) and the
  * runner's [ScriptSessionHooks]. When the native library cannot be loaded, scripts are reported as unavailable instead of crashing.
  */
-class ScriptRuntime(private val http: () -> ProtocolEngine, private val factory: () -> ScriptEngine = { QuickJsScriptEngine(poolSize = 1) }) : AutoCloseable {
+class ScriptRuntime(
+    private val http: () -> ProtocolEngine,
+    private val factory: () -> ScriptEngine = { QuickJsScriptEngine(poolSize = 1) },
+    /** The user's global script libraries; null: none. */
+    private val globalLibraries: java.nio.file.Path? = null,
+) : AutoCloseable {
     private var engine: ScriptEngine? = null
     @Volatile var unavailableReason: String? = null
         private set
@@ -36,7 +41,7 @@ class ScriptRuntime(private val http: () -> ProtocolEngine, private val factory:
 
     fun hooks(sink: (ScriptCall, ScriptOutcome) -> Unit = { _, _ -> }): ScriptHooks {
         val e = engine() ?: return NoScriptHooks
-        val inner = ScriptSessionHooks(e, EngineHttpBridge(http()))
+        val inner = ScriptSessionHooks(e, EngineHttpBridge(http()), globalLibraries = globalLibraries)
         return object : ScriptHooks {
             override suspend fun run(call: ScriptCall): ScriptOutcome = inner.run(call).also { sink(call, it) }
         }

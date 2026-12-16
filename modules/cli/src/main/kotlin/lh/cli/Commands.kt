@@ -58,6 +58,7 @@ class Run : CliktCommand() {
     private val verbose by option("--verbose", "-v", help = "print every sent request and response head to stderr, curl style (> and < prefixes; secrets masked)").flag()
     private val reportBodies by option("--report-bodies", help = "JSON report: include the (masked) request body of every sent exchange; headers are always included").flag()
     private val compat by option("--compat", help = "script shims: auto (detect pm./bru. use), none, all, pm, bru").default("auto")
+    private val scripts by option("--scripts", help = "directory of global script libraries: require('x') finds *.js there after the collection's and folders' _scripts/ libraries, require('global:x') only there. The desktop app's own folder is never read implicitly").path(mustExist = true, canBeFile = false)
     private val keepass by option("--keepass", help = "KeePass database (.kdbx) resolving {{kp:Group/Entry#Field}} (repeatable); unlock with LH_KEEPASS_PASSWORD, --keepass-password-file or --keepass-password-stdin").path(mustExist = true, canBeDir = false).multiple()
     private val keepassKeyFile by option("--keepass-keyfile", help = "KeePass key file (or LH_KEEPASS_KEYFILE)").path()
     private val keepassPasswordFile by option("--keepass-password-file", help = "file whose first line is the KeePass master password (chmod 600)").path()
@@ -81,7 +82,7 @@ class Run : CliktCommand() {
                 folder, request, seed, trust, secretsFile, oauthCallbackUrl, openBrowser, insecure, compat, withMock,
                 KeePassOptions(keepass, keepassKeyFile, keepassPasswordFile, keepassPasswordStdin),
                 withIdp = withIdp, parallel = parallel, parallelRequests = parallelRequests,
-                cacerts = cacert, noSystemTrustStore = noSystemTrustStore, requireTlsVerify = requireTlsVerify, verbose = verbose, reportBodies = reportBodies, globals = globalsFile,
+                scripts = scripts, cacerts = cacert, noSystemTrustStore = noSystemTrustStore, requireTlsVerify = requireTlsVerify, verbose = verbose, reportBodies = reportBodies, globals = globalsFile,
             ),
         )
         if (code != 0) throw ProgramResult(code)

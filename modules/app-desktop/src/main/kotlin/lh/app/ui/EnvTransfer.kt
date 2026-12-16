@@ -11,30 +11,15 @@ import java.awt.GridBagLayout
 import java.awt.Insets
 import java.nio.file.Path
 import javax.swing.JComboBox
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JOptionPane
 import javax.swing.JPanel
 import javax.swing.SwingUtilities
-import javax.swing.filechooser.FileNameExtensionFilter
 
-/** Import and export of environments and globals from the desktop (file choosers and the review dialog are replaceable for tests). */
+/** Import and export of environments and globals from the desktop (file dialogs go through [FileDialogs.backend]; the review dialog is replaceable for tests). */
 object EnvTransfer {
     /** What the review dialog decided for one candidate. */
     data class Plan(val candidate: EnvCandidate, val toGlobals: Boolean, val collision: Collision)
-
-    @Volatile var chooseFiles: (Component) -> List<Path>? = { parent ->
-        val fc = JFileChooser().apply { isMultiSelectionEnabled = true; dialogTitle = "Import environments" }
-        if (fc.showOpenDialog(parent) == JFileChooser.APPROVE_OPTION) fc.selectedFiles.map { it.toPath() } else null
-    }
-
-    @Volatile var chooseSave: (Component, String) -> Path? = { parent, suggested ->
-        val fc = JFileChooser().apply {
-            dialogTitle = "Export"; selectedFile = java.io.File(suggested)
-            addChoosableFileFilter(FileNameExtensionFilter("Postman environment (JSON)", "json")); addChoosableFileFilter(FileNameExtensionFilter("Lighthouse YAML", "yaml"))
-        }
-        if (fc.showSaveDialog(parent) == JFileChooser.APPROVE_OPTION) fc.selectedFile.toPath() else null
-    }
 
     @Volatile var askSecrets: (Component) -> Boolean = { parent ->
         JOptionPane.showConfirmDialog(parent, "Some variables are secret. Include their values in the file?\n\nNo: the secrets are exported with empty values.", "Secret values", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION
@@ -44,7 +29,7 @@ object EnvTransfer {
 
     /** Asks for files, shows what will be created, applies. [root] null = no collection (globals only). Returns a one-line summary per outcome. */
     fun importFiles(parent: Component, controller: AppController, root: Path?): List<String> {
-        val files = chooseFiles(parent) ?: return emptyList()
+        val files = FileDialogs.openFiles(parent, FilePurpose.ENV_IMPORT, "Import environments", listOf(FileTypeFilter("Environments (JSON, YAML)", "json", "yaml", "yml"))) ?: return emptyList()
         val read = EnvImports.read(files)
         val out = read.problems.toMutableList()
         if (read.candidates.isEmpty()) return out
@@ -65,7 +50,8 @@ object EnvTransfer {
 
     /** Export of [env] (an environment, or the globals when [globals]). */
     fun exportEnvironment(parent: Component, env: Environment, globals: Boolean): String? {
-        val file = chooseSave(parent, (if (globals) "globals" else env.name.replace(Regex("[^A-Za-z0-9._-]"), "_")) + ".json") ?: return null
+        val file = FileDialogs.saveFile(parent, FilePurpose.ENV_EXPORT, "Export", (if (globals) "globals" else env.name.replace(Regex("[^A-Za-z0-9._-]"), "_")) + ".json",
+            listOf(FileTypeFilter("Postman environment (JSON)", "json"), FileTypeFilter("Lighthouse YAML", "yaml"))) ?: return null
         val postman = file.fileName.toString().endsWith(".json", true)
         val secrets = env.vars.any { it.secret && it.value.isNotEmpty() } && askSecrets(parent)
         return try { EnvImports.export(env, file, postman, globals, secrets); "Exported to $file" + if (env.vars.any { it.secret } && !secrets) " (secret values left out)" else "" } catch (e: Exception) { "Export failed: ${e.message}" }

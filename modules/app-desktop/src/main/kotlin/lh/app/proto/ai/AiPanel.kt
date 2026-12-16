@@ -34,7 +34,6 @@ import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JComboBox
 import javax.swing.JComponent
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JList
 import javax.swing.JPanel
@@ -43,7 +42,6 @@ import javax.swing.JSplitPane
 import javax.swing.JTextArea
 import javax.swing.JTextField
 import javax.swing.ListSelectionModel
-import javax.swing.filechooser.FileNameExtensionFilter
 
 private fun Request.a(): AiSpec = ai ?: AiSpec()
 private fun Request.a(f: (AiSpec) -> AiSpec): Request = copy(ai = f(a()))
@@ -216,11 +214,10 @@ class AiPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Uni
 
     private fun chooseImages(): List<String>? {
         val root = tab.collectionRoot
-        val fc = JFileChooser(root?.toFile()).apply { isMultiSelectionEnabled = true; fileFilter = FileNameExtensionFilter("Images (png, jpg, gif, webp)", "png", "jpg", "jpeg", "gif", "webp") }
-        if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return null
+        val picked = lh.app.ui.FileDialogs.openFiles(this, lh.app.ui.FilePurpose.AI_IMAGE, "Add image", listOf(lh.app.ui.FileTypeFilter("Images (png, jpg, gif, webp)", "png", "jpg", "jpeg", "gif", "webp")), initial = root) ?: return null
         // inside the collection: collection-relative paths, which is what the runner resolves and what travels in Git
-        return fc.selectedFiles.map { f ->
-            val p = f.toPath().toAbsolutePath().normalize()
+        return picked.map { f ->
+            val p = f.toAbsolutePath().normalize()
             if (root != null && p.startsWith(root)) root.relativize(p).joinToString("/") else p.toString()
         }
     }

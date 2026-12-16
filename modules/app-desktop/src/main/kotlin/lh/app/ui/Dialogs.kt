@@ -24,7 +24,6 @@ import javax.swing.DefaultListModel
 import javax.swing.JButton
 import javax.swing.JComboBox
 import javax.swing.JDialog
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JList
 import javax.swing.JOptionPane
@@ -138,11 +137,11 @@ class EnvironmentsDialog(owner: Window?, private val controller: AppController, 
 
 /** Import wizard (FR-WS-09, FR-WS-11): pick a file or folder, choose the target, read the diagnostics. */
 class ImportDialog(owner: Window?, private val controller: AppController, defaultRoot: Path?) : JDialog(owner, "Import", ModalityType.APPLICATION_MODAL) {
-    private val source = JTextField(46)
+    private val source = JTextField(46).apply { name = "import-source" }
     private val detected = JLabel(" ")
     private val newRadio = JRadioButton("New collection in folder:", defaultRoot == null)
     private val existingRadio = JRadioButton("Into an open collection:", defaultRoot != null)
-    private val newDir = JTextField(36)
+    private val newDir = JTextField(36).apply { name = "import-new-dir" }
     private val existing = JComboBox<Path>().apply {
         controller.workspace.collections.value.forEach { addItem(it.root) }
         defaultRoot?.let { selectedItem = it.toAbsolutePath().normalize() }
@@ -196,7 +195,10 @@ class ImportDialog(owner: Window?, private val controller: AppController, defaul
             form.add(mid, GridBagConstraints().apply { gridx = 1; gridy = y; weightx = 1.0; fill = GridBagConstraints.HORIZONTAL; insets = Insets(3, 3, 3, 3) })
             right?.let { form.add(it, GridBagConstraints().apply { gridx = 2; gridy = y; insets = Insets(3, 3, 3, 3) }) }
         }
-        row(0, JLabel("File or folder:"), source, JButton("Browse…").apply { addActionListener { browseSource() } })
+        row(0, JLabel("File or folder:"), source, JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0)).apply {
+            add(JButton("File…").apply { name = "import-browse-file"; addActionListener { browseSource() } })
+            add(JButton("Folder…").apply { name = "import-browse-folder"; addActionListener { browseSourceFolder() } })
+        })
         row(1, null, detected)
         row(2, newRadio, newDir, JButton("Browse…").apply { addActionListener { browseDir() } })
         row(3, existingRadio, existing)
@@ -226,13 +228,17 @@ class ImportDialog(owner: Window?, private val controller: AppController, defaul
     }
 
     private fun browseSource() {
-        val fc = JFileChooser().apply { fileSelectionMode = JFileChooser.FILES_AND_DIRECTORIES }
-        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) source.text = fc.selectedFile.absolutePath
+        FileDialogs.openFile(this, FilePurpose.IMPORT, "Import file", initial = importStart())?.let { source.text = it.toAbsolutePath().toString() }
     }
 
+    private fun browseSourceFolder() {
+        FileDialogs.chooseFolder(this, FilePurpose.IMPORT, "Import folder", initial = importStart())?.let { source.text = it.toAbsolutePath().toString() }
+    }
+
+    private fun importStart(): Path? = source.text.trim().takeIf { it.isNotEmpty() }?.let { runCatching { Path.of(it) }.getOrNull() }
+
     private fun browseDir() {
-        val fc = JFileChooser().apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY }
-        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) newDir.text = fc.selectedFile.absolutePath
+        FileDialogs.chooseFolder(this, FilePurpose.IMPORT_TARGET, "Folder for the new collection", initial = newDir.text.trim().takeIf { it.isNotEmpty() }?.let { runCatching { Path.of(it) }.getOrNull() })?.let { newDir.text = it.toAbsolutePath().toString() }
     }
 
     private fun runImport() {

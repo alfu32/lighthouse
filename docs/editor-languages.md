@@ -32,6 +32,7 @@ starting language, and `lh.editor.Languages` for everything that depends on cont
 | `SCOPE_PRE_SCRIPT` | Collection / folder settings > Scripts | pre-request script | javascript | `javascript` | - |
 | `SCOPE_POST_SCRIPT` | Collection / folder settings > Scripts | post-response script | javascript | `javascript` | - |
 | `SCOPE_TESTS` | Collection / folder settings > Scripts | tests script | javascript | `javascript` | - |
+| `SCRIPT_LIBRARY` | Scripts sidebar > library file tab | a script library (`_scripts/*.js`, global `scripts/*.js`) | - | `javascript` | - |
 | `SCOPE_DOCS` | Collection / folder settings > Docs | documentation | markdown | `markdown` | - |
 | `INHERITED_SCRIPT` | Request > Scripts (inherited) | scripts inherited from folders | javascript | `javascript` | - |
 | `CODEGEN_PREVIEW` | Generate code | generated snippet or project file | by target, but 16 target languages had no profile and showed plain (shell, powershell, hcl, nginx, elixir, php, ruby, dart, swift, lua, perl, r, scala, http, cpp, c) | `plain` | the generator target's language (every codegen target has a profile) |

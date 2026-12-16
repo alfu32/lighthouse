@@ -17,14 +17,12 @@ import java.nio.file.Path
 import javax.swing.BorderFactory
 import javax.swing.JButton
 import javax.swing.JDialog
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JPasswordField
 import javax.swing.JProgressBar
 import javax.swing.JTextField
 import javax.swing.SwingUtilities
-import javax.swing.filechooser.FileNameExtensionFilter
 
 /**
  * Master-password prompt (FR-ENV-09). The password lives only in the field and in a char array that is zeroed right after the
@@ -72,8 +70,7 @@ class UnlockDialog(owner: java.awt.Window?, private val controller: AppControlle
     }
 
     private fun chooseKey() {
-        val fc = JFileChooser().apply { dialogTitle = "Key file" }
-        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) keyFile.text = fc.selectedFile.absolutePath
+        FileDialogs.openFile(this, FilePurpose.KEEPASS_KEY, "Key file", initial = keyFile.text.trim().takeIf { it.isNotEmpty() }?.let { runCatching { Path.of(it) }.getOrNull() })?.let { keyFile.text = it.toAbsolutePath().toString() }
     }
 
     private fun attempt() {
@@ -119,18 +116,18 @@ object BindDatabaseDialog {
     fun ask(owner: Component?, current: lh.app.vm.KeePassBinding?): Pair<Path, Path?>? {
         val db = JTextField(current?.database.orEmpty(), 34)
         val key = JTextField(current?.keyFile.orEmpty(), 34)
-        fun browse(field: JTextField, filter: FileNameExtensionFilter?) {
-            val fc = JFileChooser().apply { filter?.let { fileFilter = it } }
-            if (fc.showOpenDialog(owner) == JFileChooser.APPROVE_OPTION) field.text = fc.selectedFile.absolutePath
+        fun browse(field: JTextField, purpose: FilePurpose, filter: FileTypeFilter?) {
+            val start = field.text.trim().takeIf { it.isNotEmpty() }?.let { runCatching { Path.of(it) }.getOrNull() }
+            FileDialogs.openFile(owner, purpose, if (purpose == FilePurpose.KEEPASS_DB) "KeePass database" else "Key file", listOfNotNull(filter), start)?.let { field.text = it.toAbsolutePath().toString() }
         }
         val form = JPanel(GridBagLayout())
-        fun row(y: Int, label: String, f: JTextField, filter: FileNameExtensionFilter?) {
+        fun row(y: Int, label: String, f: JTextField, purpose: FilePurpose, filter: FileTypeFilter?) {
             form.add(JLabel(label), GridBagConstraints().apply { gridx = 0; gridy = y; anchor = GridBagConstraints.WEST; insets = Insets(3, 0, 3, 8) })
             form.add(f, GridBagConstraints().apply { gridx = 1; gridy = y; weightx = 1.0; fill = GridBagConstraints.HORIZONTAL })
-            form.add(JButton("…").apply { addActionListener { browse(f, filter) } }, GridBagConstraints().apply { gridx = 2; gridy = y; insets = Insets(0, 4, 0, 0) })
+            form.add(JButton("…").apply { addActionListener { browse(f, purpose, filter) } }, GridBagConstraints().apply { gridx = 2; gridy = y; insets = Insets(0, 4, 0, 0) })
         }
-        row(0, "Database (.kdbx)", db, FileNameExtensionFilter("KeePass databases", "kdbx"))
-        row(1, "Key file (optional)", key, null)
+        row(0, "Database (.kdbx)", db, FilePurpose.KEEPASS_DB, FileTypeFilter("KeePass databases", "kdbx"))
+        row(1, "Key file (optional)", key, FilePurpose.KEEPASS_KEY, null)
         form.add(JLabel("<html><span style='color:gray'>Only the paths are remembered for this workspace. The master password is never saved.</span></html>"),
             GridBagConstraints().apply { gridx = 0; gridy = 2; gridwidth = 3; anchor = GridBagConstraints.WEST; insets = Insets(8, 0, 0, 0) })
         val ok = javax.swing.JOptionPane.showConfirmDialog(owner, form, "KeePass database for this workspace", javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.PLAIN_MESSAGE)

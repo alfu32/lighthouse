@@ -37,6 +37,48 @@ dependencies {
     testImplementation(libs.grpc.netty.shaded)
 }
 
+// ---- icons: SVG masters (docs/assets) -> PNG / ICO / ICNS, pure JVM (JSVG + Java2D), no external tools -------------------------
+// `renderIcons` writes build/icons (png/<variant>/<size>.png, ico/, icns/): the distribution zips that. `generateIcons` copies the
+// files that are COMMITTED (window icon PNGs, docs/assets/*.ico) from there. IconsUpToDateTest (part of `test`) fails when the
+// committed files no longer match the masters, so a plain checkout builds without any generation step.
+val icontools = sourceSets.create("icontools")
+dependencies {
+    "icontoolsImplementation"(libs.jsvg)
+    testImplementation(icontools.output)
+}
+val iconAssets = rootProject.layout.projectDirectory.dir("docs/assets")
+val iconResources = layout.projectDirectory.dir("src/main/resources/lh/app/icons")
+val renderedIcons = layout.buildDirectory.dir("icons")
+val renderIcons = tasks.register<JavaExec>("renderIcons") {
+    group = "build"
+    description = "Renders every SVG icon master to PNG, ICO and ICNS under build/icons"
+    classpath = icontools.runtimeClasspath
+    mainClass.set("lh.icons.IconToolsKt")
+    jvmArgs("-Djava.awt.headless=true")
+    inputs.files(fileTree(iconAssets) { include("*.svg") }).withPropertyName("masters").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(renderedIcons)
+    val outDir = renderedIcons.get().asFile
+    args(iconAssets.asFile.absolutePath, outDir.absolutePath)
+    doFirst { outDir.deleteRecursively() }
+}
+tasks.register<Copy>("generateIcons") {
+    group = "build"
+    description = "Regenerates the committed icon files (window icon PNGs, docs/assets/*.ico) from the SVG masters"
+    dependsOn(renderIcons)
+    val rendered = renderedIcons
+    for ((variant, prefix) in listOf("colour" to "lighthouse-", "black" to "lighthouse-black-", "white" to "lighthouse-white-")) {
+        from(rendered.map { it.dir("png/$variant") }) { include("*.png"); exclude("1024.png"); rename { prefix + it }; into("modules/app-desktop/src/main/resources/lh/app/icons") }
+    }
+    from(rendered.map { it.dir("ico") }) { include("*.ico"); into("docs/assets") }
+    into(rootProject.layout.projectDirectory)
+}
+tasks.processResources { mustRunAfter("generateIcons") }
+tasks.test {
+    inputs.files(fileTree(iconAssets) { include("*.svg", "*.ico") }).withPropertyName("iconMasters").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(iconResources).withPropertyName("iconResources").withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("lh.repo.root", rootProject.layout.projectDirectory.asFile.absolutePath)
+}
+
 // Shown in the window title and About box; the release workflow passes -Plh.version=<tag without the leading v>.
 val lhVersion = providers.gradleProperty("lh.version").orElse("0.1.0-dev")
 tasks.jar { manifest { attributes("Implementation-Version" to lhVersion.get()) } }
@@ -68,7 +110,7 @@ tasks.register<Test>("guiTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     systemProperty("lh.gui.test", "true")
-    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.SentRequestGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest"); includeTestsMatching("lh.app.CollectionTreeGuiTest"); includeTestsMatching("lh.app.EditorMenusGuiTest"); includeTestsMatching("lh.app.FolderBaseUrlGuiTest"); includeTestsMatching("lh.app.EditorFontGuiTest"); includeTestsMatching("lh.app.TitleBarGuiTest"); includeTestsMatching("lh.app.BodyViewerGuiTest"); includeTestsMatching("lh.app.EditorLanguagesGuiTest"); includeTestsMatching("lh.app.VariablesGuiTest") }
+    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.SentRequestGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest"); includeTestsMatching("lh.app.CollectionTreeGuiTest"); includeTestsMatching("lh.app.EditorMenusGuiTest"); includeTestsMatching("lh.app.FolderBaseUrlGuiTest"); includeTestsMatching("lh.app.EditorFontGuiTest"); includeTestsMatching("lh.app.TitleBarGuiTest"); includeTestsMatching("lh.app.BodyViewerGuiTest"); includeTestsMatching("lh.app.EditorLanguagesGuiTest"); includeTestsMatching("lh.app.VariablesGuiTest"); includeTestsMatching("lh.app.FileDialogsGuiTest"); includeTestsMatching("lh.app.SidebarGuiTest") }
     useJUnitPlatform()
 }
 
@@ -163,6 +205,17 @@ tasks.register<JavaExec>("titleBarShots") {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     val dir = layout.projectDirectory.dir("docs").asFile.absolutePath
     args(providers.gradleProperty("shot.light").orElse("$dir/title-bar.png").get(), providers.gradleProperty("shot.dark").orElse("$dir/title-bar-dark.png").get(), providers.gradleProperty("shot.width").orElse("1180").get(), providers.gradleProperty("shot.mode").orElse("combined").get())
+}
+
+// Renders the left panel's Variables, Scripts and History trees: docs/sidebar-variables.png, sidebar-scripts.png, sidebar-history.png
+//   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:sidebarShots [-Pshot.width=300] [-Pshot.theme=dark]
+tasks.register<JavaExec>("sidebarShots") {
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = testRuntime
+    mainClass.set("lh.app.SidebarScreenshotKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    args(layout.projectDirectory.dir("docs").asFile.absolutePath, providers.gradleProperty("shot.width").orElse("300").get(), providers.gradleProperty("shot.theme").orElse("light").get())
 }
 
 // Renders the response body's Hex and Image viewers, light and dark: docs/response-hex.png, response-image.png (+ -dark)

@@ -20,7 +20,6 @@ internal class ScriptBundle private constructor(val source: String, val userStar
     companion object {
         private const val MAX_MODULES = 200
         private const val MAX_MODULE_BYTES = 1_048_576L
-        private val REQUIRE = Regex("""\brequire\s*\(\s*(["'`])([^"'`\n]+)\1\s*\)""")
 
         /** Bundled module name -> resource file (without `.js`) in `js/modules/`. Aliases share a resource. */
         private val BUILTIN: Map<String, String> = linkedMapOf(
@@ -29,6 +28,8 @@ internal class ScriptBundle private constructor(val source: String, val userStar
             "querystring" to "querystring", "url" to "url", "buffer" to "buffer", "chai" to "chai", "assert" to "assert",
             "assert/strict" to "assert", "util" to "util", "path" to "path", "path/posix" to "path", "events" to "events", "crypto" to "crypto",
         )
+
+        internal val builtinNames: Set<String> get() = BUILTIN.keys
 
         /** Globals provided lazily by the compat shims -> the module they pull in. Embedded only if the script mentions them. */
         private val SHIM_GLOBALS: List<Triple<Compat, Regex, List<String>>> = listOf(
@@ -73,6 +74,7 @@ internal class ScriptBundle private constructor(val source: String, val userStar
                 sb.append("__lhi.modules[").append(JsonPrimitive(key)).append("] = function(module, exports, require, __filename, __dirname){\n")
                 sb.append(if (key.endsWith(".json")) "module.exports = $text;" else text).append("\n};\n")
             }
+            for ((k, v) in c.aliases) sb.append("__lhi.modules[").append(JsonPrimitive(k)).append("] = ").append(JsonPrimitive(v)).append(";\n")
             if (Compat.PM in options.compat) part("shim:pm", resource("shims/pm.js"))
             if (Compat.BRU in options.compat) part("shim:bru", resource("shims/bru.js"))
             sb.append("__lhi.finish(async function(){\n")
@@ -83,27 +85,59 @@ internal class ScriptBundle private constructor(val source: String, val userStar
 
         private class Collector(val options: SessionOptions) {
             val builtin = linkedSetOf<String>()
-            val local = linkedMapOf<String, String>() // key ("/dir/file.js") -> source
+            val local = linkedMapOf<String, String>() // key ("/dir/file.js", "global:/x.js") -> source
+            /** `@lib:<dir>|<spec>` -> key of the library file it resolves to; `@miss:<dir>|<spec>` -> the error message when it does not. */
+            val aliases = linkedMapOf<String, String>()
             private val seen = HashSet<String>()
 
             fun addBuiltin(name: String) {
                 if (!seen.add(name)) return
                 val res = BUILTIN[name] ?: return
                 builtin += name
-                scan(resource("modules/$res.js"), "/")
+                scan(resource("modules/$res.js"), "/", fromBuiltin = true)
             }
 
-            fun scan(src: String, dir: String) {
-                for (m in REQUIRE.findAll(src)) {
+            private fun addLocal(key: String, text: String) {
+                if (key in local) return
+                if (local.size >= MAX_MODULES) throw ModuleResolutionException("too many local modules (limit $MAX_MODULES)")
+                local[key] = text
+                scan(text, key.substringBeforeLast('/', "/").let { if (it == ScriptLibraries.GLOBAL_KEY) "$it/" else it.ifEmpty { "/" } })
+            }
+
+            fun scan(src: String, dir: String, fromBuiltin: Boolean = false) {
+                for (m in ScriptLibraries.REQUIRE_REGEX.findAll(src)) {
                     val spec = m.groupValues[2].removePrefix("node:")
-                    if (spec.startsWith("./") || spec.startsWith("../") || spec.startsWith("/")) {
-                        val (key, text) = resolveLocal(spec, dir, options) ?: continue
-                        if (key in local) continue
-                        if (local.size >= MAX_MODULES) throw ModuleResolutionException("too many local modules (limit $MAX_MODULES)")
-                        local[key] = text
-                        scan(text, key.substringBeforeLast('/', "/").ifEmpty { "/" })
-                    } else addBuiltin(spec)
+                    when {
+                        spec.startsWith("./") || spec.startsWith("../") || spec.startsWith("/") -> {
+                            val (key, text) = resolveLocal(spec, dir, options) ?: continue
+                            addLocal(key, text)
+                        }
+                        spec in BUILTIN -> addBuiltin(spec)
+                        fromBuiltin -> {}
+                        else -> library(spec, dir)
+                    }
                 }
+            }
+
+            private fun library(spec: String, dir: String) {
+                val aliasKey = "$dir|$spec"
+                if ("@lib:$aliasKey" in aliases || "@miss:$aliasKey" in aliases) return
+                val global = options.globalLibraries
+                val root = options.collectionRoot
+                val hit = ScriptLibraries.resolve(spec, dir, root, global)
+                if (hit == null) {
+                    val prefixed = ScriptLibraries.Origin.entries.any { spec.startsWith(it.label + ":") }
+                    val bare = BUILTIN.keys.none { it == spec }
+                    if (!prefixed && ScriptLibraries.searchPath(root, dir, global).isEmpty() && bare) return // nothing to search: keep the plain "bundled modules" message at run time
+                    val only = ScriptLibraries.Origin.entries.firstOrNull { spec.startsWith(it.label + ":") }
+                    val path = ScriptLibraries.describe(ScriptLibraries.searchPath(root, dir, global, only))
+                    val why = if (ScriptLibraries.isGlobalKey(dir) && only != null && only != ScriptLibraries.Origin.GLOBAL) " (global libraries cannot require collection or folder libraries)" else ""
+                    aliases["@miss:$aliasKey"] = "Cannot find module '$spec'$why. Searched libraries: $path. Bundled modules: ${BUILTIN.keys.sorted().joinToString(", ")}."
+                    return
+                }
+                val text = String(Files.readAllBytes(hit.file), Charsets.UTF_8)
+                aliases["@lib:$aliasKey"] = hit.key
+                addLocal(hit.key, text)
             }
         }
 
@@ -116,24 +150,29 @@ internal class ScriptBundle private constructor(val source: String, val userStar
   Object.defineProperty(globalThis, '__lhi', { value: { H, ctx, modules: Object.create(null), startedAt: Date.now() }, configurable: true, enumerable: false, writable: true });
 })();"""
 
-        /** Resolves `spec` relative to [dir] inside the collection root; returns (key, source) or throws. */
+        /** Resolves `spec` relative to [dir] (key space: collection paths, or `global:/...` for the global libraries); returns (key, source) or throws. */
         internal fun resolveLocal(spec: String, dir: String, options: SessionOptions): Pair<String, String>? {
-            val root = options.collectionRoot ?: throw ModuleResolutionException("require('$spec'): relative modules need a collection root")
+            val global = ScriptLibraries.isGlobalKey(dir)
+            val what = if (global) "the global scripts folder" else "the collection folder"
+            val root = (if (global) options.globalLibraries else options.collectionRoot)
+                ?: throw ModuleResolutionException("require('$spec'): relative modules need a ${if (global) "global scripts folder" else "collection root"}")
+            val prefix = if (global) ScriptLibraries.GLOBAL_KEY else ""
             val segs = ArrayList<String>()
-            val joined = if (spec.startsWith("/")) spec else "$dir/$spec"
-            for (s in joined.split('/')) when (s) { "", "." -> {}; ".." -> if (segs.isEmpty()) throw ModuleResolutionException("require('$spec'): path escapes the collection folder") else segs.removeLast(); else -> segs += s }
+            val d = dir.removePrefix(ScriptLibraries.GLOBAL_KEY)
+            val joined = if (spec.startsWith("/")) spec else "$d/$spec"
+            for (s in joined.split('/')) when (s) { "", "." -> {}; ".." -> if (segs.isEmpty()) throw ModuleResolutionException("require('$spec'): path escapes $what") else segs.removeLast(); else -> segs += s }
             val realRoot = root.toRealPath()
             val base = "/" + segs.joinToString("/")
             for (cand in listOf(base, "$base.js", "$base.json", "$base/index.js")) {
                 val p = realRoot.resolve(cand.removePrefix("/")).normalize()
-                if (!p.startsWith(realRoot)) throw ModuleResolutionException("require('$spec'): path escapes the collection folder")
+                if (!p.startsWith(realRoot)) throw ModuleResolutionException("require('$spec'): path escapes $what")
                 if (!Files.isRegularFile(p)) continue
                 val real = p.toRealPath()
-                if (!real.startsWith(realRoot)) throw ModuleResolutionException("require('$spec'): symlink escapes the collection folder")
+                if (!real.startsWith(realRoot)) throw ModuleResolutionException("require('$spec'): symlink escapes $what")
                 if (Files.size(real) > MAX_MODULE_BYTES) throw ModuleResolutionException("require('$spec'): file too large (limit $MAX_MODULE_BYTES bytes)")
-                return cand to String(Files.readAllBytes(real), Charsets.UTF_8)
+                return (prefix + cand) to String(Files.readAllBytes(real), Charsets.UTF_8)
             }
-            throw ModuleResolutionException("Cannot find module '$spec' in the collection folder")
+            throw ModuleResolutionException("Cannot find module '$spec' in $what")
         }
     }
 }

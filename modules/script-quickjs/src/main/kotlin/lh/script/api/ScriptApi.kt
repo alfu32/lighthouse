@@ -215,6 +215,8 @@ data class SessionOptions(
     val requestRunner: RequestRunner? = null,
     /** Root folder for collection-relative `require('./x.js')`. Null disables relative requires. */
     val collectionRoot: java.nio.file.Path? = null,
+    /** Directory of global script libraries (`require('x')` falls back to it; `global:x` uses it). Null: no global libraries (headless default). */
+    val globalLibraries: java.nio.file.Path? = null,
     /** Exposed read-only to scripts as `bru.getProcessEnv` / `lh.env.processEnv`. Empty by default (nothing leaks). */
     val processEnv: Map<String, String> = emptyMap(),
     val collectionPath: String = "",

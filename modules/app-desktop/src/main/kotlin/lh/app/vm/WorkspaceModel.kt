@@ -204,6 +204,46 @@ class WorkspaceModel(
 
     fun loadEnvironment(root: Path, name: String): Environment? = runCatching { envRepo.load(norm(root), name).environment }.getOrNull()
 
+    private fun requireFreeEnvName(root: Path, name: String) {
+        require(name.isNotBlank()) { "the environment needs a name" }
+        val clash = envRepo.list(norm(root)).any { it.equals(name, true) } || Files.exists(envRepo.envFile(norm(root), name))
+        require(!clash) { "an environment named '$name' already exists" }
+    }
+
+    /** Creates an empty environment. Returns its name. */
+    fun createEnvironment(root: Path, name: String): String {
+        val n = name.trim(); requireFreeEnvName(root, n)
+        envRepo.save(norm(root), Environment(n))
+        refreshEnvironments(root)
+        return n
+    }
+
+    /** Copies [name] (secret values included when the keystore allows) to [newName]. */
+    fun duplicateEnvironment(root: Path, name: String, newName: String = "$name copy"): String {
+        val n = newName.trim(); requireFreeEnvName(root, n)
+        val src = envRepo.load(norm(root), name)
+        envRepo.save(norm(root), src.environment.copy(name = n))
+        refreshEnvironments(root)
+        return n
+    }
+
+    fun renameEnvironment(root: Path, name: String, newName: String) {
+        val r = norm(root); val n = newName.trim()
+        if (n == name) return
+        if (!n.equals(name, true)) requireFreeEnvName(root, n)
+        val src = envRepo.load(r, name)
+        envRepo.delete(r, name)
+        envRepo.save(r, src.environment.copy(name = n))
+        val wasActive = activeEnvironmentName(r) == name
+        refreshEnvironments(r)
+        if (wasActive) setActiveEnvironment(r, n)
+    }
+
+    fun deleteEnvironment(root: Path, name: String) {
+        envRepo.delete(norm(root), name)
+        refreshEnvironments(root)
+    }
+
     fun refreshEnvironments(root: Path) {
         val r = norm(root)
         val names = envRepo.list(r)

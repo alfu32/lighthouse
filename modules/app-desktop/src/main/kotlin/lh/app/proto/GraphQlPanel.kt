@@ -29,7 +29,6 @@ import javax.swing.BorderFactory
 import javax.swing.JButton
 import javax.swing.JComboBox
 import javax.swing.JComponent
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JScrollPane
@@ -109,8 +108,7 @@ class GraphQlPanel(controller: AppController, tab: RequestTabModel, onSave: () -
         }
         fetchButton.addActionListener { model.introspect() }
         sdlButton.addActionListener {
-            val fc = JFileChooser(tab.collectionRoot?.toFile())
-            if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) model.loadFile(fc.selectedFile.toPath())
+            lh.app.ui.FileDialogs.openFile(this, lh.app.ui.FilePurpose.GRAPHQL_SCHEMA, "GraphQL schema file", listOf(lh.app.ui.FileTypeFilter("GraphQL schema or introspection JSON", "graphql", "graphqls", "gql", "json")), initial = tab.collectionRoot)?.let { model.loadFile(it) }
         }
         searchField.onEdit { rebuildExplorer() }
         explorer.onClick(allowModifiers = true, target = { explorer.getPathForLocation(it.x, it.y)?.lastPathComponent as? DefaultMutableTreeNode }) { _, count, n ->

@@ -10,13 +10,15 @@ import javax.swing.ImageIcon
 
 /**
  * The application icon: a lighthouse with two beams on a night-blue tile.
- * The master is `docs/assets/lighthouse-icon.svg`; the PNGs under `lh/app/icons` are rendered from it.
+ * The master is `docs/assets/lighthouse-icon.svg`; the PNGs under `lh/app/icons` are rendered from it (`:app-desktop:generateIcons`),
+ * together with the black and white one-colour variants ([mono]).
  */
 object AppIcon {
     /** Sizes shipped as resources; the window system picks the best match for title bars, task switchers and docks. */
     val SIZES = listOf(16, 20, 24, 32, 40, 48, 64, 128, 256, 512)
 
     private val cache = HashMap<Int, BufferedImage>()
+    private val monoCache = HashMap<String, BufferedImage>()
 
     /** All shipped sizes, smallest first: pass to `Window.setIconImages`. */
     fun images(): List<Image> = SIZES.map(::image)
@@ -24,6 +26,16 @@ object AppIcon {
     /** The icon at [size] pixels: the shipped rendering when there is one, otherwise the next larger one scaled down. */
     @Synchronized fun image(size: Int): BufferedImage = cache.getOrPut(size) {
         load(size) ?: scale(load(SIZES.firstOrNull { it >= size } ?: SIZES.last()) ?: fallback(size), size)
+    }
+
+    /**
+     * The one-colour glyph on a transparent background, for trays, toolbars and other chrome: white for a [dark] surface,
+     * black for a light one. Renderings up to 24 px come from the simplified `-small` masters.
+     */
+    @Synchronized fun mono(size: Int, dark: Boolean): BufferedImage = monoCache.getOrPut("${if (dark) "white" else "black"}-$size") {
+        val variant = if (dark) "white" else "black"
+        loadAs("lighthouse-$variant-$size")
+            ?: scale(loadAs("lighthouse-$variant-${SIZES.firstOrNull { it >= size } ?: SIZES.last()}") ?: fallback(size), size)
     }
 
     fun icon(size: Int): ImageIcon = ImageIcon(image(size))
@@ -38,8 +50,10 @@ object AppIcon {
         }
     }
 
-    private fun load(size: Int): BufferedImage? =
-        AppIcon::class.java.getResourceAsStream("/lh/app/icons/lighthouse-$size.png")?.use { runCatching { ImageIO.read(it) }.getOrNull() }
+    private fun load(size: Int): BufferedImage? = loadAs("lighthouse-$size")
+
+    private fun loadAs(name: String): BufferedImage? =
+        AppIcon::class.java.getResourceAsStream("/lh/app/icons/$name.png")?.use { runCatching { ImageIO.read(it) }.getOrNull() }
 
     private fun scale(src: BufferedImage, size: Int): BufferedImage {
         if (src.width == size && src.height == size) return src

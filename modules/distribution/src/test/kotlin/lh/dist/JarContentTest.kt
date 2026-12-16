@@ -163,6 +163,7 @@ class JarContentTest {
         for (jar in jars) {
             val e = entries(jar)
             for (size in listOf(16, 32, 48, 64, 128, 256, 512)) assertTrue("lh/app/icons/lighthouse-$size.png" in e, "icon $size px missing from ${jar.fileName}")
+            for (variant in listOf("black", "white")) for (size in listOf(16, 24, 32, 256)) assertTrue("lh/app/icons/lighthouse-$variant-$size.png" in e, "$variant glyph $size px missing from ${jar.fileName}")
         }
     }
 

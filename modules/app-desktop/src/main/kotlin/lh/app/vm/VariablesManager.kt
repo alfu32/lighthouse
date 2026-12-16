@@ -39,6 +39,9 @@ class VariablesManager(private val controller: AppController) {
         private set
     @Volatile var context: ContextChoice = ContextChoice("collection", "Collection")
         private set
+    /** An environment other than the active one that the tab shows in its environment scope (the sidebar's Variables tree opened it); null: the active one. */
+    @Volatile var envOverride: String? = null
+        private set
 
     init {
         controller.activeTab.value?.takeIf { it.collectionRoot == root }?.let { t -> context = ContextChoice("request:${t.key}", requestLabel(t), tab = t) }
@@ -48,13 +51,22 @@ class VariablesManager(private val controller: AppController) {
 
     /** Looks at the active collection and the request that is active now (the Variables tab was opened or brought forward). */
     fun focusActive() {
+        envOverride = null
         val t = controller.activeTab.value
         root = t?.collectionRoot ?: controller.workspace.activeRoot.value
         context = if (t != null && t.collectionRoot == root) ContextChoice("request:${t.key}", requestLabel(t), tab = t) else ContextChoice("collection", "Collection")
     }
 
+    /** Looks at a scope picked in the sidebar: [r] (null keeps the current collection), a folder context when [folder] is set, and [env] in the environment scope. */
+    fun focusScope(r: Path?, folder: String?, env: String?) {
+        if (r != null) root = r
+        context = if (folder != null) ContextChoice("folder:$folder", "Folder: $folder", folderPath = folder) else ContextChoice("collection", "Collection")
+        envOverride = env
+    }
+
     fun setRoot(r: Path?) {
         if (r == root) return
+        envOverride = null
         root = r
         context = ContextChoice("collection", "Collection")
     }
@@ -100,7 +112,8 @@ class VariablesManager(private val controller: AppController) {
     fun scopes(): List<ScopeEntry> {
         validate()
         val r = root
-        val env = r?.let(controller.workspace::activeEnvironmentName)
+        val active = r?.let(controller.workspace::activeEnvironmentName)
+        val env = envOverride?.takeIf { o -> r != null && controller.workspace.collection(r)?.environments?.contains(o) == true } ?: active
         val out = ArrayList<ScopeEntry>()
         for (s in Scope.entries.asReversed()) {
             val doc = ScopeDocs.of(s)
@@ -109,7 +122,7 @@ class VariablesManager(private val controller: AppController) {
                 Scope.RUNTIME -> out += ScopeEntry("runtime", s, "Runtime", "memory only, until the app closes; set by scripts and sessions", controller.sessionVars.runtime().size)
                 Scope.REQUEST -> context.tab?.let { t -> out += ScopeEntry("request", s, "Request", "saved in the request file", t.draft.vars.size) }
                 Scope.FOLDER -> folderChain().asReversed().forEach { f -> out += ScopeEntry("folder:$f", s, "Folder \"$f\"", "saved in $f/_folder.yaml", rowsOfFolder(r, f).size, folderPath = f) }
-                Scope.ENVIRONMENT -> out += if (env != null) ScopeEntry("environment:$env", s, "Environment \"$env\"", "saved in the environment file; the active one", r?.let { loadEnv(it, env).size } ?: 0, envName = env)
+                Scope.ENVIRONMENT -> out += if (env != null) ScopeEntry("environment:$env", s, "Environment \"$env\"", if (env == active) "saved in the environment file; the active one" else "saved in the environment file; not the active one", r?.let { loadEnv(it, env).size } ?: 0, envName = env)
                     else ScopeEntry("environment:", s, "Environment (none selected)", "pick an environment to edit its variables", 0, editable = false)
                 Scope.COLLECTION -> out += ScopeEntry("collection", s, "Collection", "saved in lighthouse.yaml", rowsOfCollection(r).size)
                 Scope.GLOBAL -> out += ScopeEntry("global", s, "Global", "saved in the globals file; all collections", controller.globals.rows().size)

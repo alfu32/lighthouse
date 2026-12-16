@@ -70,6 +70,8 @@ class ScriptSessionHooks(
     private val compat: CompatMode = CompatMode.Auto,
     private val defaultTimeoutMs: Long = 30_000,
     private val processEnv: Map<String, String> = emptyMap(),
+    /** Global script libraries (`lh run --scripts DIR`); null: none. The desktop's own folder is never read implicitly. */
+    private val globalLibraries: java.nio.file.Path? = null,
 ) : ScriptHooks {
 
     override suspend fun run(call: ScriptCall): ScriptOutcome {
@@ -87,7 +89,7 @@ class ScriptSessionHooks(
             engine,
             SessionOptions(
                 compat = shims, limits = ScriptLimits(timeoutMs = call.timeoutMs ?: defaultTimeoutMs), http = (http as? PolicyHttpBridge)?.withPolicy(call.tls) ?: http, requestRunner = runner,
-                collectionRoot = call.collectionRoot, processEnv = processEnv,
+                collectionRoot = call.collectionRoot, globalLibraries = globalLibraries, processEnv = processEnv,
                 externals = call.vars.lookupExternal?.let { lookup -> ExternalResolver { name -> lookup(name) } },
             ),
         )
@@ -104,7 +106,13 @@ class ScriptSessionHooks(
             ResponseView(code = r.status, status = r.statusText, headers = r.headers.map { HeaderEntry(it.first, it.second) }, body = r.body, responseTime = r.timeMs, frames = r.frames)
         }
         val phase = when (call.phase) { ScriptPhase.PRE_REQUEST -> lh.script.api.ScriptPhase.PRE; ScriptPhase.POST_RESPONSE -> lh.script.api.ScriptPhase.POST; ScriptPhase.TESTS -> lh.script.api.ScriptPhase.TESTS }
-        val scriptDir = "/" + call.requestPath.substringBeforeLast('/', "").trim('/')
+        val requestDir = "/" + call.requestPath.substringBeforeLast('/', "").trim('/')
+        /** Relative `require()` and the library search start at the directory of the item that defines the script (collection, folder, request). */
+        fun dirOf(origin: String): String = when (origin) {
+            "collection" -> "/"
+            "request" -> requestDir
+            else -> if (call.collectionRoot?.resolve(origin)?.let { java.nio.file.Files.isDirectory(it) } == true) "/" + origin.trim('/') else requestDir
+        }
 
         val tests = ArrayList<ScriptTest>()
         val updates = ArrayList<VarUpdate>()
@@ -120,7 +128,7 @@ class ScriptSessionHooks(
             val context = ScriptContext(
                 phase = phase, request = request, response = response, layers = layers,
                 info = ScriptInfo(requestName = call.requestName, requestId = call.requestPath, iteration = call.iteration - 1, iterationCount = call.iterationCount),
-                environmentName = call.environmentName, scriptDir = scriptDir,
+                environmentName = call.environmentName, scriptDir = dirOf(src.origin),
                 aiToolCall = call.aiToolCall?.let { t -> lh.script.api.AiToolCallInfo(t.id, t.name, runCatching { kotlinx.serialization.json.Json.parseToJsonElement(t.argumentsJson) }.getOrNull(), t.argumentsJson) },
             )
             val o = session.run(src.code, context, trusted = true, sourceName = src.origin)

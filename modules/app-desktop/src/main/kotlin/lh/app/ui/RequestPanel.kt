@@ -35,7 +35,6 @@ import javax.swing.BoxLayout
 import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JComboBox
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JScrollPane
@@ -262,7 +261,11 @@ class RequestPanel(
         installHook()
         val api = scriptCompletions
         listOf(preEditor, postEditor, testsEditor).forEach { it.onCompletionRequested = { req -> CompletionFilter.filter(api, req.prefix) } }
+        listOf(preEditor, postEditor, testsEditor).forEach { ed -> RequireUi.attach(ed, ::requireSupport, { f -> RequireUi.openFile(controller, f, tab.collectionRoot) }, markProblems = false) }
     }
+
+    /** Where this request's scripts look for libraries: its own folder outwards, the collection, then the global folder. */
+    private fun requireSupport() = lh.app.vm.RequireSupport(tab.collectionRoot, "/" + tab.path.orEmpty().substringBeforeLast('/', "").trim('/'), controller.globalScriptsDir)
 
 
     /** Gutter markers for `{{kp:…}}` references: warning while the database is locked or unbound, error when the reference matches nothing. */
@@ -283,7 +286,7 @@ class RequestPanel(
                     }
                 }.toList()
             }
-            ed.setDiagnostics(diags)
+            ed.setDiagnostics(if (ed === bodyEditor || ed.getText().isBlank()) diags else diags + RequireUi.diagnostics(requireSupport(), ed.getText()))
         }
     }
 
@@ -419,8 +422,7 @@ class RequestPanel(
     }
 
     private fun chooseFile(): String? {
-        val fc = JFileChooser()
-        return if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) fc.selectedFile.absolutePath else null
+        return FileDialogs.openFile(this, FilePurpose.BODY_FILE, "Choose file")?.toAbsolutePath()?.toString()
     }
 
     companion object {

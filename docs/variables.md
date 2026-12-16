@@ -31,10 +31,21 @@ them is saved. *Globals* are saved: they are a file in the application configura
 Variables tab and in Preferences), so they survive a restart and apply to every collection. Environment, collection, folder and
 request variables are saved in their collection's files.
 
+### The Variables tree (left panel)
+
+The **Variables** tab of the left panel lists *Global* first, then one node per open collection with *Collection variables*,
+*Environments* (each environment a child; the active one in bold with a dot) and the folders that define variables ("All folders"
+lists the rest). It has the shape of the Collections tree: a click opens the Variables tab on that scope (an environment other
+than the active one is shown too, without activating it), a double click on an environment (or "Set active") activates it and the
+top row's environment selector follows. The context menu has New, Duplicate, Rename (F2), Delete, Import… and Export…. Closing a
+collection removes its nodes. History and script libraries have trees of the same shape (see [scripts.md](scripts.md)).
+
+![Variables tree](../modules/app-desktop/docs/sidebar-variables.png)
+
 ### The Variables tab
 
 Variables of the active collection and of the request that was active (or a folder) in one place: View > Variables, the
-command palette ("Variables: show all scopes"), the "Variables..." button in the Environments sidebar panel, or "Show all
+command palette ("Variables: show all scopes"), the Variables tab of the left panel, or "Show all
 scopes" in the value popover. It opens as an editor tab, like the collection settings.
 
 * Left: the scopes in precedence order, highest first, with a count of the variables each one defines and where it is stored.

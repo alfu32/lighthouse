@@ -24,7 +24,6 @@ import javax.swing.BorderFactory
 import javax.swing.DefaultListModel
 import javax.swing.JButton
 import javax.swing.JComponent
-import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JList
 import javax.swing.JPanel
@@ -116,8 +115,7 @@ class SoapPanel(controller: AppController, tab: RequestTabModel, onSave: () -> U
             edit { r -> r.sp { it.copy(body = SoapEditorModel.format(it.body), envelope = SoapEditorModel.format(it.envelope)) } }
         }
         wsdlBrowse.addActionListener {
-            val fc = JFileChooser(tab.collectionRoot?.toFile())
-            if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) { wsdlPath.text = fc.selectedFile.absolutePath; loadWsdl() }
+            lh.app.ui.FileDialogs.openFile(this, lh.app.ui.FilePurpose.WSDL, "WSDL file", listOf(lh.app.ui.FileTypeFilter("WSDL / XML", "wsdl", "xml")), initial = tab.collectionRoot)?.let { wsdlPath.text = it.toAbsolutePath().toString(); loadWsdl() }
         }
         wsdlLoad.addActionListener { loadWsdl() }
         wsdlPath.addActionListener { loadWsdl() }

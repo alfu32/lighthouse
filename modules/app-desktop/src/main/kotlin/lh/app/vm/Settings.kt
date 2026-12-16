@@ -22,6 +22,10 @@ object AppDirs {
 data class SessionTab(val collection: String, val path: String)
 
 /** An open collection/folder settings tab ([folder] empty = the collection itself). */
+/** An open script library file tab ([collection] empty = a global library). */
+@Serializable
+data class SessionScriptTab(val collection: String, val file: String)
+
 @Serializable
 data class SessionScopeTab(val collection: String, val folder: String = "")
 
@@ -67,6 +71,16 @@ data class AppSettings(
     val combinedTitleBar: Boolean = true,
     /** Scripts that set a global (`lh.globals.set`, `pm.globals.set`, `bru.setGlobalEnvVar`) change the saved globals; off: only in memory. */
     val scriptsChangeGlobals: Boolean = true,
+    /** Open/save dialogs are the operating system's own (Windows, macOS, GTK); off: Swing's file chooser everywhere. */
+    val useSystemFileDialogs: Boolean = true,
+    /** The selected sidebar tab (`collections`, `variables`, `scripts`, `history`). */
+    val sidebarTab: String = "collections",
+    /** Sidebar tree id -> keys of the expanded nodes (restored with the session). */
+    val sidebarExpanded: Map<String, List<String>> = emptyMap(),
+    /** Open script library file tabs. */
+    val scriptTabs: List<SessionScriptTab> = emptyList(),
+    /** Dialog purpose key -> the folder last used for it. */
+    val lastDirs: Map<String, String> = emptyMap(),
 )
 
 class SettingsStore(

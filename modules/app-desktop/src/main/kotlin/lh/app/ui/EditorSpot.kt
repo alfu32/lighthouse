@@ -21,6 +21,7 @@ enum class EditorSpot(val where: String, val shows: String, val language: String
     SCOPE_PRE_SCRIPT("Collection / folder settings > Scripts", "pre-request script", Languages.JAVASCRIPT),
     SCOPE_POST_SCRIPT("Collection / folder settings > Scripts", "post-response script", Languages.JAVASCRIPT),
     SCOPE_TESTS("Collection / folder settings > Scripts", "tests script", Languages.JAVASCRIPT),
+    SCRIPT_LIBRARY("Scripts sidebar > library file tab", "a script library (`_scripts/*.js`, global `scripts/*.js`)", Languages.JAVASCRIPT),
     SCOPE_DOCS("Collection / folder settings > Docs", "documentation", Languages.MARKDOWN),
     INHERITED_SCRIPT("Request > Scripts (inherited)", "scripts inherited from folders", Languages.JAVASCRIPT),
     CODEGEN_PREVIEW("Generate code", "generated snippet or project file", Languages.PLAIN, "the generator target's language (every codegen target has a profile)"),

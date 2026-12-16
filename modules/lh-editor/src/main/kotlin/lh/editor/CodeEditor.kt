@@ -149,6 +149,10 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     var onVariableHoverEnded: (() -> Unit)? = null
     /** Completion of variable names while typing inside `{{` (also offered on Ctrl+Space there). */
     var onVariableCompletion: ((VariableCompletionRequest) -> List<Completion>)? = null
+    /** Ctrl/Cmd+click or F12 at an offset: return true when the host handled it ("go to definition"; the click does not move the caret then). */
+    var onNavigateRequested: ((offset: Int) -> Boolean)? = null
+    /** Called with the text of the line before the caret after a typed character: true opens the completion list (e.g. after `require('`). */
+    var autoCompleteTrigger: ((String) -> Boolean)? = null
     private var variableHoverKey: Triple<Int, Int, Int>? = null
     private var mouseDown = false
     private val variableHoverTimer = Timer(350) { fireVariableHover() }.apply { isRepeats = false }
@@ -187,6 +191,10 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
                 dragMode = DragMode.CHAR
                 boxAnchor = null
                 if (onVariableActivated != null && (e.modifiersEx and menuMask) != 0 && activateVariableAt(e.point, VariableTrigger.Click)) {
+                    e.consume()
+                    return
+                }
+                if (onNavigateRequested != null && (e.modifiersEx and menuMask) != 0 && onNavigateRequested?.invoke(offsetFor(positionAt(e.point))) == true) {
                     e.consume()
                     return
                 }
@@ -505,6 +513,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     private fun handleKeyPressed(e: KeyEvent) {
         cursorVisible = true
         clearHover()
+        if (e.keyCode == KeyEvent.VK_F12 && onNavigateRequested?.invoke(offsetFor(caret)) == true) { e.consume(); return }
         if (completionItems.isNotEmpty()) {
             val popup = EditorKeymap.match(e, macKeys, KeyContext.POPUP)
             if (popup != null) {
@@ -526,6 +535,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         clearHover()
         edit(EditKind.TYPING) { if (overwrite) overwriteAtCursors(char.toString()) else insertTextAtCursors(char.toString()) }
         if (onVariableCompletion != null && variableCompletionContext() != null) requestCompletions()
+        else autoCompleteTrigger?.let { t -> if (t(lines.getOrElse(caret.line) { "" }.take(caret.column))) requestCompletions() }
         e.consume()
     }
 
