@@ -65,7 +65,7 @@ object ScriptLibraries {
 
     /** Human readable search path for error messages. */
     fun describe(path: List<SearchDir>): String =
-        if (path.isEmpty()) "(no library directories)" else path.joinToString(", ") { "${it.origin.label}:${it.path}" }
+        if (path.isEmpty()) "(no library directories)" else path.joinToString(", ") { "${it.origin.label}:${it.path.toString().replace('\\', '/')}" }  // forward slashes on every platform
 
     /**
      * Resolves a bare [spec] (optionally prefixed `global:`, `collection:`, `folder:`) from [scriptDir]. Returns null when nothing matches; throws
