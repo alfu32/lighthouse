@@ -1,5 +1,6 @@
 package lh.app.proto.mcp
 
+import lh.app.ui.EditorSpot
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -66,8 +67,8 @@ class McpPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
     private val levelBox = combo(listOf("", "debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"), "mcp-level", { it.m().level.orEmpty() }, { r, v -> r.m { it.copy(level = v.ifBlank { null }) } })
     private val argNameField = text("argument being completed", "mcp-arg-name", { it.m().argumentName.orEmpty() }) { r, v -> r.m { it.copy(argumentName = v.ifBlank { null }) } }
     private val argValueField = text("partial value", "mcp-arg-value", { it.m().argumentValue.orEmpty() }) { r, v -> r.m { it.copy(argumentValue = v.ifBlank { null }) } }
-    val argumentsEditor = editor("json", "mcp-arguments", { it.m().arguments.orEmpty() }) { r, t -> r.m { it.copy(arguments = t.ifBlank { null }) } }
-    private val paramsEditor = editor("json", "mcp-params", { it.m().params.orEmpty() }) { r, t -> r.m { it.copy(params = t.ifBlank { null }) } }
+    val argumentsEditor = editor(EditorSpot.MCP_ARGUMENTS, "mcp-arguments", { it.m().arguments.orEmpty() }) { r, t -> r.m { it.copy(arguments = t.ifBlank { null }) } }
+    private val paramsEditor = editor(EditorSpot.MCP_PARAMS, "mcp-params", { it.m().params.orEmpty() }) { r, t -> r.m { it.copy(params = t.ifBlank { null }) } }
     private val validation = JLabel(" ").apply { name = "mcp-validation" }
     private val sampleButton = JButton("Sample arguments").apply { name = "mcp-sample"; toolTipText = "Fill the arguments from the tool's input schema (connect first)" }
 
@@ -107,9 +108,9 @@ class McpPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
         r.m { it.copy(roots = rows.filter { k -> k.enabled && k.key.isNotBlank() }.map { k -> McpRoot(k.key, k.value.ifBlank { null }) }) }
     }
     private val samplingMode = combo(MODES, "mcp-sampling-mode", { it.m().sampling.mode }, { r, v -> r.m { it.copy(sampling = it.sampling.copy(mode = v)) } })
-    private val samplingResponse = editor("json", "mcp-sampling-response", { it.m().sampling.response.orEmpty() }) { r, t -> r.m { it.copy(sampling = McpReplyPolicy(it.sampling.mode, t.ifBlank { null })) } }
+    private val samplingResponse = editor(EditorSpot.MCP_SAMPLING_RESPONSE, "mcp-sampling-response", { it.m().sampling.response.orEmpty() }) { r, t -> r.m { it.copy(sampling = McpReplyPolicy(it.sampling.mode, t.ifBlank { null })) } }
     private val elicitationMode = combo(MODES, "mcp-elicitation-mode", { it.m().elicitation.mode }, { r, v -> r.m { it.copy(elicitation = it.elicitation.copy(mode = v)) } })
-    private val elicitationResponse = editor("json", "mcp-elicitation-response", { it.m().elicitation.response.orEmpty() }) { r, t -> r.m { it.copy(elicitation = McpReplyPolicy(it.elicitation.mode, t.ifBlank { null })) } }
+    private val elicitationResponse = editor(EditorSpot.MCP_ELICITATION_RESPONSE, "mcp-elicitation-response", { it.m().elicitation.response.orEmpty() }) { r, t -> r.m { it.copy(elicitation = McpReplyPolicy(it.elicitation.mode, t.ifBlank { null })) } }
     private val versionBox = combo(listOf("2025-06-18", "2025-03-26", "2024-11-05"), "mcp-version", { it.m().protocolVersion }, { r, v -> r.m { it.copy(protocolVersion = v) } }, editable = true)
     private val timeoutField = text("30000", "mcp-timeout", { it.m().timeoutMs.toString() }) { r, v -> r.m { it.copy(timeoutMs = v.trim().toLongOrNull() ?: 30_000) } }
     private val listenField = text("0", "mcp-listen", { it.m().listenMs.toString() }) { r, v -> r.m { it.copy(listenMs = v.trim().toLongOrNull() ?: 0) } }

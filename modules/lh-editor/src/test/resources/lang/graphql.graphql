@@ -1,0 +1,9 @@
+# comment
+query Get($id: ID!) @cached {
+  user(id: $id) {
+    name
+    """ doc
+    string """
+    friends(first: 10) { id }
+  }
+}

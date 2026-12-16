@@ -4,6 +4,7 @@ import lh.app.proto.ProtoPanel
 import lh.app.proto.ProtoResponsePanel
 import lh.app.proto.form
 import lh.app.proto.row
+import lh.app.ui.EditorSpot
 import lh.app.ui.Themes
 import lh.app.ui.indexAt
 import lh.app.ui.onClick
@@ -46,13 +47,13 @@ class SoapPanel(controller: AppController, tab: RequestTabModel, onSave: () -> U
     private val versionBox = combo(listOf("1.1", "1.2"), "soap-version", { it.sp().version }, { r, v -> r.sp { it.copy(version = v) } })
     private val urlField = text("Endpoint URL, e.g. {{baseUrl}}/service", "soap-url", { it.sp().url }) { r, v -> r.sp { it.copy(url = v) } }
 
-    val bodyEditor = editor("xml", "soap-body", { it.sp().body }) { r, v -> r.sp { it.copy(body = v) } }
-    val envelopeEditor = editor("xml", "soap-envelope", { it.sp().envelope }) { r, v -> r.sp { it.copy(envelope = v) } }
+    val bodyEditor = editor(EditorSpot.SOAP_BODY, "soap-body", { it.sp().body }) { r, v -> r.sp { it.copy(body = v) } }
+    val envelopeEditor = editor(EditorSpot.SOAP_ENVELOPE, "soap-envelope", { it.sp().envelope }) { r, v -> r.sp { it.copy(envelope = v) } }
     private val operationField = text("element name, e.g. GetPrice", "soap-operation", { it.sp().operation }) { r, v -> r.sp { it.copy(operation = v.trim()) } }
     private val namespaceField = text("namespace of the operation element", "soap-namespace", { it.sp().namespace }) { r, v -> r.sp { it.copy(namespace = v.trim()) } }
     private val parameters = keyValues(KvKind.VARIABLES, "Parameter", { it.sp().parameters }) { r, rows -> r.sp { it.copy(parameters = rows) } }
     val sourceLabel = JLabel(" ").apply { name = "soap-source"; border = BorderFactory.createEmptyBorder(2, 6, 2, 6) }
-    val preview = JTextArea().apply { name = "soap-preview"; isEditable = false; font = Themes.monospace(12) }
+    val preview = Themes.newEditor(EditorSpot.SOAP_PREVIEW, readOnly = true).apply { name = "soap-preview" }
     private val formatButton = JButton("Format XML").apply { name = "soap-format"; toolTipText = "Re-indent the Body and Envelope tabs" }
 
     private val actionField = text("SOAPAction, e.g. urn:shop#GetPrice", "soap-action", { it.sp().action }) { r, v -> r.sp { it.copy(action = v) } }
@@ -61,7 +62,7 @@ class SoapPanel(controller: AppController, tab: RequestTabModel, onSave: () -> U
     private val passField = text("password, e.g. {{password}}", "soap-wss-password", { it.sp().sec().password }) { r, v -> r.sp { s -> s.sec { it.copy(password = v) } } }
     private val passType = combo(listOf("text", "digest"), "soap-wss-type", { it.sp().sec().passwordType }, { r, v -> r.sp { s -> s.sec { it.copy(passwordType = v) } } })
     private val timestamp = check("Add a wsu:Timestamp", "soap-wss-timestamp", { it.sp().sec().timestamp }) { r, v -> r.sp { s -> s.sec { it.copy(timestamp = v) } } }
-    private val soapHeaders = editor("xml", "soap-headers", { SoapEditorModel.headersText(it.sp()) }) { r, v -> r.sp { it.copy(soapHeaders = SoapEditorModel.headersOf(v)) } }
+    private val soapHeaders = editor(EditorSpot.SOAP_HEADERS, "soap-headers", { SoapEditorModel.headersText(it.sp()) }) { r, v -> r.sp { it.copy(soapHeaders = SoapEditorModel.headersOf(v)) } }
 
     private val wsdlPath = JTextField().apply { name = "soap-wsdl-path"; putClientProperty("JTextField.placeholderText", "service.wsdl (relative to the collection, or absolute)") }
     private val wsdlBrowse = JButton("Browse…")
@@ -85,7 +86,7 @@ class SoapPanel(controller: AppController, tab: RequestTabModel, onSave: () -> U
             addTab("Body", bodyEditor)
             addTab("Operation", JPanel(BorderLayout()).apply { add(form("Operation" to operationField, "Namespace" to namespaceField), BorderLayout.NORTH); add(parameters, BorderLayout.CENTER) })
             addTab("Envelope", envelopeEditor)
-            addTab("Preview", JScrollPane(preview))
+            addTab("Preview", lh.editor.EditorPane(preview))
         }
         tabs.addTab("Message", JPanel(BorderLayout()).apply {
             add(JPanel(BorderLayout()).apply { add(sourceLabel, BorderLayout.CENTER); add(row(formatButton), BorderLayout.EAST) }, BorderLayout.NORTH)
@@ -148,13 +149,13 @@ class SoapPanel(controller: AppController, tab: RequestTabModel, onSave: () -> U
         sourceLabel.text = src.label
         sourceLabel.foreground = if (src == SoapEditorModel.Source.NOTHING) Color(0xbf8700) else Themes.muted()
         val shown = SoapEditorModel.preview(s).fold({ it }, { "Cannot build the envelope: ${it.message}" })
-        if (preview.text != shown) { preview.text = shown; preview.caretPosition = 0 }
+        if (preview.getText() != shown) preview.openReadOnly(shown, lh.editor.Languages.XML)
     }
 }
 
 /** SOAP response: the XML re-indented, with the fault (if any) called out above it; then the standard viewer. */
 class SoapResponsePanel(controller: AppController, tab: RequestTabModel) : ProtoResponsePanel(controller, tab) {
-    val xml = Themes.newEditor("xml", readOnly = true).apply { name = "soap-response-xml" }
+    val xml = Themes.newEditor(EditorSpot.SOAP_RESPONSE, readOnly = true).apply { name = "soap-response-xml" }
     val status = JLabel(" ").apply { name = "soap-status"; border = BorderFactory.createEmptyBorder(2, 8, 2, 8) }
 
     init {

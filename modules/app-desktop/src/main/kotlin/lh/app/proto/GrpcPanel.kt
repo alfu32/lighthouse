@@ -2,6 +2,7 @@ package lh.app.proto
 
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import lh.app.ui.EditorSpot
 import lh.app.ui.Themes
 import lh.app.ui.collectOnEdt
 import lh.app.vm.AppController
@@ -57,7 +58,7 @@ class GrpcPanel(controller: AppController, tab: RequestTabModel, onSave: () -> U
 
     private val messageModel = DefaultListModel<String>()
     private val messageList = JList(messageModel).apply { name = "grpc-messages"; selectionMode = ListSelectionModel.SINGLE_SELECTION }
-    val messageEditor = Themes.newEditor("json").apply { name = "grpc-message" }
+    val messageEditor = Themes.newEditor(EditorSpot.GRPC_MESSAGE).apply { name = "grpc-message" }
     private val sampleButton = JButton("Generate sample").apply { name = "grpc-sample"; toolTipText = "Fill the message with every field of the request type" }
     private val addMessage = JButton("Add message").apply { name = "grpc-add-message" }
     private val removeMessage = JButton("Remove")

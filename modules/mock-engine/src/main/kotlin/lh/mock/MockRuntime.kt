@@ -81,6 +81,7 @@ class MockRuntime(
             matched = outcome.matched, route = outcome.route?.label,
             status = (r as? WireReply.Response)?.status, fault = (r as? WireReply.Fault)?.kind,
             durationMs = (System.nanoTime() - t0) / 1_000_000, note = outcome.note,
+            body = view.body.copyOf(minOf(view.body.size, LogEntry.BODY_BYTES_CAP)), contentType = view.headers.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value,
         ))
         return r
     }

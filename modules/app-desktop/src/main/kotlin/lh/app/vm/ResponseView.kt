@@ -36,6 +36,10 @@ data class ResponseView(
     val logs: List<String>,
     /** gRPC trailers (also part of [headers], which stays the merged view); empty for other protocols. */
     val trailers: List<Pair<String, String>> = emptyList(),
+    /** The body bytes held in memory (the whole body, or only the preview when [bodyFile] is set); what the Hex and Image viewers read. */
+    val bodyBytes: ByteArray = ByteArray(0),
+    /** What the body is, from its content type and bytes together: image format, binary or text, charset. */
+    val kind: lh.content.BodyKind = lh.content.BodyKind(null, binary, Charsets.UTF_8),
 ) {
     /** [headers] without the trailers. */
     val headersOnly: List<Pair<String, String>> get() = if (trailers.isEmpty()) headers else headers.dropLast(trailers.size)
@@ -47,6 +51,9 @@ object ResponseViews {
     /** Bodies above this many characters are shown truncated (FR-HTTP-09). The read-only large-text viewer copes with tens of MB. */
     const val MAX_DISPLAY_CHARS = 64_000_000
 
+    /** How much of a binary body the text viewers decode when the user asks to see it as text anyway. */
+    const val BINARY_TEXT_PREFIX = 256 * 1024
+
     /** Above this size pretty-printing switches from the strict parser to the editor's linear-time formatter (no giant object tree). */
     const val STRICT_PRETTY_MAX_CHARS = 1_000_000
 
@@ -56,14 +63,16 @@ object ResponseViews {
     fun from(response: HttpResponse, logs: List<String> = emptyList()): ResponseView {
         val contentType = response.headers.firstOrNull { it.first.equals("Content-Type", true) }?.second
         val bytes = response.body
-        val binary = looksBinary(contentType, bytes)
+        val kind = lh.content.BodySniffer.sniff(contentType, bytes)
+        val binary = kind.binary
         val language = languageOf(contentType, bytes)
         val text: String
         var truncated = response.bodyFile != null
         if (binary) {
-            text = hexDump(bytes, 512) + if (bytes.size > 512 || response.bodyFile != null) "\n… binary body, ${formatSize(response.sizeBytes)} total" else ""
+            // the text viewers show binary bodies only on request: decode a bounded prefix, the Hex viewer has the bytes
+            text = String(bytes, 0, minOf(bytes.size, BINARY_TEXT_PREFIX), kind.charset) + if (bytes.size > BINARY_TEXT_PREFIX || response.bodyFile != null) "\n… binary body, ${formatSize(response.sizeBytes)} total" else ""
         } else {
-            val decoded = String(bytes, charsetOf(contentType))
+            val decoded = String(bytes, kind.charset).removePrefix("\uFEFF")
             if (decoded.length > MAX_DISPLAY_CHARS) { text = decoded.substring(0, MAX_DISPLAY_CHARS); truncated = true } else text = decoded
         }
         val pretty = if (binary || truncated) text else prettyPrint(text, language) ?: text
@@ -71,30 +80,13 @@ object ResponseViews {
             status = response.status, statusText = response.statusText, headers = response.headers, contentType = contentType,
             language = if (binary) "plain" else language, raw = text, pretty = pretty, truncated = truncated, sizeBytes = response.sizeBytes,
             binary = binary, bodyFile = response.bodyFile, timings = response.timings, redirects = response.redirects,
-            cookies = parseSetCookies(response.headers), logs = logs, trailers = response.trailers,
+            cookies = parseSetCookies(response.headers), logs = logs, trailers = response.trailers, bodyBytes = bytes, kind = kind,
         )
     }
 
-    fun languageOf(contentType: String?, body: ByteArray = ByteArray(0)): String {
-        val ct = contentType?.lowercase().orEmpty()
-        return when {
-            "json" in ct -> "json"
-            "xml" in ct -> "xml"
-            "html" in ct -> "html"
-            "javascript" in ct || "ecmascript" in ct -> "javascript"
-            "yaml" in ct -> "yaml"
-            "graphql" in ct -> "graphql"
-            else -> {
-                val head = String(body, 0, minOf(body.size, 64), Charsets.UTF_8).trimStart()
-                when {
-                    head.startsWith("{") || head.startsWith("[") -> "json"
-                    head.startsWith("<?xml") -> "xml"
-                    head.startsWith("<!doctype html", true) || head.startsWith("<html", true) -> "html"
-                    else -> "plain"
-                }
-            }
-        }
-    }
+    /** Editor language of a body: from the content type, else sniffed from the start of [body] (see [lh.editor.Languages.forContentType]). */
+    fun languageOf(contentType: String?, body: ByteArray = ByteArray(0)): String =
+        lh.editor.Languages.forContentType(contentType, String(body, 0, minOf(body.size, 4096), Charsets.UTF_8))
 
     fun charsetOf(contentType: String?): Charset {
         val cs = contentType?.let { Regex("charset=\"?([A-Za-z0-9_.:-]+)", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }
@@ -128,21 +120,11 @@ object ResponseViews {
         prettyJson.encodeToString(JsonElement.serializer(), el)
     } catch (_: Exception) { null }
 
-    fun prettyXml(text: String): String? = try {
-        val tf = TransformerFactory.newInstance().apply {
-            setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-            runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
-            runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "") }
-        }
-        val t = tf.newTransformer().apply {
-            setOutputProperty(OutputKeys.INDENT, "yes")
-            setOutputProperty("{http://xml.apache.org/xslt}indent-amount", "2")
-            setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, if (text.trimStart().startsWith("<?xml")) "no" else "yes")
-        }
-        val out = StringWriter()
-        t.transform(StreamSource(StringReader(text)), StreamResult(out))
-        out.toString().trim()
-    } catch (_: Exception) { null }
+    /**
+     * The editor's own formatter: it keeps the prolog on its own line, long open tags as written and drops the blank
+     * whitespace lines the JDK transformer leaves behind when the input is already indented.
+     */
+    fun prettyXml(text: String): String? = lh.editor.Formatters.prettyXml(text)?.trim()
 
     fun parseSetCookies(headers: List<Pair<String, String>>): List<CookieRow> =
         headers.filter { it.first.equals("Set-Cookie", true) }.map { (_, v) ->

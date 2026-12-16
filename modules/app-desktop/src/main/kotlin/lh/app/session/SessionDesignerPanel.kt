@@ -5,6 +5,7 @@ import lh.app.proto.FrameRow
 import lh.app.proto.ProtoPanel
 import lh.app.proto.ProtoResponsePanel
 import lh.app.proto.ProtoRuns
+import lh.app.ui.EditorSpot
 import lh.app.ui.Themes
 import lh.app.ui.collectOnEdt
 import lh.app.vm.AppController
@@ -129,7 +130,7 @@ class SessionDesignerPanel(controller: AppController, tab: RequestTabModel, onSa
     val mockButton = JButton("Save as mock…").apply { name = "session-save-mock"; toolTipText = "Write a *.mock.yaml that serves this session in the server role (Mocks view, lh mock run)" }
 
     // ---- yaml tab ----
-    val yamlEditor = Themes.newEditor("yaml").apply { name = "session-yaml" }
+    val yamlEditor = Themes.newEditor(EditorSpot.SESSION_YAML).apply { name = "session-yaml" }
     val yamlStatus = JLabel(" ").apply { name = "session-yaml-status" }
     private var yamlSyncing = false
 

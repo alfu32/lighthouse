@@ -53,6 +53,9 @@ object Themes {
         editors.toList().forEach { it.setEditorFont(f) }
     }
 
+    /** Creates the editor for [spot] (language per [EditorSpot]), wired to the current theme and font. */
+    fun newEditor(spot: EditorSpot, readOnly: Boolean = false): CodeEditor = newEditor(spot.language, readOnly)
+
     /** Creates an editor wired to the current theme and font. */
     fun newEditor(language: String = "plain", readOnly: Boolean = false): CodeEditor {
         val e = CodeEditor()

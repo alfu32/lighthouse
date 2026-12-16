@@ -56,11 +56,12 @@ class SocketIoEngine : ProtocolEngine {
                 when (e) {
                     is SocketIoEvent.Connected -> send(ExecEvent.Log("info", "${if (e.reconnected) "reconnected" else "connected"} to namespace '${spec.namespace.ifBlank { "/" }}' (sid ${e.sid}, transport ${e.transport})"))
                     is SocketIoEvent.Received -> {
+                        // acknowledge before counting the event: counting may end the run and disconnect
+                        e.ackId?.let { id -> runCatching { session.ack(id) } }
                         if (listen.isEmpty() || e.name in listen) {
                             send(ExecEvent.Message(Direction.IN, buildJsonObject { put("event", e.name); put("args", e.args) }.toString().toByteArray(Charsets.UTF_8), e.atMs, mapOf("type" to "event", "event" to e.name)))
                             inbound.trySend(Unit)
                         }
-                        e.ackId?.let { id -> runCatching { session.ack(id) } }
                     }
                     is SocketIoEvent.Sent -> send(ExecEvent.Message(Direction.OUT, buildJsonObject { put("event", e.name); put("args", e.args); if (e.ackId != null) put("ack", true) }.toString().toByteArray(Charsets.UTF_8), e.atMs))
                     is SocketIoEvent.Reconnecting -> send(ExecEvent.Log("warn", "${e.reason}; reconnecting (attempt ${e.attempt} of ${e.of})"))

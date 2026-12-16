@@ -309,6 +309,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     private fun resetDocument(newLines: List<String>) {
         changeTimer.stop()
         buffer.setAll(newLines)
+        resetLineStates()
         cursors.clear()
         cursors += CaretState(BufferPosition(0, 0))
         collapsedFoldStarts.clear()
@@ -329,6 +330,8 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
 
     override fun setLanguage(languageId: String) {
         this.languageId = RegexSyntaxHighlighter.normalizeLanguage(languageId)
+        statefulLanguage = RegexSyntaxHighlighter.isStateful(this.languageId)
+        resetLineStates()
         tokenCache.clear()
         invalidateFoldsFull()
         refreshDeclarationSymbols()
@@ -1559,7 +1562,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         val start = visualRow.startColumn.coerceAtMost(line.length)
         val end = visualRow.endColumn.coerceAtMost(line.length)
         if (start >= end) return
-        val tokens = tokensFor(line, start, end)
+        val tokens = tokensFor(visualRow.lineIndex, line, start, end)
         var cursor = start
 
         fun drawSegment(segmentStart: Int, segmentEnd: Int, color: Color) {
@@ -2293,6 +2296,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         val start = splice.startLine
         val removed = splice.oldLines.size
         val inserted = splice.newLines.size
+        if (validStates > start + 1) validStates = start + 1
         val cached = rowIndexCache
         if (cached == null || removed != inserted || !sameRowCounts(cached.wrapColumns, splice)) rowIndexCache = null
         if (removed != inserted) remapCollapsed(start, removed, inserted)
@@ -2773,21 +2777,42 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
 
     private fun plainMode(): Boolean = buffer.length > limits.highlightMaxChars
 
+    // Scanner state at the start of each line (see RegexSyntaxHighlighter): only tracked for languages with multi-line constructs.
+    private var lineStates = IntArray(64)
+    private var validStates = 1 // lineStates[0] (= 0) is always valid; entries below this index are up to date
+    private var statefulLanguage = false
+
+    private fun resetLineStates() { validStates = 1; if (lineStates.isNotEmpty()) lineStates[0] = 0 }
+
+    /** Scanner state at the start of [line]; computed lazily and incrementally from the last valid line. */
+    private fun startStateOf(line: Int): Int {
+        if (!statefulLanguage || line <= 0) return 0
+        val target = line.coerceAtMost(buffer.size - 1)
+        if (target >= lineStates.size) lineStates = lineStates.copyOf(maxOf(target + 1, lineStates.size * 2))
+        while (validStates <= target) {
+            lineStates[validStates] = RegexSyntaxHighlighter.endState(languageId, buffer[validStates - 1], lineStates[validStates - 1])
+            validStates++
+        }
+        return lineStates[target]
+    }
+
     /** Tokens of [line] in line coordinates; whole-line + cached, or per-segment for very long lines. */
-    private fun tokensFor(line: String, from: Int, to: Int): List<SyntaxToken> {
+    private fun tokensFor(lineIndex: Int, line: String, from: Int, to: Int): List<SyntaxToken> {
         if (line.isEmpty() || plainMode()) return emptyList()
+        val state = startStateOf(lineIndex)
         if (line.length > limits.maxHighlightLineLength) {
             val a = from.coerceIn(0, line.length)
             val b = to.coerceIn(a, line.length)
             return RegexSyntaxHighlighter.highlightLine(
-                languageId, line.substring(a, b), declarationSymbols, semanticIdentifierColors, palette.syntax, variableHook,
+                languageId, line.substring(a, b), declarationSymbols, semanticIdentifierColors, palette.syntax, variableHook, if (a == 0) state else 0,
             ).map { SyntaxToken(it.start + a, it.endExclusive + a, it.color) }
         }
-        tokenCache[line]?.let { return it }
+        val key = if (state == 0) line else "\u0001$state\u0001$line"
+        tokenCache[key]?.let { return it }
         val tokens = RegexSyntaxHighlighter.highlightLine(
-            languageId, line, declarationSymbols, semanticIdentifierColors, palette.syntax, variableHook,
+            languageId, line, declarationSymbols, semanticIdentifierColors, palette.syntax, variableHook, state,
         )
-        tokenCache[line] = tokens
+        tokenCache[key] = tokens
         return tokens
     }
 
@@ -3003,6 +3028,41 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
 
     /** Number of fold regions found so far (background computation may still be running for huge docs). */
     fun foldCount(): Int = foldRanges().size
+
+    /** All fold regions (0-based lines), for tests and hosts. */
+    fun foldRegions(): List<FoldRange> = foldRanges()
+
+    /**
+     * Where the fold marker of 0-based [line] is drawn, in this component's coordinates (centre of the marker); null when the line
+     * starts no fold or is not on screen. For tests that click the gutter with real input.
+     */
+    fun foldMarkerPoint(line: Int): Point? {
+        if (foldRangeStartingAt(line) == null) return null
+        val metrics = editorMetrics()
+        val lineHeight = metrics.height.coerceAtLeast(1)
+        val charWidth = cellWidth()
+        val gutter = gutterWidth(metrics, charWidth)
+        val rows = visualRows(metrics, charWidth, gutter)
+        val idx = rows.indexOfFirst { it.lineIndex == line && it.startColumn == 0 }
+        if (idx < scrollVisualRow || idx < 0) return null
+        val label = (line + 1).toString().padStart((lines.size + 1).toString().length)
+        val markerWidth = max(metrics.stringWidth("+"), metrics.stringWidth("-"))
+        val y = pinnedHeaderHeight(metrics) + (idx - scrollVisualRow) * lineHeight + lineHeight / 2
+        return if (y >= height) null else Point(foldMarkerX(label, metrics, charWidth) + markerWidth / 2, y)
+    }
+
+    /** Start lines of the regions that are currently collapsed. */
+    fun collapsedFoldLines(): Set<Int> = collapsedFoldStarts.toSet()
+
+    /** True for viewers (and editors switched to read-only). */
+    val isReadOnlyEditor: Boolean get() = readOnly
+
+    /** The canonical id of the language in use. */
+    val language: String get() = languageId
+
+    /** Syntax tokens of 0-based [line] exactly as painted (with the multi-line state carried from the lines above). */
+    fun lineTokens(line: Int): List<SyntaxToken> =
+        if (line !in 0 until buffer.size) emptyList() else tokensFor(line, buffer[line], 0, buffer[line].length)
 
     /** Pretty-print the document if the language is JSON or XML/HTML. One undo step. Returns false if not applicable/invalid. */
     fun prettyPrint(): Boolean {

@@ -157,7 +157,7 @@ class InheritedVarsPanel : JPanel(BorderLayout()) {
 class InheritedScriptsPanel : JPanel(BorderLayout()) {
     private val model = DefaultListModel<InheritedScript>()
     private val list = JList(model).apply { selectionMode = ListSelectionModel.SINGLE_SELECTION }
-    private val viewer = Themes.newEditor("javascript", readOnly = true)
+    private val viewer = Themes.newEditor(EditorSpot.INHERITED_SCRIPT, readOnly = true)
     private val empty = JLabel("No scripts are inherited from the collection or its folders.", JLabel.CENTER)
     private val body = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, JScrollPane(list), viewer).apply { resizeWeight = 0.35; border = null }
     private val cards = JPanel(java.awt.CardLayout())

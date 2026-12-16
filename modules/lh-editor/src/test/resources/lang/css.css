@@ -1,0 +1,4 @@
+/* c */
+@media (max-width: 600px) {
+  .a > #b:hover { color: #fff; margin: 0 10px !important; background: url("x.png"); }
+}

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"
+    xmlns:a="urn:a">
+  <!-- a comment
+       over two lines -->
+  <soap:Body>
+    <a:Get id="1" kind='x'>
+      <a:name>Tom &amp; Jerry</a:name>
+      <empty/>
+      <![CDATA[ <not-a-tag> ]]>
+      <script><![CDATA[
+        if (a < b) {}
+      ]]></script>
+    </a:Get>
+  </soap:Body>
+</soap:Envelope>

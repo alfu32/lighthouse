@@ -1,0 +1,8 @@
+{
+  // a line comment
+  "name": "x", /* inline */
+  'single': 1,
+  /* multi
+     line */
+  "n": [1, 2]
+}

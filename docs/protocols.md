@@ -528,6 +528,35 @@ assertions:
 - TLS (`mqtts://`, `wss://`) follows the same trust settings as every other protocol. Collection headers and auth apply
   only to the WebSocket upgrade of `ws://` and `wss://` brokers.
 
+## Viewing a response body: text, hex, image
+
+The Body tab of the response (and the same panel in the Runner results, the mock request log, the Request tab's body of an
+upload and the frame lists of WebSocket, SSE, MQTT, Socket.IO and raw sockets) offers the viewers that apply to the bytes:
+**Pretty**, **Raw**, **Hex** and **Image**. The first one is chosen from the content type and the bytes together:
+a recognised image signature opens **Image**, a body that is not text in its charset (a `text/plain` that is not valid UTF-8,
+random bytes labelled `application/octet-stream`) opens **Hex**, and JSON labelled `application/octet-stream` opens **Pretty**.
+Your explicit choice is remembered per kind of body (image, binary, JSON, XML, ...) for the session; the viewer never switches
+by itself while you look at a response. Pretty and Raw of a binary body first show "Binary content, N bytes" with **Show anyway**.
+
+- **Hex.** Offset, 16 bytes per row in two groups of 8 (8 or 32 in the selector), ASCII column. Drag or shift-click to select
+  in either column, double-click a byte for its row, Ctrl+A for everything. Ctrl+C copies the selection as hex; the context
+  menu also copies text, base64 and a C array (selections above 8 MiB are refused). Ctrl+G goes to an offset (`0x1F40` or
+  decimal), Ctrl+F finds hex bytes (`DE AD BE EF`) or text (UTF-8 or Latin-1) in a background search with **Cancel**; F3 repeats.
+  The strip under the view shows the size, the selection and the number under it as int8/uint8, int16, int32, int64, float and
+  double, little- and big-endian. Only the visible rows are read, so a body of any size scrolls smoothly; a body that was spilled
+  to disk is read from the file in 64 KB windows, never loaded whole.
+- **Image.** PNG, JPEG, GIF (animated GIFs show the first frame, the info line says so), BMP, WBMP, TIFF, ICO (embedded PNG and
+  24/32-bit icons) and SVG. WebP, AVIF and HEIC have no built-in decoder: the viewer says so and offers Hex and Save. It fits
+  the picture to the window (**Fit**), zooms with the buttons, Ctrl+wheel and Ctrl+`=`/`-`/`0` (0 is 100%), pans by dragging,
+  draws a checkerboard behind transparency, shows pixels crisp above 400%, and **Copy image** / **Save...** are in the bar.
+  The info line gives format, size in pixels, colour depth and file size. Decoding is off the UI thread; an image above
+  100 megapixels is refused (decompression bomb guard), above 16 megapixels it is decoded subsampled, and a corrupt or truncated
+  file gives a message, never an error dialog. SVG is drawn with every external reference denied: no files, no network, no
+  scripts, and a document that declares XML entities is not rendered (use Raw).
+
+![hex viewer](../modules/app-desktop/docs/response-hex.png)
+![image viewer](../modules/app-desktop/docs/response-image.png)
+
 ## What was actually sent
 
 The request you edit is the app's intent. The wire request also has headers the engine adds (`Host`, `Content-Length`,

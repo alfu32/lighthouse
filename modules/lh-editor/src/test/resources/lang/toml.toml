@@ -1,0 +1,14 @@
+# comment
+title = "TOML"
+[owner]
+name = "Tom"
+dob = 1979-05-27T07:32:00Z
+[[products]]
+sku = 738594937
+text = """
+multi "line"
+string"""
+list = [
+  1, 2,
+]
+ok = true

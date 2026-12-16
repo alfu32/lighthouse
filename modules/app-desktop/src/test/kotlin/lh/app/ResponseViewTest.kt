@@ -49,11 +49,20 @@ class ResponseViewTest {
     }
 
     @Test
-    fun binaryBodiesAreShownAsHexDump() {
-        val v = ResponseViews.from(response(byteArrayOf(0, 1, 2, 3, 0x7f, 0), "application/octet-stream"))
+    fun binaryBodiesAreMarkedBinaryKeepTheirBytesAndPreferTheHexViewer() {
+        val bytes = byteArrayOf(0, 1, 2, 3, 0x7f, 0)
+        val v = ResponseViews.from(response(bytes, "application/octet-stream"))
         assertTrue(v.binary)
-        assertTrue(v.raw.startsWith("00000000"))
+        assertEquals(lh.content.Viewer.HEX, v.kind.preferred)
+        assertTrue(bytes.contentEquals(v.bodyBytes))
         assertEquals("plain", v.language)
+    }
+
+    @Test
+    fun octetStreamJsonIsText() {
+        val v = ResponseViews.from(response("""{"a":1}""".toByteArray(), "application/octet-stream"))
+        assertTrue(!v.binary)
+        assertEquals("json", v.language)
     }
 
     @Test

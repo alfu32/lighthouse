@@ -174,7 +174,7 @@ class OAuthTokenPanel(private val controller: AppController, val model: OAuthTab
     private val cancelBtn = JButton("Cancel")
     private var lastViews: Any? = null
     private var lastTrace: String? = null
-    private val trace = Themes.newEditor("plain", readOnly = true)
+    private val trace = Themes.newEditor(EditorSpot.OAUTH_TRACE, readOnly = true)
     /** Trust card when the token or discovery call failed on the server's certificate. */
     val tlsHost = TlsFailureHost(controller)
 
@@ -228,7 +228,7 @@ class OAuthTokenPanel(private val controller: AppController, val model: OAuthTab
                     add(JPanel(FlowLayout(FlowLayout.LEFT)).apply { add(JButton("Copy token").apply { addActionListener { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(v.raw), null) } }) }, BorderLayout.SOUTH)
                 })
             }
-            if (s.trace.isNotEmpty()) { trace.openReadOnly(s.trace, "plain"); tokens.addTab("Flow trace", trace) }
+            if (s.trace.isNotEmpty()) { trace.openReadOnly(s.trace, lh.editor.Languages.HTTP); tokens.addTab("Flow trace", trace) }
             if (sel in 0 until tokens.tabCount) tokens.selectedIndex = sel
         }
     }

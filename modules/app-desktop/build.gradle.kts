@@ -30,6 +30,7 @@ dependencies {
     implementation(projects.protoMcp)
     implementation(projects.protoAi)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.jsvg)               // SVG response bodies, loaded with every external resource denied
     implementation("com.formdev:flatlaf:3.7.2")
     implementation("com.formdev:flatlaf-fonts-jetbrains-mono:2.304")   // JetBrains Mono, SIL OFL 1.1: the default code font
     testImplementation(libs.okhttp.mockwebserver3)
@@ -67,7 +68,7 @@ tasks.register<Test>("guiTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     systemProperty("lh.gui.test", "true")
-    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.SentRequestGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest"); includeTestsMatching("lh.app.CollectionTreeGuiTest"); includeTestsMatching("lh.app.EditorMenusGuiTest"); includeTestsMatching("lh.app.FolderBaseUrlGuiTest"); includeTestsMatching("lh.app.EditorFontGuiTest"); includeTestsMatching("lh.app.TitleBarGuiTest") }
+    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.SentRequestGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest"); includeTestsMatching("lh.app.CollectionTreeGuiTest"); includeTestsMatching("lh.app.EditorMenusGuiTest"); includeTestsMatching("lh.app.FolderBaseUrlGuiTest"); includeTestsMatching("lh.app.EditorFontGuiTest"); includeTestsMatching("lh.app.TitleBarGuiTest"); includeTestsMatching("lh.app.BodyViewerGuiTest"); includeTestsMatching("lh.app.EditorLanguagesGuiTest") }
     useJUnitPlatform()
 }
 
@@ -162,4 +163,27 @@ tasks.register<JavaExec>("titleBarShots") {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     val dir = layout.projectDirectory.dir("docs").asFile.absolutePath
     args(providers.gradleProperty("shot.light").orElse("$dir/title-bar.png").get(), providers.gradleProperty("shot.dark").orElse("$dir/title-bar-dark.png").get(), providers.gradleProperty("shot.width").orElse("1180").get(), providers.gradleProperty("shot.mode").orElse("combined").get())
+}
+
+// Renders the response body's Hex and Image viewers, light and dark: docs/response-hex.png, response-image.png (+ -dark)
+//   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:bodyShots
+tasks.register<JavaExec>("bodyShots") {
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = testRuntime
+    mainClass.set("lh.app.BodyViewerScreenshotKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    val dir = layout.projectDirectory.dir("docs").asFile.absolutePath
+    args("$dir/response-hex.png", "$dir/response-image.png", "$dir/response-hex-dark.png", "$dir/response-image-dark.png")
+}
+
+// Renders YAML / XML folded and unfolded, an HTTP message and code snippets: docs/lang-yaml-fold.png, lang-xml-fold.png, lang-http.png, lang-snippet.png
+//   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:languageShots
+tasks.register<JavaExec>("languageShots") {
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = testRuntime
+    mainClass.set("lh.app.LanguageScreenshotKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    args(layout.projectDirectory.dir("docs").asFile.absolutePath, providers.gradleProperty("shot.theme").orElse("light").get())
 }

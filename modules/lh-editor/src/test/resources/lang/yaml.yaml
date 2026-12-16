@@ -1,0 +1,29 @@
+# header comment
+name: Lighthouse
+version: 1.2
+enabled: true
+description: it's not a "string" # trailing comment
+items:
+- id: 1
+  title: first
+- id: 2
+  title: second
+servers:
+  - host: a.example.com
+    ports: [80, 443]
+  - host: b.example.com
+    meta: {k: v,
+           z: 1}
+script: |
+  echo "hello: world"
+  # not a comment
+  exit 0
+folded: >-
+  some folded
+  text
+after: done
+anchor: &base
+  x: 1
+ref: *base
+---
+second: doc

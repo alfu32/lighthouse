@@ -24,7 +24,13 @@ data class LogEntry(
     val fault: FaultKind?,
     val durationMs: Long,
     val note: String? = null,
-)
+    /** The first [BODY_BYTES_CAP] bytes of the request body (for the hex and image viewers; [bodyPreview] is the text form). */
+    val body: ByteArray = ByteArray(0),
+    /** The request's Content-Type header, if it sent one. */
+    val contentType: String? = null,
+) {
+    companion object { const val BODY_BYTES_CAP = 64 * 1024 }
+}
 
 /** Bounded request log (FR-MOCK-07): a snapshot [entries] plus a live [events] stream. */
 class RequestLog(val capacity: Int = 1000) {

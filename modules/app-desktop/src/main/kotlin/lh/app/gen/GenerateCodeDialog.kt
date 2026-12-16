@@ -50,7 +50,7 @@ class GenerateCodeDialog(
     // ---- snippet ----
     val targetBox = JComboBox(model.snippetTargets(tab).toTypedArray())
     val includeSecrets = JCheckBox("Include secret values").apply { toolTipText = "Off: secrets stay as {{placeholders}} so the snippet is safe to share" }
-    val preview = lh.editor.EditorPane(Themes.newEditor("plain", readOnly = true))
+    val preview = lh.editor.EditorPane(Themes.newEditor(lh.app.ui.EditorSpot.CODEGEN_PREVIEW, readOnly = true))
     val snippetNote = JLabel(" ").apply { foreground = Themes.muted() }
     val copyButton = JButton("Copy")
 
@@ -108,14 +108,8 @@ class GenerateCodeDialog(
             if (includeSecrets.isSelected) " · secret values are inlined: do not share this text" else " · secrets stay as placeholders"
     }
 
-    private fun editorLanguage(l: String): String = when (l.lowercase()) {
-        "bash", "sh", "shell", "powershell" -> "shell"
-        "js", "node" -> "javascript"
-        "ts" -> "typescript"
-        "py" -> "python"
-        "" -> "plain"
-        else -> l.lowercase()
-    }
+    /** The editor language of a generator target's `language:` (every codegen target resolves to a registered profile). */
+    private fun editorLanguage(l: String): String = lh.app.ui.CodegenLanguages.editorLanguage(l)
 
     private fun projectPanel() = JPanel(BorderLayout(0, 8)).apply {
         border = BorderFactory.createEmptyBorder(8, 10, 8, 10)

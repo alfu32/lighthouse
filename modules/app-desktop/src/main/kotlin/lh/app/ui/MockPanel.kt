@@ -30,7 +30,9 @@ class MockPanel(private val controller: AppController, private val model: MockMo
     private val mocksTable = JTable(mocksModel).apply { rowHeight = 24; selectionModel.selectionMode = ListSelectionModel.SINGLE_SELECTION }
     private val logModel = LogTableModel()
     private val logTable = JTable(logModel).apply { rowHeight = 22; selectionModel.selectionMode = ListSelectionModel.SINGLE_SELECTION }
-    private val logDetail = JTextArea().apply { isEditable = false; font = Themes.monospace(12) }
+    private val logDetail = Themes.newEditor(EditorSpot.MOCK_LOG_REQUEST, readOnly = true).apply { name = "mock-log-detail" }
+    private val logBody = BodyViewer().apply { name = "mock-log-body" }
+    private val logTabs = javax.swing.JTabbedPane().apply { name = "mock-log-tabs" }
     private val startBtn = JButton("Start")
     private val stopBtn = JButton("Stop")
     private val stopAllBtn = JButton("Stop all")
@@ -54,7 +56,7 @@ class MockPanel(private val controller: AppController, private val model: MockMo
         val top = JScrollPane(mocksTable).apply { preferredSize = java.awt.Dimension(600, 130) }
         val logs = JPanel(BorderLayout(0, 4)).apply {
             add(JPanel(BorderLayout()).apply { add(JLabel("Request log").apply { font = font.deriveFont(Font.BOLD) }, BorderLayout.WEST); add(clearBtn, BorderLayout.EAST) }, BorderLayout.NORTH)
-            add(JSplitPane(JSplitPane.VERTICAL_SPLIT, JScrollPane(logTable), JScrollPane(logDetail)).apply { border = null; resizeWeight = 0.7; dividerLocation = 240 }, BorderLayout.CENTER)
+            add(JSplitPane(JSplitPane.VERTICAL_SPLIT, JScrollPane(logTable), logTabs.apply { addTab("Request", lh.editor.EditorPane(logDetail)); addTab("Body", logBody) }).apply { border = null; resizeWeight = 0.7; dividerLocation = 240 }, BorderLayout.CENTER)
         }
         add(javax.swing.JTabbedPane().apply {
             addTab("Mock servers", JSplitPane(JSplitPane.VERTICAL_SPLIT, top, logs).apply { border = null; resizeWeight = 0.0; dividerLocation = 150 })
@@ -120,16 +122,20 @@ class MockPanel(private val controller: AppController, private val model: MockMo
 
     private fun showEntry() {
         val e = logModel.rows.getOrNull(logTable.selectedRow)
-        logDetail.text = e?.let { x ->
+        // laid out as an HTTP message (the editor highlights it as one); the route facts are comment lines
+        logDetail.openReadOnly(e?.let { x ->
             buildString {
                 append("${x.method} ${x.path}${if (x.query.isNotEmpty()) "?${x.query}" else ""}\n")
-                append("route: ${x.route ?: "(no route matched)"}   status: ${x.status ?: "—"}   ${x.durationMs} ms" + (x.fault?.let { "   fault: $it" } ?: "") + "\n")
-                x.note?.let { append("note: $it\n") }
+                append("# route: ${x.route ?: "(no route matched)"}   status: ${x.status ?: "—"}   ${x.durationMs} ms" + (x.fault?.let { "   fault: $it" } ?: "") + "\n")
+                x.note?.let { append("# note: $it\n") }
                 append("\n"); x.headers.forEach { (k, v) -> append("$k: $v\n") }
                 if (x.bodyPreview.isNotEmpty()) append("\n").append(x.bodyPreview).append(if (x.bodySize > x.bodyPreview.length) "\n… ${x.bodySize} bytes total" else "")
             }
-        }.orEmpty()
-        logDetail.caretPosition = 0
+        }.orEmpty(), lh.editor.Languages.HTTP)
+        // the body in the shared viewer: hex for binary uploads, image for pictures (the log keeps the first 64 KB)
+        val body = e?.takeIf { it.bodySize > 0 }
+        logBody.show(body?.let { BodyContent.ofBytes(it.body, it.contentType, it.bodySize.toLong()) })
+        logTabs.setTitleAt(1, if (body == null) "Body" else if (body.bodySize > body.body.size) "Body (first ${body.body.size} of ${body.bodySize} bytes)" else "Body (${body.bodySize} bytes)")
     }
 
     fun dispose() { timer?.stop(); model.close(); idpPanel.dispose() }

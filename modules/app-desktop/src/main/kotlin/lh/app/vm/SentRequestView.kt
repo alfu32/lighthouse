@@ -71,6 +71,14 @@ class SentRequestView(
             ?: "<${q.bodySize} bytes of binary data>"
     }
 
+    /** The request body of the displayed hop (the last one when all are shown) as bytes, its Content-Type and its full size; null when it had none. */
+    fun requestBody(): Triple<ByteArray, String?, Long>? {
+        if (!sent) return null
+        val q = shown(exchanges[(if (selected == ALL) exchanges.lastIndex else selected).coerceIn(exchanges.indices)]).request
+        if (q.bodySize == 0L) return null
+        return Triple(q.body, q.headers.firstOrNull { it.first.equals("Content-Type", true) }?.second, q.bodySize)
+    }
+
     private fun responseHead(r: ReceivedHead): String = buildString {
         append("${r.httpVersion} ${r.status} ${r.statusText}".trimEnd()); append("\n")
         r.headers.forEach { (k, v) -> append("$k: $v\n") }

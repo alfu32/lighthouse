@@ -93,7 +93,7 @@ class SoapSocketIoMqttGuiTest {
                     assertEquals("Sending the Body tab wrapped in an envelope", w.label("soap-source"))
                     var shown = ""; w.edt { shown = panel.bodyEditor.getText(); }
                     assertTrue("<m:item>" in shown, shown)
-                    var preview = ""; w.edt { preview = panel.preview.text }
+                    var preview = ""; w.edt { preview = panel.preview.getText() }
                     assertTrue("<soap:Body>" in preview && "<m:GetPrice" in preview, preview)
 
                     assertTrue(w.run() is ResponseState.Done, w.tab.response.value.toString())

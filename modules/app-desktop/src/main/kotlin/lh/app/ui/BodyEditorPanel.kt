@@ -3,6 +3,7 @@ package lh.app.ui
 import lh.app.vm.BodyKinds
 import lh.app.vm.InheritedBody
 import lh.app.vm.InheritedView
+import lh.editor.Languages
 import lh.model.Body
 import lh.model.KeyValue
 import lh.model.MultipartPart
@@ -37,7 +38,7 @@ class BodyEditorPanel(
 
     val typeBox = JComboBox((listOfNotNull(unsetLabel) + BodyKinds.labels).toTypedArray())
     /** The text editor; exposed so hosts can install variable hooks and diagnostics. */
-    val editor = Themes.newEditor("json")
+    val editor = Themes.newEditor(EditorSpot.REQUEST_BODY)
     private val formTable = KeyValueTable(keyHeader = "Field")
     private val multipartTable = KeyValueTable(keyHeader = "Part", valueHeader = "Value  (prefix @ to attach a file path)")
     private val binaryField = JTextField()
@@ -48,7 +49,7 @@ class BodyEditorPanel(
 
     private val noneLabel = JLabel(noneMessage, JLabel.CENTER)
     private val inheritedNote = JLabel(" ").apply { border = BorderFactory.createEmptyBorder(6, 8, 6, 8) }
-    private val inheritedEditor = Themes.newEditor("json", readOnly = true)
+    private val inheritedEditor = Themes.newEditor(EditorSpot.REQUEST_BODY_INHERITED, readOnly = true)
     private val nonePanel = JPanel(CardLayout()).apply {
         add(noneLabel, "empty")
         add(JPanel(BorderLayout()).apply { add(inheritedNote, BorderLayout.NORTH); add(inheritedEditor, BorderLayout.CENTER) }, "inherited")
@@ -107,7 +108,7 @@ class BodyEditorPanel(
             })
             when (b) {
                 is Body.Text -> {
-                    editor.setLanguage(when (index) { 1 -> "json"; 2 -> "xml"; else -> "plain" })
+                    editor.setLanguage(Languages.forContentType(b.contentType, b.content))
                     if (editor.getText() != b.content) editor.setText(b.content)
                 }
                 is Body.Form -> formTable.setRows(b.fields)
@@ -143,11 +144,11 @@ class BodyEditorPanel(
 
     /** Text form of a body for the read-only preview. */
     private fun describe(b: Body): Pair<String, String> = when (b) {
-        Body.None -> "" to "plain"
-        is Body.Text -> b.content to (if ("json" in b.contentType.lowercase()) "json" else if ("xml" in b.contentType.lowercase()) "xml" else "plain")
-        is Body.Form -> b.fields.joinToString("\n") { "${if (it.enabled) "" else "# "}${it.key}=${it.value}" } to "plain"
-        is Body.Multipart -> b.parts.joinToString("\n") { "${it.name} = ${it.filePath?.let { p -> "@$p" } ?: it.value.orEmpty()}" } to "plain"
-        is Body.File -> "file: ${b.path}" to "plain"
+        Body.None -> "" to Languages.PLAIN
+        is Body.Text -> b.content to Languages.forContentType(b.contentType, b.content)
+        is Body.Form -> b.fields.joinToString("\n") { "${if (it.enabled) "" else "# "}${it.key}=${it.value}" } to Languages.PROPERTIES
+        is Body.Multipart -> b.parts.joinToString("\n") { "${it.name} = ${it.filePath?.let { p -> "@$p" } ?: it.value.orEmpty()}" } to Languages.PROPERTIES
+        is Body.File -> "file: ${b.path}" to Languages.PLAIN
     }
 
     private fun chooseFile(): String? {

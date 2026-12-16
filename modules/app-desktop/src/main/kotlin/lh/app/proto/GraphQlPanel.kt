@@ -1,5 +1,6 @@
 package lh.app.proto
 
+import lh.app.ui.EditorSpot
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import lh.app.ui.Themes
@@ -51,8 +52,8 @@ class GraphQlPanel(controller: AppController, tab: RequestTabModel, onSave: () -
     val model = GraphQlModel(tab, controller.scope, resolver)
 
     private val urlField = text("GraphQL endpoint, e.g. {{baseUrl}}/graphql", "gql-url", { it.gql().url }) { r, v -> r.gql { it.copy(url = v) } }
-    val queryEditor = editor("graphql", "gql-query", { it.gql().query }) { r, v -> r.gql { it.copy(query = v) } }
-    private val variablesEditor = editor("json", "gql-variables", { it.gql().variables }) { r, v -> r.gql { it.copy(variables = v.ifBlank { "{}" }) } }
+    val queryEditor = editor(EditorSpot.GRAPHQL_QUERY, "gql-query", { it.gql().query }) { r, v -> r.gql { it.copy(query = v) } }
+    private val variablesEditor = editor(EditorSpot.GRAPHQL_VARIABLES, "gql-variables", { it.gql().variables }) { r, v -> r.gql { it.copy(variables = v.ifBlank { "{}" }) } }
     private val operationBox = JComboBox<String>().apply { name = "gql-operation"; toolTipText = "Operation to run when the document defines several" }
     private val operationLabel = JLabel("Operation:")
     private val transportBox = combo(listOf("graphql-transport-ws", "graphql-ws", "sse"), "gql-transport", { it.gql().subscriptionTransport }, { r, v -> r.gql { it.copy(subscriptionTransport = v) } }, editable = true)

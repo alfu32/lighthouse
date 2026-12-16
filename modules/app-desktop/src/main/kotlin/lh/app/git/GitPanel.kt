@@ -102,7 +102,7 @@ class GitPanel(private val controller: AppController, private val git: GitModel)
     private val fieldsCards = CardLayout()
     private val fieldsHolder = JPanel(fieldsCards)
     private val fieldsNote = JLabel(" ").apply { foreground = Themes.muted(); border = BorderFactory.createEmptyBorder(2, 4, 2, 4) }
-    private val diffPane = JTextPane().apply { isEditable = false; font = Themes.monospace(12) }
+    private val diffPane = Themes.newEditor(lh.app.ui.EditorSpot.GIT_DIFF, readOnly = true).apply { name = "git-diff" }
     private val fileHistory = DefaultListModel<CommitInfo>()
     private val branchLog = DefaultListModel<CommitInfo>()
     private val resolveBar = JPanel(FlowLayout(FlowLayout.LEFT, 6, 2))
@@ -209,7 +209,7 @@ class GitPanel(private val controller: AppController, private val git: GitModel)
         }
         resolveBar.apply { add(oursBtn); add(theirsBtn); add(mergeFieldsBtn); add(abortBtn); isVisible = false }
         tabs.addTab("Changes by field", fieldsTab)
-        tabs.addTab("Text diff", JScrollPane(diffPane))
+        tabs.addTab("Text diff", lh.editor.EditorPane(diffPane))
         tabs.addTab("File history", JScrollPane(historyList(fileHistory)))
         tabs.addTab("Branch log", JScrollPane(historyList(branchLog)))
         tabs.name = "git-tabs"
@@ -347,7 +347,7 @@ class GitPanel(private val controller: AppController, private val git: GitModel)
 
     private fun renderSelection(sel: GitSelection?) {
         fileHistory.clear()
-        if (sel == null) { fieldsModel.set(emptyList()); diffPane.text = ""; fieldsNote.text = " "; resolveBar.isVisible = false; fieldsCards.show(fieldsHolder, "fields"); return }
+        if (sel == null) { fieldsModel.set(emptyList()); setDiffText(""); fieldsNote.text = " "; resolveBar.isVisible = false; fieldsCards.show(fieldsHolder, "fields"); return }
         sel.history.forEach(fileHistory::addElement)
         resolveBar.isVisible = sel.conflicted
         if (sel.conflicted) {
@@ -365,17 +365,7 @@ class GitPanel(private val controller: AppController, private val git: GitModel)
         setDiffText(sel.text)
     }
 
-    private fun setDiffText(text: String) {
-        val doc = diffPane.styledDocument
-        doc.remove(0, doc.length)
-        fun attr(c: Color?) = SimpleAttributeSet().also { if (c != null) StyleConstants.setForeground(it, c) }
-        val add = attr(kindColor(ChangeKind.ADDED)); val del = attr(kindColor(ChangeKind.DELETED)); val hunk = attr(Color(0x4A, 0x7F, 0xD0)); val plain = attr(null)
-        text.lineSequence().forEach { l ->
-            val a = when { l.startsWith("+++") || l.startsWith("---") || l.startsWith("diff ") || l.startsWith("index ") -> hunk; l.startsWith("@@") -> hunk; l.startsWith("+") -> add; l.startsWith("-") -> del; else -> plain }
-            doc.insertString(doc.length, l + "\n", a)
-        }
-        diffPane.caretPosition = 0
-    }
+    private fun setDiffText(text: String) = diffPane.openReadOnly(text, lh.editor.Languages.DIFF)
 
     private fun updateButtons() {
         val s = git.state.value

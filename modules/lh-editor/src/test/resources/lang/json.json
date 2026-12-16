@@ -1,0 +1,11 @@
+{
+  "name": "Lighthouse",
+  "version": 3,
+  "ratio": -1.5e3,
+  "active": true,
+  "tags": ["a", "b"],
+  "nested": {
+    "url": "http://example.com/{{path}}",
+    "none": null
+  }
+}

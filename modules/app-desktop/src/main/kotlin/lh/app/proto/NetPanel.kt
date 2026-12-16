@@ -1,5 +1,6 @@
 package lh.app.proto
 
+import lh.app.ui.EditorSpot
 import lh.app.ui.Themes
 import lh.app.ui.collectOnEdt
 import lh.app.vm.AppController
@@ -37,7 +38,7 @@ class NetPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
     private val portField = text("port, or {{port}}", "net-port", { it.sock().port.takeIf { p -> p.isNotBlank() && p != "0" }.orEmpty() }, { r, v -> r.sock { it.copy(port = v.trim().ifEmpty { "0" }) } }).apply { columns = 8 }
 
     private val encodingBox = combo(NetViews.encodings, "net-encoding", { it.sock().payloadEncoding.lowercase() }, { r, v -> r.sock { it.copy(payloadEncoding = v) } })
-    val payloadEditor = editor("plain", "net-payload", { it.sock().payload }) { r, v -> r.sock { it.copy(payload = v) } }
+    val payloadEditor = editor(EditorSpot.NET_PAYLOAD, "net-payload", { it.sock().payload }) { r, v -> r.sock { it.copy(payload = v) } }
     val helpButton = JButton("?").apply { name = "net-template-help"; toolTipText = "Payload encodings and the @{...} template helpers" }
     val payloadInfo = JLabel(" ").apply { name = "net-payload-info"; foreground = Themes.muted() }
 
@@ -179,14 +180,14 @@ class NetPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
 
 /** Socket response side: hexdump (hex + ASCII) and text of what was received, the transcript with directions, then the standard viewer (byte assertions under Tests). */
 class NetResponsePanel(controller: AppController, tab: RequestTabModel) : ProtoResponsePanel(controller, tab) {
-    val hex = JTextArea().apply { name = "net-hexdump"; isEditable = false; font = Themes.monospace(12) }
+    val hex = lh.app.ui.HexView().apply { name = "net-hexdump" }
     val text = JTextArea().apply { name = "net-text"; isEditable = false; font = Themes.monospace(12) }
     val transcript = JTextArea().apply { name = "net-transcript"; isEditable = false; font = Themes.monospace(12) }
     val frames = FrameListView()
     val status = JLabel(" ").apply { name = "net-status"; border = BorderFactory.createEmptyBorder(2, 8, 2, 8) }
 
     init {
-        views.addTab("Hexdump", JScrollPane(hex))
+        views.addTab("Hexdump", hex)
         views.addTab("Text", JScrollPane(text))
         views.addTab("Transcript", JScrollPane(transcript))
         views.addTab("Frames", frames)
@@ -196,7 +197,7 @@ class NetResponsePanel(controller: AppController, tab: RequestTabModel) : ProtoR
         tab.live.collectOnEdt(controller.scope) { l ->
             val rows = l.map { FrameRow.of(it) }
             val received = NetViews.received(rows)
-            hex.text = NetViews.hexdump(received); hex.caretPosition = 0
+            hex.show(received)
             text.text = NetViews.text(received); text.caretPosition = 0
             transcript.text = NetViews.transcript(rows); transcript.caretPosition = 0
             frames.setRows(rows)

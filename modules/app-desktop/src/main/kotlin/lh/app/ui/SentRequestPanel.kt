@@ -18,7 +18,7 @@ import javax.swing.JToggleButton
  */
 class SentRequestPanel : JPanel(BorderLayout()) {
     private var view = SentRequestView(emptyList())
-    private val pane = lh.editor.EditorPane(Themes.newEditor("plain", readOnly = true))
+    private val pane = lh.editor.EditorPane(Themes.newEditor(EditorSpot.SENT_REQUEST, readOnly = true))
     private val editor = pane.editor
     private val hops = JComboBox<String>().apply { name = "sent-hops"; toolTipText = "Redirect hops and challenge rounds" }
     private val reveal = JToggleButton("Reveal secrets").apply { name = "sent-reveal"; toolTipText = "Show the values the app masks (secret variables, Authorization, cookies). Off for every new response." }
@@ -26,6 +26,9 @@ class SentRequestPanel : JPanel(BorderLayout()) {
     private val curl = JButton("Copy as curl").apply { name = "sent-curl"; toolTipText = "A curl command with the values that were sent" }
     private val note = JLabel(" ")
     private var updating = false
+    /** Binary and image request bodies (uploads) open in the shared viewer below the wire text, which only shows `<N bytes of binary data>`. */
+    val bodyViewer = BodyViewer().apply { name = "sent-body-viewer"; preferredSize = java.awt.Dimension(200, 230) }
+    private val bodyBox = JPanel(BorderLayout()).apply { name = "sent-body-box"; isVisible = false; add(JLabel(" Request body").apply { font = font.deriveFont(java.awt.Font.BOLD) }, BorderLayout.NORTH); add(bodyViewer, BorderLayout.CENTER) }
 
     /** The text currently shown in the editor (for tests and for Copy). */
     val shownText: String get() = editor.getText()
@@ -36,6 +39,7 @@ class SentRequestPanel : JPanel(BorderLayout()) {
         val bar = JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply { add(hops); add(copy); add(curl); add(reveal); add(note) }
         add(bar, BorderLayout.NORTH)
         add(pane, BorderLayout.CENTER)
+        add(bodyBox, BorderLayout.SOUTH)
         hops.addActionListener { if (!updating) { view.selected = if (hops.selectedIndex == hops.itemCount - 1 && view.hops > 1) SentRequestView.ALL else hops.selectedIndex; refresh() } }
         reveal.addActionListener { view.reveal = reveal.isSelected; refresh() }
         copy.addActionListener { clip(shownText) }
@@ -61,7 +65,11 @@ class SentRequestPanel : JPanel(BorderLayout()) {
     }
 
     private fun refresh() {
-        editor.openReadOnly(view.text(), "plain")
+        editor.openReadOnly(view.text(), lh.editor.Languages.HTTP)
+        val body = view.requestBody()
+        val content = body?.let { BodyContent.ofBytes(it.first, it.second, it.third) }?.takeIf { it.kind.binary || it.kind.image != null }
+        bodyBox.isVisible = content != null
+        bodyViewer.show(content)
         note.text = if (view.sent && view.reveal) "Secrets are visible" else if (view.sent && view.canReveal) "Secrets are masked" else " "
     }
 }

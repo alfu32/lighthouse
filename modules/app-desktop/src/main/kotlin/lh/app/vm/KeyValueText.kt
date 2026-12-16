@@ -11,9 +11,9 @@ enum class KvKind { HEADERS, VARIABLES }
 
 /** Raw-text syntaxes. [language] is the lh-editor language id used to highlight them. */
 enum class TextFormat(val id: String, val label: String, val language: String) {
-    PROPERTIES("properties", "Properties", "properties"),
-    YAML("yaml", "YAML", "yaml"),
-    HEADERS("headers", "Headers", "headers");
+    PROPERTIES("properties", "Properties", lh.editor.Languages.PROPERTIES),
+    YAML("yaml", "YAML", lh.editor.Languages.YAML),
+    HEADERS("headers", "Headers", lh.editor.Languages.HEADERS);
 
     companion object { fun byId(id: String?): TextFormat? = entries.firstOrNull { it.id == id } }
 }

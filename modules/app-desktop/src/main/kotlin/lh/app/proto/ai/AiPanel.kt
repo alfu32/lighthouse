@@ -13,6 +13,7 @@ import lh.app.proto.ProtoRuns
 import lh.app.proto.form
 import lh.app.proto.onEdit
 import lh.app.proto.row
+import lh.app.ui.EditorSpot
 import lh.app.ui.Themes
 import lh.app.ui.collectOnEdt
 import lh.app.vm.AppController
@@ -95,11 +96,11 @@ class AiPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Uni
     val modelBox = JComboBox<String>().apply { name = "ai-model"; isEditable = true }
     private val streamCheck = check("Stream", "ai-stream", { it.a().stream }) { r, v -> r.a { it.copy(stream = v) } }
 
-    private val systemEditor = editor("plain", "ai-system", { it.a().system }) { r, t -> r.a { it.copy(system = t) } }
+    private val systemEditor = editor(EditorSpot.AI_SYSTEM, "ai-system", { it.a().system }) { r, t -> r.a { it.copy(system = t) } }
     private val messageModel = DefaultListModel<String>()
     val messageList = JList(messageModel).apply { name = "ai-messages"; selectionMode = ListSelectionModel.SINGLE_SELECTION }
     private val roleBox = JComboBox(arrayOf("user", "assistant", "system")).apply { name = "ai-role"; isEditable = true }
-    val contentEditor = Themes.newEditor("plain").apply { name = "ai-content" }
+    val contentEditor = Themes.newEditor(EditorSpot.AI_CONTENT).apply { name = "ai-content" }
     private val partsLabel = JLabel(" ").apply { name = "ai-parts"; foreground = Themes.muted() }
     val addUser = JButton("+ User").apply { name = "ai-add-user" }
     private val addAssistant = JButton("+ Assistant").apply { name = "ai-add-assistant" }
@@ -120,8 +121,8 @@ class AiPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Uni
     private val apiVersion = text("2026-10-21", "ai-api-version", { it.a().apiVersion }) { r, v -> r.a { it.copy(apiVersion = v) } }
     private val pathField = text("provider default", "ai-path", { it.a().path }) { r, v -> r.a { it.copy(path = v) } }
     private val timeout = text("120000", "ai-timeout", { it.a().timeoutMs.toString() }) { r, v -> r.a { it.copy(timeoutMs = v.trim().toLongOrNull() ?: 120_000) } }
-    private val extraBody = editor("json", "ai-extra-body", { it.a().extraBody }) { r, t -> r.a { it.copy(extraBody = t) } }
-    private val rawBody = editor("json", "ai-raw-body", { it.a().body }) { r, t -> r.a { it.copy(body = t) } }
+    private val extraBody = editor(EditorSpot.AI_EXTRA_BODY, "ai-extra-body", { it.a().extraBody }) { r, t -> r.a { it.copy(extraBody = t) } }
+    private val rawBody = editor(EditorSpot.AI_RAW_BODY, "ai-raw-body", { it.a().body }) { r, t -> r.a { it.copy(body = t) } }
     private val paramHint = JLabel(" ").apply { name = "ai-param-hint"; foreground = Color(0x9a6700) }
 
     private val toolModel = DefaultListModel<String>()
@@ -129,7 +130,7 @@ class AiPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Uni
     private val toolName = JTextField().apply { name = "ai-tool-name" }
     private val toolDescription = JTextField().apply { name = "ai-tool-description" }
     private val toolStrict = JCheckBox("strict").apply { name = "ai-tool-strict" }
-    val toolSchema = Themes.newEditor("json").apply { name = "ai-tool-schema" }
+    val toolSchema = Themes.newEditor(EditorSpot.AI_TOOL_SCHEMA).apply { name = "ai-tool-schema" }
     val addTool = JButton("Add tool").apply { name = "ai-add-tool" }
     private val removeTool = JButton("Remove")
     private val toolChoice = combo(listOf("", "auto", "none", "required"), "ai-tool-choice", { it.a().toolChoice }, { r, v -> r.a { it.copy(toolChoice = v) } }, editable = true)

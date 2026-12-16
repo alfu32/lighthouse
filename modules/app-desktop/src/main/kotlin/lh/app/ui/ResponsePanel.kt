@@ -39,11 +39,8 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
     private val statusLabel = JLabel(" ").apply { font = font.deriveFont(Font.BOLD) }
     private val metaLabel = JLabel(" ")
     private val truncatedLabel = JLabel(" ").apply { foreground = Color(0x9a6700) }
-    private val prettyBtn = JToggleButton("Pretty", true)
-    private val rawBtn = JToggleButton("Raw")
-    private val bodyPane = lh.editor.EditorPane(Themes.newEditor("plain", readOnly = true))
-    private val bodyEditor = bodyPane.editor
-    private var shown: Triple<String, String, String?>? = null
+    /** The body: viewer selector (Pretty, Raw, Hex, Image), text editor, hex view and image view. */
+    val bodyViewer = BodyViewer()
     private val testsModel = DefaultTableModel(arrayOf("", "Test", "Message"), 0)
     private val headersModel = DefaultTableModel(arrayOf("Header", "Value"), 0)
     private val trailersModel = DefaultTableModel(arrayOf("Trailer", "Value"), 0)
@@ -85,17 +82,7 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
     }
 
     private fun buildDone(): JPanel {
-        val group = ButtonGroup().also { it.add(prettyBtn); it.add(rawBtn) }
-        prettyBtn.addActionListener { showBody() }; rawBtn.addActionListener { showBody() }
-        val body = JPanel(BorderLayout()).apply {
-            add(JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply {
-                add(prettyBtn); add(rawBtn)
-                add(JButton("Copy").apply { addActionListener { current?.let { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(bodyText(it)), null) } } })
-                add(JButton("Find").apply { toolTipText = "Find in body (Ctrl+F)"; addActionListener { bodyPane.findBar.open(bodyEditor.selectedText()) } })
-                add(JButton("Save as…").apply { addActionListener { saveBody() } })
-            }, BorderLayout.NORTH)
-            add(bodyPane, BorderLayout.CENTER)
-        }
+        val body = bodyViewer
         tabs.addTab("Body", body)
         tabs.addTab("Headers", JScrollPane(JTable(headersModel).apply { isEnabled = false; rowHeight = 22; preferredScrollableViewportSize = Dimension(400, 80) }))
         tabs.addTab("Cookies", JScrollPane(JTable(cookiesModel).apply { isEnabled = false; rowHeight = 22 }))
@@ -112,23 +99,9 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
 
     private fun show(card: String) { (cards.layout as CardLayout).show(cards, card) }
 
-    private fun bodyText(v: ResponseView) = if (prettyBtn.isSelected) v.pretty else v.raw
-
-    /** Shows the body in the read-only large-text viewer: no undo/analysis, streams a spilled body file in Raw mode. */
-    private fun showBody() {
-        val v = current ?: return
-        val raw = rawBtn.isSelected
-        val file = if (raw) v.bodyFile else null
-        val key = Triple(v.language, if (file != null) "file:$file" else "text:${System.identityHashCode(v)}:$raw", file)
-        if (shown == key) return
-        shown = key
-        if (file != null) bodyEditor.openReadOnlyFile(Path.of(file), v.language)
-        else bodyEditor.openReadOnly(bodyText(v), v.language)
-    }
-
     private fun render(state: ResponseState) {
         when (state) {
-            ResponseState.Idle -> { shown = null; statusLabel.text = " "; metaLabel.text = " "; truncatedLabel.text = " "; current = null; show("idle") }
+            ResponseState.Idle -> { bodyViewer.show(null); statusLabel.text = " "; metaLabel.text = " "; truncatedLabel.text = " "; current = null; show("idle") }
             is ResponseState.Sending -> { statusLabel.text = "Sending…"; statusLabel.foreground = Themes.muted(); metaLabel.text = " "; truncatedLabel.text = " "; show("sending") }
             is ResponseState.Failed -> {
                 statusLabel.text = "Error"; statusLabel.foreground = Themes.statusColor(500); metaLabel.text = " "; truncatedLabel.text = " "
@@ -147,7 +120,7 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
             }
             is ResponseState.Done -> {
                 val v = state.view
-                if (current !== v) shown = null
+                val fresh = current !== v
                 current = v
                 statusLabel.text = "${v.status} ${v.statusText}".trim()
                 statusLabel.foreground = Themes.statusColor(v.status)
@@ -178,7 +151,7 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
                 if (state.tests.any { !it.passed }) tabs.setForegroundAt(4, Themes.statusColor(500)) else tabs.setForegroundAt(4, null)
                 tabs.setTitleAt(1, "Headers (${v.headersOnly.size})")
                 tabs.setTitleAt(2, "Cookies (${v.cookies.size})")
-                showBody()
+                if (fresh) bodyViewer.show(BodyContent.of(v))
                 sentRequest.show(state.exchanges)
                 val sentIndex = tabs.indexOfComponent(sentRequest)
                 tabs.setEnabledAt(sentIndex, state.exchanges.isNotEmpty())
@@ -186,17 +159,6 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
                 show("done")
             }
         }
-    }
-
-    private fun saveBody() {
-        val v = current ?: return
-        val fc = JFileChooser().apply { selectedFile = java.io.File("response." + when (v.language) { "json" -> "json"; "xml" -> "xml"; "html" -> "html"; else -> "txt" }) }
-        if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return
-        val target = fc.selectedFile.toPath()
-        runCatching {
-            val file = v.bodyFile
-            if (file != null) Files.copy(Path.of(file), target, java.nio.file.StandardCopyOption.REPLACE_EXISTING) else Files.writeString(target, v.raw)
-        }.onFailure { javax.swing.JOptionPane.showMessageDialog(this, "Could not save: ${it.message}", "Save failed", javax.swing.JOptionPane.ERROR_MESSAGE) }
     }
 }
 

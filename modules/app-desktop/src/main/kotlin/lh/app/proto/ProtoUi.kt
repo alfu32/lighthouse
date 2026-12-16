@@ -1,5 +1,6 @@
 package lh.app.proto
 
+import lh.app.ui.EditorSpot
 import kotlinx.serialization.json.Json
 import lh.app.ui.AssertionTable
 import lh.app.ui.AuthEditorPanel
@@ -195,6 +196,8 @@ abstract class ProtoPanel(
         return c
     }
 
+    protected fun editor(spot: EditorSpot, name: String, get: (Request) -> String, set: (Request, String) -> Request): CodeEditor = editor(spot.language, name, get, set)
+
     protected fun editor(language: String, name: String, get: (Request) -> String, set: (Request, String) -> Request): CodeEditor {
         val e = Themes.newEditor(language).apply { this.name = name }
         e.onTextChanged = { t -> edit { set(it, t) } }
@@ -231,9 +234,9 @@ abstract class ProtoPanel(
             authPanel.onChange = { a -> edit { it.copy(auth = a) } }
             tabs.addTab("Auth", authPanel)
         }
-        val pre = editor("javascript", "proto-pre", { it.scripts.pre.orEmpty() }) { r, t -> r.copy(scripts = r.scripts.copy(pre = t.ifBlank { null })) }
-        val post = editor("javascript", "proto-post", { it.scripts.post.orEmpty() }) { r, t -> r.copy(scripts = r.scripts.copy(post = t.ifBlank { null })) }
-        val tests = editor("javascript", "proto-tests", { it.scripts.tests.orEmpty() }) { r, t -> r.copy(scripts = r.scripts.copy(tests = t.ifBlank { null })) }
+        val pre = editor(EditorSpot.PROTO_SCRIPT, "proto-pre", { it.scripts.pre.orEmpty() }) { r, t -> r.copy(scripts = r.scripts.copy(pre = t.ifBlank { null })) }
+        val post = editor(EditorSpot.PROTO_SCRIPT, "proto-post", { it.scripts.post.orEmpty() }) { r, t -> r.copy(scripts = r.scripts.copy(post = t.ifBlank { null })) }
+        val tests = editor(EditorSpot.PROTO_SCRIPT, "proto-tests", { it.scripts.tests.orEmpty() }) { r, t -> r.copy(scripts = r.scripts.copy(tests = t.ifBlank { null })) }
         tabs.addTab("Scripts", scriptTabs.apply {
             addTab("Pre-request", pre); addTab("Post-response", post); addTab("Tests", tests); addTab("Inherited", inheritedScripts)
         })
@@ -366,7 +369,12 @@ class FrameListView(typeColumn: Boolean = false, idColumn: Boolean = false, dire
         name = "frame-table"
         setSelectionMode(ListSelectionModel.SINGLE_SELECTION); fillsViewportHeight = true; autoResizeMode = JTable.AUTO_RESIZE_LAST_COLUMN
     }
-    private val detail = JTextArea().apply { name = "frame-detail"; isEditable = false; font = Themes.monospace(12) }
+    private val detail = Themes.newEditor(EditorSpot.FRAME_DETAIL, readOnly = true).apply { name = "frame-detail" }
+    private val detailPane = lh.editor.EditorPane(detail)
+    private fun showText(text: String) = detail.openReadOnly(text, lh.editor.Languages.forMessage(text, strict = true))
+    /** Binary frames are shown in the hex viewer, text frames in [detail]. */
+    val hexDetail = lh.app.ui.HexView().apply { name = "frame-hex" }
+    private val detailCards = JPanel(java.awt.CardLayout()).apply { add(detailPane, "text"); add(hexDetail, "hex") }
 
     init {
         columns.forEachIndexed { i, c ->
@@ -383,7 +391,7 @@ class FrameListView(typeColumn: Boolean = false, idColumn: Boolean = false, dire
         }
         toolbar.add(filterField); toolbar.add(countLabel); toolbar.add(clearButton)
         add(toolbar, BorderLayout.NORTH)
-        add(JSplitPane(JSplitPane.VERTICAL_SPLIT, JScrollPane(table), JScrollPane(detail)).apply { resizeWeight = 0.65; border = null }, BorderLayout.CENTER)
+        add(JSplitPane(JSplitPane.VERTICAL_SPLIT, JScrollPane(table), detailCards).apply { resizeWeight = 0.65; border = null }, BorderLayout.CENTER)
         filterField.onEdit { refresh() }
         clearButton.addActionListener { onClear() }
         table.selectionModel.addListSelectionListener { showDetail() }
@@ -404,13 +412,18 @@ class FrameListView(typeColumn: Boolean = false, idColumn: Boolean = false, dire
         }
         countLabel.text = if (next.size == all.size) "${all.size} frame(s)" else "${next.size} of ${all.size}"
         if (table.selectedRow < 0 && next.isNotEmpty()) table.scrollRectToVisible(table.getCellRect(next.size - 1, 0, true))
-        if (table.selectedRow < 0) detail.text = ""
+        if (table.selectedRow < 0) { showText(""); (detailCards.layout as java.awt.CardLayout).show(detailCards, "text") }
     }
 
     private fun showDetail() {
-        val f = shown.getOrNull(table.selectedRow) ?: run { detail.text = ""; return }
-        detail.text = pretty(f)
-        detail.caretPosition = 0
+        val f = shown.getOrNull(table.selectedRow) ?: run { showText(""); (detailCards.layout as java.awt.CardLayout).show(detailCards, "text"); return }
+        if (f.text == null && f.bytes.isNotEmpty()) {
+            hexDetail.show(f.bytes)
+            (detailCards.layout as java.awt.CardLayout).show(detailCards, "hex")
+            return
+        }
+        (detailCards.layout as java.awt.CardLayout).show(detailCards, "text")
+        showText(pretty(f))
     }
 
     companion object {

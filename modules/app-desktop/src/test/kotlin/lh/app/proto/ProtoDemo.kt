@@ -168,8 +168,8 @@ class ProtoDemo(dark: Boolean = false) : AutoCloseable {
             }
             "net" -> {
                 click("proto-send"); awaitDone(tab)
-                val hex = find("net-hexdump", JTextArea::class.java)
-                waitFor("hexdump") { var t = ""; edt { t = hex.text }; "50 4f 4e 47" in t }
+                val hex = find("net-hexdump", lh.app.ui.HexView::class.java)
+                waitFor("hexdump") { var n = 0L; edt { n = hex.totalSize }; n > 0 }
             }
         }
         settle(400)

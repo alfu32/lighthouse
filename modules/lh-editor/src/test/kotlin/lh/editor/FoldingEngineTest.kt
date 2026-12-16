@@ -24,7 +24,7 @@ class FoldingEngineTest {
 
     @Test fun bracesInStringsAndCommentsIgnored() {
         val text = "function f() {\n  // }\n  var s = '}';\n  /* {\n } */\n}"
-        assertEquals(listOf(FoldRange(0, 5)), folds("javascript", text))
+        assertEquals(listOf(FoldRange(0, 5), FoldRange(3, 4)), folds("javascript", text)) // the block comment folds too
     }
 
     @Test fun yamlIndentation() {

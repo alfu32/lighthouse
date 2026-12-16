@@ -1,0 +1,17 @@
+POST /orders?x=1 HTTP/1.1
+Host: example.com
+Content-Type: application/json
+
+{
+  "sku": "A-100",
+  "qty": 2,
+  "note": null
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/xml
+Location: /orders/42
+
+<order id="42">
+  <status>created</status>
+</order>

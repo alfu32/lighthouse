@@ -57,7 +57,8 @@ class RunnerPanel(private val controller: AppController, private val model: Runn
     private val resModel = ResultsTableModel()
     private val resTable = JTable(resModel).apply { rowHeight = 24; selectionModel.selectionMode = ListSelectionModel.SINGLE_SELECTION; autoCreateRowSorter = false }
     private val detail = JTextArea().apply { isEditable = false; font = Themes.monospace(12) }
-    private val responseView = Themes.newEditor("plain", readOnly = true)
+    private val responseView = BodyViewer().apply { name = "runner-body-viewer" }
+    private var shownResponse: lh.app.vm.ResponseView? = null
     private val console = JTextArea().apply { isEditable = false; font = Themes.monospace(12) }
     private val detailTabs = JTabbedPane()
     private var syncing = false
@@ -231,10 +232,10 @@ class RunnerPanel(private val controller: AppController, private val model: Runn
 
     private fun showDetails() {
         val r = resModel.rows.getOrNull(resTable.selectedRow)
-        if (r == null) { detail.text = ""; responseView.openReadOnly("", "plain"); return }
+        if (r == null) { detail.text = ""; shownResponse = null; responseView.show(null); return }
         detail.text = model.details(r); detail.caretPosition = 0
         val v = r.response
-        if (v != null) { responseView.openReadOnly(v.pretty, v.language) } else responseView.openReadOnly("", "plain")
+        if (v !== shownResponse) { shownResponse = v; responseView.show(v?.let { BodyContent.of(it) }) }
     }
 
     // ---- tables -----------------------------------------------------------------------------

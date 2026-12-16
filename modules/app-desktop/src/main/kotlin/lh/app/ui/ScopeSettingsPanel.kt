@@ -51,11 +51,11 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
     private val query = KeyValueTable(keyHeader = "Query parameter")
     private val body = BodyEditorPanel(unsetLabel = "Not set (inherit)")
     private val auth: AuthEditorPanel
-    private val preEditor = Themes.newEditor("javascript")
-    private val postEditor = Themes.newEditor("javascript")
-    private val testsEditor = Themes.newEditor("javascript")
+    private val preEditor = Themes.newEditor(EditorSpot.SCOPE_PRE_SCRIPT)
+    private val postEditor = Themes.newEditor(EditorSpot.SCOPE_POST_SCRIPT)
+    private val testsEditor = Themes.newEditor(EditorSpot.SCOPE_TESTS)
     private val vars = KeyValueEditor(lh.app.vm.KvKind.VARIABLES, showSecret = true, keyHeader = "Variable")
-    private val docs = Themes.newEditor("markdown")
+    private val docs = Themes.newEditor(EditorSpot.SCOPE_DOCS)
     val tabs = JTabbedPane()
     /** Certificate handling of this collection/folder (the "TLS" tab). */
     val tls = TlsScopeEditor(

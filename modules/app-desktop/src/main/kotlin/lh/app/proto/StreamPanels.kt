@@ -1,6 +1,7 @@
 package lh.app.proto
 
 import lh.app.ui.BodyEditorPanel
+import lh.app.ui.EditorSpot
 import lh.app.ui.Themes
 import lh.app.ui.indexAt
 import lh.app.ui.onClick
@@ -172,9 +173,10 @@ class WsPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Uni
 class WsResponsePanel(controller: AppController, tab: RequestTabModel, private val model: WsModel, scripts: SessionScriptState? = null) : ProtoResponsePanel(controller, tab) {
     val log = FrameListView(typeColumn = true)
     private val direction = JComboBox(arrayOf("All", "Received", "Sent")).apply { name = "ws-direction" }
-    val composer = Themes.newEditor("plain").apply { name = "ws-composer"; preferredSize = java.awt.Dimension(200, 90) }
+    val composer = Themes.newEditor(EditorSpot.WS_COMPOSER).apply { name = "ws-composer"; preferredSize = java.awt.Dimension(200, 90) }
     val encoding = JComboBox(arrayOf("text", "hex", "base64")).apply { name = "ws-encoding" }
     val send = JButton("Send").apply { name = "ws-send"; putClientProperty("JButton.buttonType", "roundRect") }
+    init { composer.onChanged = { _ -> lh.editor.Languages.forMessage(composer.getText()).let { l -> if (composer.language != lh.editor.LanguageProfiles.normalize(l)) composer.setLanguage(l) } } }
     private val save = JButton("Save message").apply { name = "ws-save-message"; toolTipText = "Add the composer content to the request's saved messages" }
     private val error = JLabel(" ").apply { name = "ws-error"; foreground = RED }
 

@@ -112,9 +112,9 @@ class RequestPanel(
     }
 
     // scripts
-    private val preEditor = Themes.newEditor("javascript")
-    private val postEditor = Themes.newEditor("javascript")
-    private val testsEditor = Themes.newEditor("javascript")
+    private val preEditor = Themes.newEditor(EditorSpot.REQUEST_PRE_SCRIPT)
+    private val postEditor = Themes.newEditor(EditorSpot.REQUEST_POST_SCRIPT)
+    private val testsEditor = Themes.newEditor(EditorSpot.REQUEST_TESTS)
 
     private val job: Job
 
