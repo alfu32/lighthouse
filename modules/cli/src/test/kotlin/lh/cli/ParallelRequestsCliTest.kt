@@ -82,21 +82,24 @@ class ParallelRequestsCliTest {
     }
 
     @Test fun bailStopsTheOtherFolders(): Unit {
-        // two workers, three folders: a fails at once, b waits (bounded) for c to start; with --bail c must never start and b must not send its second request
+        // Two workers, three folders. `a` fails at once. Which of `b`/`c` the second worker takes is not fixed, so the
+        // server holds the first request of either one until a/1 has been answered and the bail has had time to spread.
+        // With --bail: no folder sends its second request, and the folder that had not started never starts.
         val seen = CopyOnWriteArrayList<String>()
-        val cStarted = CountDownLatch(1)
+        val aAnswered = CountDownLatch(1)
         serve({ path ->
             seen += path
-            if (path.startsWith("/c/")) cStarted.countDown()
-            if (path == "/b/1") cStarted.await(3, TimeUnit.SECONDS)
-            if (path == "/a/1") 500 else 200
+            if (path == "/b/1" || path == "/c/1") { aAnswered.await(10, TimeUnit.SECONDS); Thread.sleep(1500) }
+            if (path == "/a/1") { aAnswered.countDown(); 500 } else 200
         }) { base ->
             val col = collection(base) { repo, root ->
-                for (f in listOf("a", "b", "c")) { repo.createFolder(root, f, FolderMeta(name = f)); repo.createRequest(root, f, ok("first", "/$f/1", if (f == "a") 200 else 200)); repo.createRequest(root, f, ok("second", "/$f/2")) }
+                for (f in listOf("a", "b", "c")) { repo.createFolder(root, f, FolderMeta(name = f)); repo.createRequest(root, f, ok("first", "/$f/1", 200)); repo.createRequest(root, f, ok("second", "/$f/2")) }
             }
             val r = captureCli("run", col.toString(), "--parallel", "2", "--bail")
             assertEquals(1, r.code, r.all)
-            assertTrue(seen.none { it.startsWith("/c/") || it == "/b/2" || it == "/a/2" }, seen.toString())
+            assertTrue("/a/1" in seen, seen.toString())
+            assertTrue(seen.none { it.endsWith("/2") }, "no second request may be sent after the bail: $seen")
+            assertTrue(seen.count { it == "/b/1" || it == "/c/1" } <= 1, "the folder that had not started must not start: $seen")
         }
     }
 }
