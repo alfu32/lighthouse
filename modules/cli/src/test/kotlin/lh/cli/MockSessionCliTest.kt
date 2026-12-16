@@ -76,8 +76,14 @@ class MockSessionCliTest {
             assertTrue("SESSION" in l.toString(), l.toString())
         } finally {
             val (stopped, sOut) = stream()
+            val entry = reg.get("bgs")
             MockService.stop(listOf("bgs"), false, sOut, reg)
             assertTrue("stopped mock 'bgs'" in stopped.toString())
+            if (entry != null) {
+                assertTrue(ProcessHandle.of(entry.pid).map { !it.isAlive }.orElse(true), "the mock process must be gone after stop")
+                // Windows releases a terminated process's file handles a moment after it exits; @TempDir cleanup must not race that.
+                eventually("log file released") { runCatching { Files.deleteIfExists(Path.of(entry.log)) }.isSuccess }
+            }
         }
         assertTrue(reg.list().isEmpty())
     }

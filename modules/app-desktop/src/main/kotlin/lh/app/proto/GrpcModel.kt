@@ -140,11 +140,14 @@ class GrpcModel(
             session = s
             val watchers = listOf(
                 launch { s.events.collect { e -> if (e is lh.exec.ExecEvent.Message) tab.appendLive(e) } },
-                launch { s.state.collect { _call.value = it } },
+                launch { s.state.collect { if (session === s) _call.value = it } },   // a replaced call must not overwrite its successor's state
             )
             try {
                 try { s.start() } catch (e: GrpcSessionException) {
+                    if (session !== s) return@launch
                     _callError.value = ProtoRuns.oneLine(e.message ?: "could not open the call")
+                    // the state watcher is asynchronous and is cancelled below: settle the state here so it never stays at Connecting
+                    _call.value = s.state.value.takeIf { it is GrpcState.Failed } ?: GrpcState.Failed(_callError.value!!)
                     val tls = s.events.replayCache.filterIsInstance<lh.exec.ExecEvent.Failed>().lastOrNull()?.tls ?: lh.app.vm.TlsFailureLookup.find(e, g.target)
                     _callTlsFailure.value = tls
                     tab.setResponse(lh.app.vm.ResponseState.Failed(_callError.value!!, prepared(), tls))
@@ -153,6 +156,7 @@ class GrpcModel(
                 s.awaitEnd()
                 // the flows are asynchronous: settle on what the session itself finished with
                 val end = s.state.value
+                if (session !== s) return@launch
                 _call.value = end
                 when (end) {
                     is GrpcState.Closed -> tab.setResponse(lh.app.vm.ResponseState.Done(lh.app.vm.ResponseViews.from(end.response, logs(s)), prepared()))
