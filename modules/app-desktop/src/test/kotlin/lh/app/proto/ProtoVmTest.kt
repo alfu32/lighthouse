@@ -344,7 +344,8 @@ class ProtoVmTest {
                 assertEquals(listOf("2"), SseModel.filter(events, "id:2").first.map { it.id })
                 assertEquals(listOf("3"), SseModel.filter(events, "/\"n\":3/").first.map { it.id })
                 assertEquals(false, SseModel.filter(events, "/(/").second)
-                assertTrue("attempt 1" in model.info.value && "Last-Event-ID 3" in model.info.value, model.info.value)
+                // the info line is published by its own collector, so it can trail the Closed state
+                model.info.await("info line") { "attempt 1" in it && "Last-Event-ID 3" in it }
 
                 model.clear()
                 assertEquals(emptyList(), model.events.value)
