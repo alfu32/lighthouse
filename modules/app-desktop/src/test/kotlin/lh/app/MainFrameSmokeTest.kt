@@ -42,7 +42,7 @@ class MainFrameSmokeTest {
         try {
             settle()
             val bar = frame.jMenuBar
-            assertEquals(listOf("File", "Request", "View", "Help"), (0 until bar.menuCount).map { bar.getMenu(it).text })
+            assertEquals(listOf("File", "Edit", "Request", "View", "Help"), (0 until bar.menuCount).map { bar.getMenu(it).text })
             assertTrue(all(frame.contentPane).any { it is JLabel && it.text?.contains("Demo") == true }, "status bar names the open collection")
 
             val tab = controller.openRequest(root, p, preview = false)!!

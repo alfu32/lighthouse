@@ -15,6 +15,8 @@ import javax.swing.UIManager
 
 /** Look and feel plus the code editors' palette (FR-UI-03). */
 object Themes {
+    init { CodeFonts.install() }
+
     @Volatile var dark = false
         private set
     const val DEFAULT_FONT_SIZE = 13
@@ -36,6 +38,15 @@ object Themes {
     /** Wired by the main window: Ctrl+= / Ctrl+- / Ctrl+0 and Ctrl+wheel in any code editor change the same app-wide editor text size as the View menu. */
     @Volatile var zoomHandler: ((Int) -> Unit)? = null
 
+    /** Switches the code font family everywhere (open editors and every text area/pane that uses it); no restart needed. */
+    fun setFontFamily(family: String?) {
+        val before = CodeFonts.family
+        CodeFonts.setRequested(family)
+        val f = EditorFonts.code(fontSize.toFloat())
+        editors.toList().forEach { it.setEditorFont(f) }
+        CodeFonts.refreshOpenWindows(before)
+    }
+
     fun setFontSize(size: Int) {
         fontSize = size.coerceIn(9, 28)
         val f = EditorFonts.code(fontSize.toFloat())
@@ -55,7 +66,7 @@ object Themes {
         return e
     }
 
-    fun monospace(size: Int = 12): Font = Font(Font.MONOSPACED, Font.PLAIN, size)
+    fun monospace(size: Int = 12): Font = CodeFonts.font(size)
 
     /** Colour of the status badge for an HTTP status [code] (colour-blind friendly: also shown as text). */
     fun statusColor(code: Int): Color = when (code) {

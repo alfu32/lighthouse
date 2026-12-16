@@ -172,7 +172,7 @@ class VariablePopover {
         alignmentX = Component.LEFT_ALIGNMENT
         add(JLabel(info.name).apply {
             name = "var-popover-name"
-            font = Font(Font.MONOSPACED, Font.BOLD, font.size)
+            font = CodeFonts.font(font.size, Font.BOLD)
             foreground = stateColor(info.state)
         }, BorderLayout.CENTER)
         val badge = when {

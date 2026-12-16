@@ -23,6 +23,9 @@ data class SessionTab(val collection: String, val path: String)
 @Serializable
 data class SessionScopeTab(val collection: String, val folder: String = "")
 
+/** The bundled code font (JetBrains Mono, SIL OFL 1.1). */
+const val DEFAULT_CODE_FONT_FAMILY = "JetBrains Mono"
+
 /** Contents of `~/.lighthouse/settings.yaml` (FR-UI-07). Every field has a default so older files keep loading. */
 @Serializable
 data class AppSettings(
@@ -39,6 +42,8 @@ data class AppSettings(
     /** true = response below the request, false = side by side. */
     val responseBelow: Boolean = true,
     val editorFontSize: Int = 13,
+    /** Code font family; a family that is not installed falls back to the bundled JetBrains Mono. */
+    val editorFontFamily: String = DEFAULT_CODE_FONT_FAMILY,
     val maxHistory: Int = 500,
     /** Collection root -> KeePass database bound to it (paths only: the master password is never stored). */
     val keepass: Map<String, KeePassBinding> = emptyMap(),
@@ -56,6 +61,8 @@ data class AppSettings(
     val varsTextMode: Boolean = false,
     /** `properties` or `yaml`: the text syntax used for variables in text mode. */
     val varsTextFormat: String = "properties",
+    /** Menu, buttons and window controls share one title bar (custom window decorations). Off: native title bar with the buttons in a row below it. Read at start-up. */
+    val combinedTitleBar: Boolean = true,
 )
 
 class SettingsStore(

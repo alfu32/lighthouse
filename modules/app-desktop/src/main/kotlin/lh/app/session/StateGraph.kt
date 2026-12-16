@@ -123,7 +123,7 @@ class StateGraphPanel : JPanel() {
 
     private fun paintGraph(g: Graphics2D) {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+        lh.editor.TextHints.apply(g)
         val dark = dark()
         val ink = if (dark) Color(0xd0d7de) else Color(0x24292f)
         val muted = if (dark) Color(0x8b949e) else Color(0x57606a)

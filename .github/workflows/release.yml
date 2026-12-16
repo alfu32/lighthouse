@@ -45,6 +45,8 @@ jobs:
         run: |
           NOTES=docs/releases/${GITHUB_REF_NAME}.md
           [ -f "$NOTES" ] || NOTES=docs/releases/default.md
-          shots=$(ls docs/releases/screenshots/${GITHUB_REF_NAME}/* 2>/dev/null || true)
+          # Screenshots are shown inside the notes (served from the tagged tree), not attached as release files.
+          cp "$NOTES" notes.md
+          bash scripts/release-screenshots.sh "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" >> notes.md
           PRE=""; case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease";; esac
-          gh release create "$GITHUB_REF_NAME" out/* $shots --title "Lighthouse $GITHUB_REF_NAME" --notes-file "$NOTES" $PRE
+          gh release create "$GITHUB_REF_NAME" out/* --title "Lighthouse $GITHUB_REF_NAME" --notes-file notes.md $PRE

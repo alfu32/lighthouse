@@ -156,6 +156,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     var onRedoRequested: (() -> Unit)? = null
 
     init {
+        TextHints.watch(this)
         buffer.listener = { splice -> onBufferSplice(splice) }
         layout = null
         isFocusable = true
@@ -255,7 +256,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
                 if (!SwingUtilities.isLeftMouseButton(e)) return
                 lastDragPoint = e.point
                 dragTo(e.point)
-                val outside = e.y < pinnedHeaderHeight(getFontMetrics(editorFont)) || e.y > height
+                val outside = e.y < pinnedHeaderHeight(editorMetrics()) || e.y > height
                 if (outside) dragTimer.start() else dragTimer.stop()
             }
 
@@ -406,6 +407,9 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
 
     fun commandPaste() = pasteClipboard()
 
+    /** The font the text is drawn with (the base font scaled by the current zoom). */
+    val codeFont: Font get() = editorFont
+
     fun setEditorFont(font: Font) {
         baseFont = font
         editorFont = font
@@ -416,11 +420,11 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     override fun paintComponent(g: Graphics) {
         super.paintComponent(g)
         val g2 = g as Graphics2D
-        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+        TextHints.apply(g2)
         g2.font = editorFont
-        val metrics = g2.fontMetrics
+        val metrics = editorMetrics()
         val lineHeight = metrics.height
-        val charWidth = max(1, metrics.charWidth('M'))
+        val charWidth = cellWidth()
         val gutterWidth = gutterWidth(metrics, charWidth)
         val bodyTop = pinnedHeaderHeight(metrics)
         val visibleRows = max(1, (height - bodyTop) / lineHeight)
@@ -456,21 +460,21 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         g2: Graphics2D,
         metrics: FontMetrics,
         lineHeight: Int,
-        charWidth: Int,
+        charWidth: Double,
         gutterWidth: Int,
     ) {
         g2.color = palette.gutterBackground
         g2.fillRect(0, 0, gutterWidth, lineHeight)
         g2.color = palette.separator
         g2.drawLine(gutterWidth - 1, 0, gutterWidth - 1, lineHeight)
-        drawHighlightedText(g2, pinnedHeader, gutterWidth, metrics.ascent)
+        drawHighlightedText(g2, pinnedHeader, gutterWidth.toFloat(), metrics.ascent)
         if (scrollVisualRow > 0) {
             g2.color = palette.border
             g2.drawLine(0, lineHeight - 1, width, lineHeight - 1)
         }
     }
 
-    private fun drawHighlightedText(g2: Graphics2D, text: String, x: Int, baseline: Int) {
+    private fun drawHighlightedText(g2: Graphics2D, text: String, x: Float, baseline: Int) {
         val tokens = RegexSyntaxHighlighter.highlightLine(
             languageId,
             text,
@@ -484,8 +488,8 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         fun draw(segment: String, color: Color) {
             if (segment.isEmpty()) return
             g2.color = color
-            g2.drawString(segment, drawX, baseline)
-            drawX += g2.fontMetrics.stringWidth(segment)
+            g2.drawString(segment, drawX, baseline.toFloat())
+            drawX += advanceOf(segment).toFloat()
         }
         tokens.forEach { token ->
             if (cursor < token.start) draw(text.substring(cursor, token.start), palette.defaultText)
@@ -1037,7 +1041,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     }
 
     private fun layoutOverlays() {
-        val top = pinnedHeaderHeight(getFontMetrics(editorFont))
+        val top = pinnedHeaderHeight(editorMetrics())
         for (c in listOfNotNull<java.awt.Component>(findBar, goToBar)) {
             if (!c.isVisible) continue
             val pref = c.preferredSize
@@ -1458,7 +1462,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         g2: Graphics2D,
         metrics: FontMetrics,
         lineHeight: Int,
-        charWidth: Int,
+        charWidth: Double,
         gutterWidth: Int,
         visibleRows: Int,
         visualRows: List<VisualRow>,
@@ -1470,7 +1474,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
             val visualRow = visualRows.getOrNull(scrollVisualRow + row) ?: break
             if (visualRow.startColumn != 0) continue
             val label = (visualRow.lineIndex + 1).toString().padStart((lines.size + 1).toString().length)
-            val labelX = charWidth * 2
+            val labelX = px(2, charWidth)
             val baseline = row * lineHeight + metrics.ascent
             g2.color = palette.mutedText
             g2.drawString(label, labelX, baseline)
@@ -1499,7 +1503,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
                     DiagnosticSeverity.Info -> palette.diagnosticInfo
                 }
                 val markerSize = (lineHeight / 2).coerceAtLeast(6)
-                g2.fillOval(charWidth + 2, row * lineHeight + (lineHeight - markerSize) / 2, markerSize, markerSize)
+                g2.fillOval(charWidth.roundToInt() + 2, row * lineHeight + (lineHeight - markerSize) / 2, markerSize, markerSize)
                 g2.color = palette.mutedText
             }
         }
@@ -1512,7 +1516,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         visualRow: VisualRow,
         row: Int,
         lineHeight: Int,
-        charWidth: Int,
+        charWidth: Double,
         gutterWidth: Int,
         visualRows: List<VisualRow>,
     ) {
@@ -1523,7 +1527,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
                 val diagnosticColumn = (diagnostic.column ?: return@let).coerceAtLeast(1) - 1
                 if (diagnosticColumn >= visualRow.endColumn) return@let
                 val startColumn = max(diagnosticColumn, visualRow.startColumn)
-                gutterWidth + (startColumn - visualRow.startColumn) * charWidth
+                gutterWidth + px(startColumn - visualRow.startColumn, charWidth)
             }
             if (startX < width) {
                 g2.color = when (diagnostic.severity) {
@@ -1546,7 +1550,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         visualRow: VisualRow,
         gutterWidth: Int,
         baseline: Int,
-        charWidth: Int,
+        charWidth: Double,
     ) {
         if (visualRow.foldedEndLine > visualRow.lineIndex) {
             drawFoldedLine(g2, visualRow, gutterWidth, baseline, charWidth)
@@ -1562,7 +1566,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
             if (segmentEnd <= segmentStart) return
             g2.color = color
             val x = gutterWidth + (segmentStart - start) * charWidth
-            g2.drawString(line.substring(segmentStart, segmentEnd), x, baseline)
+            g2.drawString(line.substring(segmentStart, segmentEnd), x.toFloat(), baseline.toFloat())
         }
 
         tokens.forEach { token ->
@@ -1576,7 +1580,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         if (cursor < end) drawSegment(cursor, end, palette.defaultText)
         if (diagnostics.any { it.line == visualRow.lineIndex + 1 }) {
             g2.color = palette.diagnosticError
-            g2.fillRect(gutterWidth, baseline + 3, max(1, (end - start) * charWidth), 2)
+            g2.fillRect(gutterWidth, baseline + 3, max(1, px(end - start, charWidth)), 2)
         }
     }
 
@@ -1585,23 +1589,24 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         visualRow: VisualRow,
         gutterWidth: Int,
         baseline: Int,
-        charWidth: Int,
+        charWidth: Double,
     ) {
         val summary = foldedSummary(visualRow, charWidth, gutterWidth)
+        val fm = editorMetrics()
         var drawX = gutterWidth
         if (summary.prefix.isNotEmpty()) {
-            drawHighlightedText(g2, summary.prefix, drawX, baseline)
-            drawX += g2.fontMetrics.stringWidth(summary.prefix)
+            drawHighlightedText(g2, summary.prefix, drawX.toFloat(), baseline)
+            drawX += advancePx(summary.prefix)
         }
-        val markerWidth = g2.fontMetrics.stringWidth("...")
-        val markerTop = baseline - g2.fontMetrics.ascent
+        val markerWidth = advancePx("...")
+        val markerTop = baseline - fm.ascent
         g2.color = palette.foldMarkerBackground
-        g2.fillRect(drawX, markerTop, markerWidth, g2.fontMetrics.height)
+        g2.fillRect(drawX, markerTop, markerWidth, fm.height)
         g2.color = palette.foldMarker
-        g2.drawString("...", drawX, baseline)
+        g2.drawString("...", drawX.toFloat(), baseline.toFloat())
         drawX += markerWidth
         if (summary.suffix.isNotEmpty()) {
-            drawHighlightedText(g2, summary.suffix, drawX, baseline)
+            drawHighlightedText(g2, summary.suffix, drawX.toFloat(), baseline)
         }
     }
 
@@ -1610,7 +1615,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         visualRow: VisualRow,
         row: Int,
         lineHeight: Int,
-        charWidth: Int,
+        charWidth: Double,
         gutterWidth: Int,
     ) {
         selectionRanges().forEach { range ->
@@ -1623,9 +1628,9 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
             if (visibleEnd <= visibleStart) return@forEach
             g2.color = palette.selection
             g2.fillRect(
-                gutterWidth + (visibleStart - visualRow.startColumn) * charWidth,
+                gutterWidth + px(visibleStart - visualRow.startColumn, charWidth),
                 row * lineHeight,
-                max(1, (visibleEnd - visibleStart) * charWidth),
+                max(1, px(visibleEnd - visualRow.startColumn, charWidth) - px(visibleStart - visualRow.startColumn, charWidth)),
                 lineHeight,
             )
         }
@@ -1637,7 +1642,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         row: Int,
         lineHeight: Int,
         gutterWidth: Int,
-        charWidth: Int,
+        charWidth: Double,
     ) {
         val lineIndex = visualRow.lineIndex
         val diagnostic = diagnostics.firstOrNull { it.line == lineIndex + 1 } ?: return
@@ -1648,9 +1653,9 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         }
         val column = (diagnostic.column ?: 1).coerceAtLeast(1) - 1
         if (column in visualRow.startColumn until visualRow.endColumn) {
-            val x = gutterWidth + (column - visualRow.startColumn) * charWidth
+            val x = gutterWidth + px(column - visualRow.startColumn, charWidth)
             val y = row * lineHeight + lineHeight - 3
-            g2.fillRect(x, y, charWidth.coerceAtLeast(4), 2)
+            g2.fillRect(x, y, charWidth.roundToInt().coerceAtLeast(4), 2)
         }
     }
 
@@ -1658,7 +1663,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         g2: Graphics2D,
         metrics: FontMetrics,
         lineHeight: Int,
-        charWidth: Int,
+        charWidth: Double,
         gutterWidth: Int,
         visibleRows: Int,
         visualRows: List<VisualRow>,
@@ -1671,9 +1676,9 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
             if (row !in 0 until visibleRows) return@forEach
             val segment = visualRows[visualIndex]
             val col = state.caret.column - segment.startColumn
-            val x = gutterWidth + col * charWidth
+            val x = gutterWidth + px(col, charWidth)
             val y = row * lineHeight + 2
-            if (overwrite) g2.drawRect(x, y, charWidth - 1, metrics.height - 4) else g2.fillRect(x, y, 2, metrics.height - 4)
+            if (overwrite) g2.drawRect(x, y, px(col + 1, charWidth) - x - 1, metrics.height - 4) else g2.fillRect(x, y, 2, metrics.height - 4)
         }
     }
 
@@ -1708,24 +1713,24 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
 
     /** The reference strictly under [point] (the pointer must be over its characters), or null. */
     private fun variableRefAtPoint(point: Point): VariableRef? {
-        val metrics = getFontMetrics(editorFont)
-        val charWidth = max(1, metrics.charWidth('M'))
+        val metrics = editorMetrics()
+        val charWidth = cellWidth()
         if (point.x < gutterWidth(metrics, charWidth) || point.y < pinnedHeaderHeight(metrics)) return null
         val position = positionAt(point)
         return variableRefs(position.line).firstOrNull { position.column >= it.start && position.column < it.end }
     }
 
     private fun anchorOf(ref: VariableRef): java.awt.Rectangle {
-        val metrics = getFontMetrics(editorFont)
-        val charWidth = max(1, metrics.charWidth('M'))
+        val metrics = editorMetrics()
+        val charWidth = cellWidth()
         val lineHeight = metrics.height.coerceAtLeast(1)
         val gutter = gutterWidth(metrics, charWidth)
         val rows = visualRows(metrics, charWidth, gutter)
         val index = rows.indexOfCaret(BufferPosition(ref.line, ref.start))
         val row = rows[index]
-        val x = gutter + (ref.start - row.startColumn) * charWidth
+        val x = gutter + px(ref.start - row.startColumn, charWidth)
         val y = pinnedHeaderHeight(metrics) + (index - scrollVisualRow) * lineHeight
-        val width = (min(ref.end, row.endColumn) - ref.start).coerceAtLeast(1) * charWidth
+        val width = px(min(ref.end, row.endColumn) - row.startColumn, charWidth) - px(ref.start - row.startColumn, charWidth)
         return java.awt.Rectangle(x, y, width, lineHeight)
     }
 
@@ -1824,7 +1829,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         val info = hoverInfo ?: return
         val point = hoverPoint ?: return
         val maxContentWidth = max(220, min(width - 24, 620))
-        val maxChars = max(24, maxContentWidth / max(1, metrics.charWidth('M')))
+        val maxChars = max(24, (maxContentWidth / cellWidth()).toInt())
         val bodyLines = info.body.lines().flatMap { line -> wrapForHover(line, maxChars) }.ifEmpty { listOf("") }
         val allLines = listOf(info.title) + bodyLines
         val popupWidth = allLines.maxOf { metrics.stringWidth(it) }
@@ -1868,7 +1873,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         g2: Graphics2D,
         metrics: FontMetrics,
         lineHeight: Int,
-        charWidth: Int,
+        charWidth: Double,
         gutterWidth: Int,
         visibleRows: Int,
         visualRows: List<VisualRow>,
@@ -1932,15 +1937,15 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     }
 
     private fun positionAt(point: Point): BufferPosition {
-        val metrics = getFontMetrics(editorFont)
-        val charWidth = max(1, metrics.charWidth('M'))
+        val metrics = editorMetrics()
+        val charWidth = cellWidth()
         val lineHeight = metrics.height.coerceAtLeast(1)
         val gutter = gutterWidth(metrics, charWidth)
         val visualRows = visualRows(metrics, charWidth, gutter)
         val bodyY = (point.y - pinnedHeaderHeight(metrics)).coerceAtLeast(0)
         val visualIndex = (scrollVisualRow + bodyY / lineHeight).coerceIn(0, visualRows.lastIndex)
         val visualRow = visualRows[visualIndex]
-        val column = (visualRow.startColumn + ((point.x - gutter).coerceAtLeast(0) / charWidth))
+        val column = (visualRow.startColumn + colAt((point.x - gutter).coerceAtLeast(0), charWidth))
             .coerceIn(visualRow.startColumn, visualRow.endColumn)
         return BufferPosition(visualRow.lineIndex, column)
     }
@@ -1948,25 +1953,58 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     private fun visibleRowCount(): Int =
         max(
             1,
-            (height - pinnedHeaderHeight(getFontMetrics(editorFont))) /
-                getFontMetrics(editorFont).height.coerceAtLeast(1),
+            (height - pinnedHeaderHeight(editorMetrics())) /
+                editorMetrics().height.coerceAtLeast(1),
         )
 
     private fun pinnedHeaderHeight(metrics: FontMetrics): Int =
         if (pinnedHeader.isBlank()) 0 else metrics.height
 
     private fun bodyHeight(): Int =
-        (height - pinnedHeaderHeight(getFontMetrics(editorFont))).coerceAtLeast(1)
+        (height - pinnedHeaderHeight(editorMetrics())).coerceAtLeast(1)
 
-    private fun gutterWidth(metrics: FontMetrics, charWidth: Int): Int =
-        (lines.size + 1).toString().length * charWidth + charWidth * 4
+    // ---- text metrics: one fractional-metrics measuring context shared by painting and hit-testing ------------------------
 
-    private fun foldMarkerX(label: String, metrics: FontMetrics, charWidth: Int): Int =
-        charWidth * 2 + metrics.stringWidth(label) + max(2, charWidth / 3)
+    private var metricsFont: Font? = null
+    private var metricsCache: FontMetrics? = null
+    private var cellCache = 8.0
 
-    private fun visualRows(metrics: FontMetrics, charWidth: Int, gutterWidth: Int): RowIndex {
+    /** Font metrics measured with fractional metrics on, so painting and mouse/caret maths always agree. */
+    private fun editorMetrics(): FontMetrics {
+        val f = editorFont
+        metricsCache?.let { if (metricsFont === f) return it }
+        val fm = TextHints.metricsFor(f)
+        metricsCache = fm
+        metricsFont = f
+        cellCache = TextHints.cellWidth(f)
+        return fm
+    }
+
+    /** Width of one column in pixels, fractional (the font's real advance); columns sit at `round(column * cellWidth)`. */
+    private fun cellWidth(): Double {
+        editorMetrics()
+        return cellCache
+    }
+
+    /** Pixel x of the left edge of [column] relative to the text origin. */
+    private fun px(column: Int, cell: Double): Int = TextHints.columnX(column, cell)
+
+    /** The column containing pixel [x] (relative to the text origin): the inverse of [px]. */
+    private fun colAt(x: Int, cell: Double): Int = TextHints.columnAt(x, cell)
+
+    private fun advanceOf(text: String): Double = editorFont.getStringBounds(text, TextHints.measuringContext).width
+
+    private fun advancePx(text: String): Int = Math.round(advanceOf(text)).toInt()
+
+    private fun gutterWidth(metrics: FontMetrics, charWidth: Double): Int =
+        px((lines.size + 1).toString().length + 4, charWidth)
+
+    private fun foldMarkerX(label: String, metrics: FontMetrics, charWidth: Double): Int =
+        px(2, charWidth) + metrics.stringWidth(label) + max(2, (charWidth / 3).toInt())
+
+    private fun visualRows(metrics: FontMetrics, charWidth: Double, gutterWidth: Int): RowIndex {
         val usable = if (width > 0) width else preferredSize.width
-        val wrapColumns = max(1, (usable - gutterWidth - charWidth) / charWidth)
+        val wrapColumns = max(1, ((usable - gutterWidth - charWidth) / charWidth).toInt())
         rowIndexCache?.let { if (it.wrapColumns == wrapColumns) return it }
         foldRanges()
         val collapsed = HashMap<Int, Int>()
@@ -2035,7 +2073,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     }
 
     private fun dragTo(point: Point) {
-        val top = pinnedHeaderHeight(getFontMetrics(editorFont))
+        val top = pinnedHeaderHeight(editorMetrics())
         var y = point.y
         if (point.y < top) { scrollVisualRow = (scrollVisualRow - 1).coerceAtLeast(0); y = top }
         else if (point.y > height) { scrollVisualRow = (scrollVisualRow + 1).coerceIn(0, maxScrollVisualRow()); y = height - 1 }
@@ -2078,12 +2116,12 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     // ---- context menu -------------------------------------------------------------------------------
 
     private fun caretPoint(): Point {
-        val metrics = getFontMetrics(editorFont)
-        val charWidth = max(1, metrics.charWidth('M'))
+        val metrics = editorMetrics()
+        val charWidth = cellWidth()
         val rows = visualRowsForCurrentViewport()
         val idx = rows.indexOfPosition(caret.line, caret.column)
         val row = rows[idx]
-        val x = gutterWidth(metrics, charWidth) + (caret.column - row.startColumn) * charWidth
+        val x = gutterWidth(metrics, charWidth) + px(caret.column - row.startColumn, charWidth)
         val y = pinnedHeaderHeight(metrics) + (idx - scrollVisualRow + 1) * metrics.height
         return Point(x, y.coerceIn(0, max(0, height)))
     }
@@ -2329,10 +2367,10 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         }
     }
 
-    private fun foldedSummary(visualRow: VisualRow, charWidth: Int, gutterWidth: Int): FoldedSummary {
+    private fun foldedSummary(visualRow: VisualRow, charWidth: Double, gutterWidth: Int): FoldedSummary {
         val firstLine = lines[visualRow.lineIndex].trimEnd()
         val lastLine = lines[visualRow.foldedEndLine].trimStart()
-        val availableCharacters = ((width - gutterWidth) / charWidth).coerceAtLeast(5)
+        val availableCharacters = ((width - gutterWidth) / charWidth).toInt().coerceAtLeast(5)
         val fullCharacters = firstLine.length + lastLine.length + 5
         if (fullCharacters <= availableCharacters) {
             return FoldedSummary(
@@ -2352,9 +2390,9 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     }
 
     private fun toggleFoldAt(point: Point): Boolean {
-        val metrics = getFontMetrics(editorFont)
+        val metrics = editorMetrics()
         val lineHeight = metrics.height.coerceAtLeast(1)
-        val charWidth = max(1, metrics.charWidth('M'))
+        val charWidth = cellWidth()
         val gutter = gutterWidth(metrics, charWidth)
         val bodyY = point.y - pinnedHeaderHeight(metrics)
         if (bodyY < 0) return false
@@ -2374,11 +2412,11 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         ).contains(point.x, bodyY)
         val summaryMarker = if (row.foldedEndLine > row.lineIndex) {
             val summary = foldedSummary(row, charWidth, gutter)
-            val markerX = gutter + metrics.stringWidth(summary.prefix)
+            val markerX = gutter + advancePx(summary.prefix)
             Rectangle(
                 markerX,
                 (rowIndex - scrollVisualRow) * lineHeight,
-                metrics.stringWidth("..."),
+                advancePx("..."),
                 lineHeight,
             ).contains(point.x, bodyY)
         } else {
@@ -2414,8 +2452,8 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         (rows.size - visibleRowCount()).coerceAtLeast(0)
 
     private fun visualRowsForCurrentViewport(): RowIndex {
-        val metrics = getFontMetrics(editorFont)
-        val charWidth = max(1, metrics.charWidth('M'))
+        val metrics = editorMetrics()
+        val charWidth = cellWidth()
         return visualRows(metrics, charWidth, gutterWidth(metrics, charWidth))
     }
 
@@ -2512,8 +2550,8 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
 
     private fun ensureCaretVisible() {
         val visibleRows = visibleRowCount()
-        val metrics = getFontMetrics(editorFont)
-        val charWidth = max(1, metrics.charWidth('M'))
+        val metrics = editorMetrics()
+        val charWidth = cellWidth()
         val visualRows = visualRows(metrics, charWidth, gutterWidth(metrics, charWidth))
         val caretVisualRow = visualRows.indexOfCaret(caret)
         if (caretVisualRow < scrollVisualRow) scrollVisualRow = caretVisualRow
@@ -2538,14 +2576,14 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     }
 
     private fun updateDiagnosticTooltip(point: Point) {
-        val metrics = getFontMetrics(editorFont)
+        val metrics = editorMetrics()
         val lineHeight = metrics.height
         val bodyY = point.y - pinnedHeaderHeight(metrics)
         if (bodyY < 0) {
             updateToolTip()
             return
         }
-        val charWidth = max(1, metrics.charWidth('M'))
+        val charWidth = cellWidth()
         val gutterWidth = gutterWidth(metrics, charWidth)
         if (point.x >= gutterWidth) {
             updateToolTip()
@@ -3015,7 +3053,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         visualRow: VisualRow,
         row: Int,
         lineHeight: Int,
-        charWidth: Int,
+        charWidth: Double,
         gutterWidth: Int,
     ) {
         val c = findCompiled ?: return
@@ -3028,9 +3066,9 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
             val visibleEnd = min(e, visualRow.endColumn)
             g2.color = if (current != null && current.line == visualRow.lineIndex && current.start == s) findCurrentColor else findColor
             g2.fillRect(
-                gutterWidth + (s - visualRow.startColumn) * charWidth,
+                gutterWidth + px(s - visualRow.startColumn, charWidth),
                 row * lineHeight,
-                max(1, (visibleEnd - s) * charWidth),
+                max(1, px(visibleEnd - visualRow.startColumn, charWidth) - px(s - visualRow.startColumn, charWidth)),
                 lineHeight,
             )
             true
@@ -3042,7 +3080,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         visualRow: VisualRow,
         row: Int,
         lineHeight: Int,
-        charWidth: Int,
+        charWidth: Double,
         gutterWidth: Int,
     ) {
         val pair = bracketPair ?: return
@@ -3050,7 +3088,8 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         g2.color = palette.caret
         fun mark(line: Int, column: Int) {
             if (line == visualRow.lineIndex && column >= visualRow.startColumn && column < visualRow.endColumn) {
-                g2.drawRect(gutterWidth + (column - visualRow.startColumn) * charWidth, row * lineHeight, charWidth, lineHeight - 1)
+                val bx = gutterWidth + px(column - visualRow.startColumn, charWidth)
+                g2.drawRect(bx, row * lineHeight, gutterWidth + px(column + 1 - visualRow.startColumn, charWidth) - bx, lineHeight - 1)
             }
         }
         mark(pair.openLine, pair.openColumn)
@@ -3082,7 +3121,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         if (e.x < width - scrollbarWidth) return false
         val rows = visualRowsForCurrentViewport()
         val g = scrollbarGeometry(rows) ?: return false
-        val y = e.y - pinnedHeaderHeight(getFontMetrics(editorFont))
+        val y = e.y - pinnedHeaderHeight(editorMetrics())
         if (y in g[0] until g[0] + g[1]) {
             scrollbarDragOffset = y - g[0]
         } else {
@@ -3095,7 +3134,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     private fun dragScrollbar(mouseY: Int) {
         val rows = visualRowsForCurrentViewport()
         val g = scrollbarGeometry(rows) ?: return
-        val y = mouseY - pinnedHeaderHeight(getFontMetrics(editorFont))
+        val y = mouseY - pinnedHeaderHeight(editorMetrics())
         val travel = (g[2] - g[1]).coerceAtLeast(1)
         val ratio = ((y - scrollbarDragOffset).toDouble() / travel).coerceIn(0.0, 1.0)
         scrollVisualRow = (ratio * maxScrollVisualRow(rows)).roundToInt()
@@ -3115,7 +3154,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
     private fun completionPopupGeometry(
         metrics: FontMetrics,
         lineHeight: Int,
-        charWidth: Int,
+        charWidth: Double,
         gutterWidth: Int,
         visibleRows: Int,
         visualRows: List<VisualRow> = visualRowsForCurrentViewport(),
@@ -3131,15 +3170,15 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         val popupWidth = min(max(320, desiredWidth), max(320, width - gutterWidth - 16))
         val visibleItemCount = visibleCompletionRows(lineHeight)
         val popupHeight = visibleItemCount * lineHeight + 6
-        val x = (gutterWidth + col * charWidth).coerceIn(0, max(0, width - popupWidth - 4))
+        val x = (gutterWidth + px(col, charWidth)).coerceIn(0, max(0, width - popupWidth - 4))
         val y = (row * lineHeight).coerceIn(0, max(0, bodyHeight() - popupHeight - 4))
         return CompletionPopupGeometry(x, y, popupWidth, popupHeight, labelColumnWidth, lineHeight, visibleItemCount)
     }
 
     private fun completionIndexAt(point: Point): Int? {
         if (completionItems.isEmpty()) return null
-        val metrics = getFontMetrics(editorFont)
-        val charWidth = max(1, metrics.charWidth('M'))
+        val metrics = editorMetrics()
+        val charWidth = cellWidth()
         val lineHeight = metrics.height.coerceAtLeast(1)
         val gutter = gutterWidth(metrics, charWidth)
         val geometry = completionPopupGeometry(metrics, lineHeight, charWidth, gutter, visibleRowCount()) ?: return null
@@ -3150,7 +3189,7 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         return index.takeIf { it in completionItems.indices }
     }
 
-    private fun visibleCompletionRows(lineHeight: Int = getFontMetrics(editorFont).height.coerceAtLeast(1)): Int {
+    private fun visibleCompletionRows(lineHeight: Int = editorMetrics().height.coerceAtLeast(1)): Int {
         if (completionItems.isEmpty()) return 0
         val maxByHeight = ((bodyHeight() - 12) / lineHeight).coerceAtLeast(3)
         return min(completionItems.size, min(20, maxByHeight))

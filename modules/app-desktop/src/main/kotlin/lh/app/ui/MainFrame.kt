@@ -41,6 +41,7 @@ import javax.swing.JSplitPane
 import javax.swing.JTabbedPane
 import javax.swing.KeyStroke
 import javax.swing.SwingUtilities
+import javax.swing.UIManager
 import javax.swing.Timer
 import javax.swing.WindowConstants
 
@@ -66,7 +67,7 @@ private class Workbench(val model: RequestTabModel, val request: javax.swing.JCo
     }
 }
 
-class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.windowTitle()), UiActions {
+class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller)), UiActions {
     private val sidebarTabs = JTabbedPane()
     private val tabPane = JTabbedPane()
     private val center = JPanel(CardLayout())
@@ -94,7 +95,36 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
     private val gitPanel by lazy { lh.app.git.GitPanel(controller, gitModel) }
     private val builtViews = HashSet<String>()
 
+    // ---- title bar: one Action per command, shared by the menu, the title-bar button and the key dispatcher ----
+    private fun command(name: String, tip: String, accel: String? = null, run: (java.awt.event.ActionEvent?) -> Unit): javax.swing.AbstractAction =
+        object : javax.swing.AbstractAction(name) {
+            init {
+                accel?.let { putValue(ACCELERATOR_KEY, KeyStroke.getKeyStroke(it)) }
+                putValue(SHORT_DESCRIPTION, if (accel == null) tip else "$tip (${shortcutText(accel)})")
+            }
+            override fun actionPerformed(e: java.awt.event.ActionEvent?) = run(e)
+        }
+    private val openAction = command("Open collection…", "Open collection", "ctrl O") { openCollectionDialog() }
+    private val importAction = command("Import…", "Import", "ctrl shift I") { importDialog() }
+    private val exportAction = command("Export…", "Export the collection") { exportCollection() }
+    private val saveAction = command("Save", "Save (Shift-click: save all)", "ctrl S") { e -> if (e != null && e.modifiers and java.awt.event.ActionEvent.SHIFT_MASK != 0) saveAll() else saveActive() }
+    private val undoAction = command("Undo", "Undo") { undoFocused() }
+    private val redoAction = command("Redo", "Redo") { redoFocused() }
+    private val settingsAction = command("Preferences…", "Application settings", "ctrl COMMA") { openPreferences() }
+    private val paletteAction = command("Command palette…", "Command palette", "ctrl K") { palette() }
+    private val workspaceLabel = WorkspaceLabel().apply { name = "titlebar-workspace" }
+    private val versionLabel = javax.swing.JLabel(lh.app.AppVersion.current()).apply { name = "titlebar-version" }
+    /** True when the menu and the buttons live in the custom (FlatLaf) title bar; false: a row below the native title bar. */
+    val combinedTitleBar: Boolean
+    /** The row below a native title bar holding the buttons (null when they are in the title bar). */
+    private var titleRow: JPanel? = null
+    private val titleButtons = LinkedHashMap<String, javax.swing.JButton>()
+    private var removeUndoListener: (() -> Unit)? = null
+    private val focusListener = java.beans.PropertyChangeListener { refreshActions() }
+
     init {
+        JFrame.setDefaultLookAndFeelDecorated(false)   // only the frame being created above asked for it
+        combinedTitleBar = isUndecorated && rootPane.windowDecorationStyle == javax.swing.JRootPane.FRAME
         defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
         val s = controller.settings.value
         size = Dimension(s.windowWidth, s.windowHeight)
@@ -125,7 +155,12 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         lh.app.vm.KeyValueEditorPrefs.install(controller)
 
         mainSplit = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebarTabs, center).apply { dividerLocation = s.sidebarWidth; border = null }
-        contentPane.add(topBar(), BorderLayout.NORTH)
+        val north = JPanel(BorderLayout())
+        jMenuBar = buildMenu()
+        if (combinedTitleBar) installCombinedTitleBar(jMenuBar) else north.add(buildTitleRow().also { titleRow = it }, BorderLayout.NORTH)
+        north.add(topBar(), BorderLayout.CENTER)
+        contentPane.add(north, BorderLayout.NORTH)
+        minimumSize = Dimension(if (combinedTitleBar) 880 else 760, 480)
         views.add(mainSplit, "requests")
         contentPane.add(views, BorderLayout.CENTER)
         contentPane.add(JPanel(BorderLayout()).apply {
@@ -133,9 +168,9 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
             add(statusLeft, BorderLayout.WEST)
             add(JPanel(FlowLayout(FlowLayout.RIGHT, 14, 0)).apply { add(TlsBadge(controller) { openPreferences() }); add(lh.app.git.GitStatusLabel(controller, gitModel)); add(statusRight) }, BorderLayout.EAST)
         }, BorderLayout.SOUTH)
-        jMenuBar = buildMenu()
 
         tabPane.addChangeListener {
+            refreshActions()
             if (syncing) return@addChangeListener
             when (val c = tabPane.selectedComponent) {
                 is Workbench -> controller.activate(c.model)
@@ -182,7 +217,33 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         addWindowListener(object : WindowAdapter() { override fun windowClosing(e: WindowEvent) { exit() } })
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher { e -> handleKey(e) }
         TextFieldMenus.install()
+        removeUndoListener = TextFieldMenus.onUndoStateChanged { refreshActions() }
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("permanentFocusOwner", focusListener)
+        refreshActions()
         Themes.zoomHandler = { delta -> zoom(delta) }
+    }
+
+    companion object {
+        /**
+         * Asks Swing for custom (FlatLaf) window decorations for the frame being created, when the setting is on and the platform can do it:
+         * not macOS (native title bar and menu conventions stay), not a headless run, not the experimental Wayland toolkit (no client-side
+         * decorations there), and only with FlatLaf installed. Returns the window title.
+         */
+        private fun prepareWindow(controller: AppController): String {
+            JFrame.setDefaultLookAndFeelDecorated(controller.settings.value.combinedTitleBar && customDecorationsAvailable())
+            return lh.app.AppVersion.windowTitle()
+        }
+
+        fun customDecorationsAvailable(): Boolean =
+            !java.awt.GraphicsEnvironment.isHeadless() &&
+                !com.formdev.flatlaf.util.SystemInfo.isMacOS &&
+                UIManager.getLookAndFeel() is com.formdev.flatlaf.FlatLaf && UIManager.getLookAndFeel().supportsWindowDecorations &&
+                !java.awt.Toolkit.getDefaultToolkit().javaClass.name.contains("WLToolkit")
+
+        /** "ctrl shift I" -> "Ctrl+Shift+I" (Cmd on macOS is not mapped: the app's accelerators use Ctrl everywhere). */
+        fun shortcutText(accel: String): String = accel.split(' ').joinToString("+") { t ->
+            when (t.lowercase()) { "comma" -> ","; "enter" -> "Enter"; else -> t.replaceFirstChar { it.uppercase() } }
+        }
     }
 
     // ---- layout pieces --------------------------------------------------------------------
@@ -190,7 +251,6 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
     private fun topBar() = JPanel(BorderLayout()).apply {
         border = BorderFactory.createEmptyBorder(4, 8, 4, 8)
         add(JPanel(FlowLayout(FlowLayout.LEFT, 10, 0)).apply {
-            add(JLabel("Lighthouse", AppIcon.icon(20), JLabel.LEADING).apply { font = font.deriveFont(Font.BOLD, 15f); iconTextGap = 6 })
             val group = ButtonGroup()
             listOf("requests" to "Requests", "runner" to "Runner", "mocks" to "Mocks", "git" to "Git", "keepass" to "KeePass").forEach { (id, label) ->
                 val b = javax.swing.JToggleButton(label, id == "requests").apply {
@@ -206,8 +266,67 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
             envBox.prototypeDisplayValue = "a long environment name"
             add(envBox)
             add(JButton("Manage…").apply { addActionListener { manageEnvironments() } })
-            add(JButton("Ctrl+K").apply { toolTipText = "Command palette"; addActionListener { palette() } })
         }, BorderLayout.EAST)
+    }
+
+    private fun titleButton(id: String, action: javax.swing.Action, icon: javax.swing.Icon) = javax.swing.JButton(action).apply {
+        hideActionText = true; text = null; this.icon = icon
+        name = "titlebar-$id"
+        accessibleContext.accessibleName = (action.getValue(javax.swing.Action.NAME) as String).removeSuffix("…")
+        putClientProperty("JButton.buttonType", "borderless"); isFocusable = false
+        margin = java.awt.Insets(3, 3, 3, 3)
+        titleButtons[id] = this
+    }
+
+    private fun separator() = javax.swing.JSeparator(javax.swing.SwingConstants.VERTICAL).apply {
+        val d = Dimension(8, 18); preferredSize = d; maximumSize = d; minimumSize = d
+    }
+
+    /** Buttons, collection and version: the same content in the custom title bar and in the row under a native one. */
+    private fun populateTitleContent(into: java.awt.Container) {
+        into.add(titleButton("open", openAction, TitleBarIcons.open()))
+        into.add(titleButton("import", importAction, TitleBarIcons.importIcon()))
+        into.add(titleButton("export", exportAction, TitleBarIcons.export()))
+        into.add(titleButton("save", saveAction, TitleBarIcons.save()))
+        into.add(separator())
+        into.add(titleButton("undo", undoAction, TitleBarIcons.undo()))
+        into.add(titleButton("redo", redoAction, TitleBarIcons.redo()))
+        into.add(titleButton("settings", settingsAction, TitleBarIcons.settings()))
+        into.add(javax.swing.Box.createHorizontalStrut(10))
+        workspaceLabel.onClick { _, _, _ -> openCollectionDialog() }
+        into.add(workspaceLabel)
+        into.add(javax.swing.Box.createHorizontalGlue())
+        versionLabel.apply {
+            foreground = Themes.muted(); font = font.deriveFont(font.size2D - 1f)
+            cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+            toolTipText = "Lighthouse ${lh.app.AppVersion.current()} · Java ${Runtime.version().feature()} · ${System.getProperty("os.name")} (click for About)"
+            accessibleContext.accessibleName = "Version ${lh.app.AppVersion.current()}"
+            border = BorderFactory.createEmptyBorder(0, 6, 0, 6)
+            onClick { _, _, _ -> showAbout() }
+        }
+        into.add(versionLabel)
+        into.add(titleButton("palette", paletteAction, TitleBarIcons.palette()))
+        refreshStatusRight(); refreshActions()
+    }
+
+    /** Custom window decorations: the icon, "Lighthouse", the menus and the buttons live in the title bar; the window buttons follow on the right. */
+    private fun installCombinedTitleBar(bar: JMenuBar) {
+        bar.add(JLabel("Lighthouse").apply {
+            name = "titlebar-title"; font = font.deriveFont(Font.BOLD)
+            border = BorderFactory.createEmptyBorder(0, 2, 0, 12)
+            putClientProperty(com.formdev.flatlaf.FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION, true)
+        }, 0)
+        bar.add(javax.swing.Box.createHorizontalStrut(6))
+        bar.add(separator())
+        populateTitleContent(bar)
+    }
+
+    /** Native title bar (or macOS): the same controls in one row at the top of the content. */
+    private fun buildTitleRow(): JPanel = JPanel().apply {
+        name = "titlebar-row"
+        layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.X_AXIS)
+        border = BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UIManager.getColor("Component.borderColor") ?: Themes.muted()), BorderFactory.createEmptyBorder(2, 6, 2, 6))
+        populateTitleContent(this)
     }
 
     private fun buildWelcome() {
@@ -242,7 +361,14 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         welcome.add(box, BorderLayout.NORTH)
     }
 
-    private fun buildMenu(): JMenuBar = JMenuBar().apply {
+    /** The title bar's own widgets sit in the menu bar too; `menuCount` / `getMenu(i)` keep meaning "the i-th menu". */
+    private class MenusOnlyBar : JMenuBar() {
+        private fun menus() = components.filterIsInstance<JMenu>()
+        override fun getMenuCount() = menus().size
+        override fun getMenu(i: Int): JMenu? = menus().getOrNull(i)
+    }
+
+    private fun buildMenu(): JMenuBar = MenusOnlyBar().apply {
         fun item(text: String, key: String? = null, f: () -> Unit) = JMenuItem(text).apply {
             key?.let { accelerator = KeyStroke.getKeyStroke(it) }
             addActionListener { f() }
@@ -251,7 +377,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
             add(item("New request", "ctrl N") { newRequest() })
             add(JMenu("New request of type").apply { lh.app.proto.Protocols.all.forEach { p -> add(item(p.label) { newRequest(p.id) }) } })
             add(item("New collection…") { newCollectionDialog() })
-            add(item("Open collection…", "ctrl O") { openCollectionDialog() })
+            add(JMenuItem(openAction))
             add(JMenu("Open recent").apply {
                 addMenuListener(object : javax.swing.event.MenuListener {
                     override fun menuSelected(e: javax.swing.event.MenuEvent) {
@@ -263,14 +389,16 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
                     override fun menuCanceled(e: javax.swing.event.MenuEvent) {}
                 })
             })
-            add(item("Import…", "ctrl shift I") { importDialog() })
-            add(item("Preferences…", "ctrl COMMA") { openPreferences() })
+            add(JMenuItem(importAction))
+            add(JMenuItem(exportAction))
+            add(JMenuItem(settingsAction))
             addSeparator()
-            add(item("Save", "ctrl S") { saveActive() })
+            add(JMenuItem(saveAction))
             add(item("Close tab", "ctrl W") { closeSelected() })
             addSeparator()
             add(item("Exit") { exit() })
         })
+        add(JMenu("Edit").apply { add(JMenuItem(undoAction)); add(JMenuItem(redoAction)) })
         add(JMenu("Request").apply {
             add(item("Send", "ctrl ENTER") { sendActive() })
             add(item("Generate code…", "ctrl shift G") { generateCode() })
@@ -290,6 +418,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
                 add(JRadioButtonMenuItem("Beside the request", !controller.settings.value.responseBelow).apply { g.add(this); addActionListener { setResponseBelow(false) } })
             })
             add(item("Larger editor text") { zoom(1) }); add(item("Smaller editor text") { zoom(-1) })
+            add(item("Editor font…") { openPreferences("Editor font") })
             addSeparator()
             add(item("Requests", "ctrl alt 1") { showView("requests") })
             add(item("Collection runner", "ctrl alt 2") { showView("runner") })
@@ -297,13 +426,11 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
             add(item("Git", "ctrl alt 5") { showView("git") })
             add(item("KeePass", "ctrl alt 4") { showView("keepass") })
             addSeparator()
-            add(item("Command palette…", "ctrl K") { palette() })
+            add(JMenuItem(paletteAction))
         })
         add(JMenu("Help").apply {
             add(item("Keyboard shortcuts") { KeyboardShortcutsDialog.show(this@MainFrame) })
-            add(item("About Lighthouse") {
-                JOptionPane.showMessageDialog(this@MainFrame, "Lighthouse ${lh.app.AppVersion.current()}\nAPI client IDE: files, Git, scripts, mocks.\nDesktop shell (preview).", "About", JOptionPane.INFORMATION_MESSAGE, AppIcon.icon(64))
-            })
+            add(item("About Lighthouse") { showAbout() })
         })
     }
 
@@ -395,6 +522,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
                     (if (s.preview) "<i>" else "") + s.title.replace("<", "&lt;") + (if (s.preview) "</i>" else "") + (if (s.dirty) " ●" else "") + "</html>"
                 val i = tabPane.indexOfComponent(workbenches[tabModel])
                 if (i >= 0) tabPane.setToolTipTextAt(i, s.path ?: "unsaved")
+                refreshActions()
             }
             addMouseListener(object : java.awt.event.MouseAdapter() {
                 override fun mousePressed(e: java.awt.event.MouseEvent) {
@@ -423,6 +551,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
                 if (shownPath != m.folderPath) { shownPath = m.folderPath; title = m.title }   // reads the folder file: only when the path changed
                 label.text = "<html><i>Settings:</i> " + title.replace("<", "&lt;") + (if (s.dirty) " ●" else "") + "</html>"
                 val i = tabPane.indexOfComponent(scopePanels[m])
+                refreshActions()
                 if (i >= 0) tabPane.setToolTipTextAt(i, (if (m.isCollection) "lighthouse.yaml" else m.folderPath + "/_folder.yaml") + " · " + m.root)
             }
             addMouseListener(object : java.awt.event.MouseAdapter() {
@@ -495,7 +624,7 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
     }
 
     /** Preferences (Security: certificate handling and trusted certificates for the whole app). */
-    fun openPreferences(): PreferencesDialog = PreferencesDialog.open(this, controller)
+    fun openPreferences(page: String? = null): PreferencesDialog = PreferencesDialog.open(this, controller, page)
 
     override fun status(message: String) {
         statusLeft.text = message
@@ -504,6 +633,120 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
     }
 
     override fun showError(title: String, message: String) { JOptionPane.showMessageDialog(this, message, title, JOptionPane.ERROR_MESSAGE) }
+
+    private fun showAbout() {
+        JOptionPane.showMessageDialog(this, "Lighthouse ${lh.app.AppVersion.current()}\nAPI client IDE: files, Git, scripts, mocks.\nDesktop shell (preview).", "About", JOptionPane.INFORMATION_MESSAGE, AppIcon.icon(64))
+    }
+
+    private fun exportCollection() {
+        ExportCollection.run(this, controller, controller.workspace.activeRoot.value)?.let { status(it) }
+    }
+
+    /** Shift-click on Save: every tab with unsaved changes that already has a file (new unsaved requests ask where to go, so they stay). */
+    private fun saveAll() {
+        controller.tabs.value.filter { it.state.value.dirty && it.path != null }.forEach { saveTab(it) }
+        controller.scopeTabs.dirtyTabs().forEach { saveScope(it) }
+    }
+
+    /** The editor or text field the keyboard is in, if it belongs to this window. */
+    private fun focusTarget(): Component? {
+        val o = KeyboardFocusManager.getCurrentKeyboardFocusManager().permanentFocusOwner ?: return null
+        return o.takeIf { SwingUtilities.getWindowAncestor(it) === this }
+    }
+
+    private fun editorOf(c: Component?): lh.editor.CodeEditor? = c as? lh.editor.CodeEditor ?: c?.let { SwingUtilities.getAncestorOfClass(lh.editor.CodeEditor::class.java, it) as? lh.editor.CodeEditor }
+
+    private fun undoFocused() {
+        val t = focusTarget()
+        editorOf(t)?.let { it.commandUndo(); refreshActions(); return }
+        (t as? javax.swing.text.JTextComponent)?.let { TextFieldMenus.undo(it) }
+    }
+
+    private fun redoFocused() {
+        val t = focusTarget()
+        editorOf(t)?.let { it.commandRedo(); refreshActions(); return }
+        (t as? javax.swing.text.JTextComponent)?.let { TextFieldMenus.redo(it) }
+    }
+
+    private fun activeDirty(): Boolean = when (val c = tabPane.selectedComponent) {
+        is ScopeSettingsPanel -> c.model.dirty
+        is Workbench -> c.model.state.value.dirty
+        else -> false
+    }
+
+    /** Enabled state of Save, Undo and Redo: follows the selected tab and the focused editor. */
+    private fun refreshActions() {
+        saveAction.isEnabled = activeDirty()
+        val t = focusTarget()
+        val ed = editorOf(t)
+        val tc = t as? javax.swing.text.JTextComponent
+        undoAction.isEnabled = ed?.isEditable == true || (tc != null && TextFieldMenus.canUndo(tc))
+        redoAction.isEnabled = ed?.isEditable == true || (tc != null && TextFieldMenus.canRedo(tc))
+    }
+
+    /**
+     * FlatLaf gives the embedded menu bar its preferred width, so a long collection path would push the version and the palette button under the
+     * window buttons. The label is told how much room is left (window width minus the window buttons minus everything else) and offers no more.
+     */
+    private fun fitTitleBar() { fitPasses = 0; applyBudget() }
+
+    private fun applyBudget() {
+        if (!combinedTitleBar) return
+        val bar = jMenuBar ?: return
+        val close = findWindowButtons(rootPane) ?: return
+        val barX = SwingUtilities.convertPoint(bar, 0, 0, rootPane).x
+        val buttonsX = SwingUtilities.convertPoint(close.parent, 0, 0, rootPane).x
+        if (buttonsX <= barX) return
+        val others = bar.components.filter { it !== workspaceLabel && it.isVisible }.sumOf { it.preferredSize.width }
+        workspaceLabel.setBudget(buttonsX - barX - others - glueReserve)
+        relayoutTitleBar()
+    }
+
+    private var glueReserve = 14
+    private var fitPasses = 0
+
+    /**
+     * FlatLaf keeps a gap of its own around the glue, so the first estimate is corrected by looking at the result: if the last component sticks
+     * out past the bar, the reserve was too small; it grows by that much (and stays, for later resizes) and the label is fitted again.
+     */
+    private fun checkTitleBarFit() {
+        val bar = jMenuBar ?: return
+        val last = bar.components.lastOrNull { it.isVisible } ?: return
+        val over = last.x + last.width - bar.width
+        if (over > 0 && fitPasses++ < 4) { glueReserve += over; applyBudget() }
+    }
+
+    private fun relayoutTitleBar() {
+        var p: Component? = jMenuBar
+        while (p != null && p !== rootPane) { p.invalidate(); p = p.parent }
+        rootPane.layeredPane.components.forEach { it.invalidate() }
+        rootPane.validate()
+        Timer(60) { checkTitleBarFit() }.apply { isRepeats = false; start() }
+    }
+
+    private fun findWindowButtons(c: Component): javax.swing.JButton? {
+        if (c is javax.swing.JButton && c.accessibleContext?.accessibleName == "Close") return c
+        (c as? java.awt.Container)?.components?.forEach { findWindowButtons(it)?.let { f -> return f } }
+        return null
+    }
+
+    /** FlatLaf's title pane reads its client properties only once it knows its window, which is the case from here on. */
+    override fun addNotify() {
+        super.addNotify()
+        if (combinedTitleBar) {
+            addComponentListener(object : java.awt.event.ComponentAdapter() { override fun componentResized(e: java.awt.event.ComponentEvent) { SwingUtilities.invokeLater { fitTitleBar() } } })
+            SwingUtilities.invokeLater { fitTitleBar() }
+            rootPane.putClientProperty(com.formdev.flatlaf.FlatClientProperties.TITLE_BAR_SHOW_ICON, true)
+            rootPane.putClientProperty(com.formdev.flatlaf.FlatClientProperties.TITLE_BAR_SHOW_TITLE, false)
+            rootPane.putClientProperty(com.formdev.flatlaf.FlatClientProperties.MENU_BAR_EMBEDDED, true)
+        }
+    }
+
+    override fun dispose() {
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().removePropertyChangeListener("permanentFocusOwner", focusListener)
+        removeUndoListener?.invoke(); removeUndoListener = null
+        super.dispose()
+    }
 
     private fun sendActive() {
         if (tabPane.selectedComponent is ScopeSettingsPanel) { status("Select a request to send it"); return }
@@ -700,6 +943,8 @@ class MainFrame(val controller: AppController) : JFrame(lh.app.AppVersion.window
         val root = controller.workspace.activeRoot.value
         val oc = root?.let(controller.workspace::collection)
         val env = root?.let(controller.workspace::activeEnvironmentName)
+        workspaceLabel.setWorkspace(oc?.name ?: "No collection open", if (oc == null) "" else root.toString())
+        if (combinedTitleBar) SwingUtilities.invokeLater { fitTitleBar() }
         statusRight.text = if (oc == null) "No collection open" else "${oc.name}  ·  env: ${env ?: "none"}  ·  ${controller.tabs.value.size + controller.scopeTabs.tabs.value.size} tab(s)"
     }
 

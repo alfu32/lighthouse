@@ -211,6 +211,7 @@ class TimingBars : JPanel() {
         super.paintComponent(g)
         val g2 = g.create() as Graphics2D
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        lh.editor.TextHints.apply(g2)
         val phases = listOf(
             "DNS lookup" to t.dnsMs, "TCP connect" to t.connectMs, "TLS handshake" to t.tlsMs,
             "Waiting (TTFB)" to t.ttfbMs, "Download" to (t.totalMs - t.ttfbMs.coerceAtLeast(0)).coerceAtLeast(0), "Total" to t.totalMs,

@@ -70,6 +70,9 @@ FlatLaf's window-decoration libraries (`com/formdev/flatlaf/natives/`) and JNA's
 (`com/sun/jna/…`, used by the CLI's terminal detection). They are shared objects too; Lighthouse's own code never loads them
 by path. JNA alone brings about 180 files (5 MB uncompressed, 1.8 MB inside the jar) for platforms from AIX to Windows ARM. They could be pruned per platform to make the platform jars about 1.7 MB smaller; this is not done because the effect on terminal detection on the pruned platforms was not tested.
 
+Other bundled resources: the JetBrains Mono code font (four TTF faces, SIL OFL 1.1, `com/formdev/flatlaf/fonts/jetbrains_mono/`,
+about 1.1 MB) with its licence text `OFL.txt`; see `THIRD-PARTY-NOTICES.md`. `JarContentTest` asserts both are in every jar.
+
 ## What is merged and what is dropped
 
 - `META-INF/services/*` are **merged** (all protocol engines, gRPC name resolvers, load balancers and channel providers, the

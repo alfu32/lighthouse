@@ -106,7 +106,20 @@ object TextFieldMenus {
         bind(c, KeyStroke.getKeyStroke(KeyEvent.VK_Z, mask or InputEvent.SHIFT_DOWN_MASK), "lh.redo") { redo(st) }
     }
 
-    private fun reset(st: State) { st.group?.end(); st.group = null; st.undo.discardAllEdits() }
+    private fun reset(st: State) { st.group?.end(); st.group = null; st.undo.discardAllEdits(); changed() }
+
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    private fun changed() { listeners.forEach { it() } }
+
+    /** [l] runs whenever the undo state of any text field changes (typing, undo, redo, a new document). Returns the call that removes it. */
+    fun onUndoStateChanged(l: () -> Unit): () -> Unit { listeners += l; return { listeners -= l } }
+
+    private fun stateOf(c: JTextComponent): State? = c.getClientProperty(STATE) as? State
+    /** True when [c] is a plain editable text field/area with something to undo (the title bar's Undo button). */
+    fun canUndo(c: JTextComponent): Boolean = c.isEditable && c.isEnabled && stateOf(c)?.let { it.group != null || it.undo.canUndo() } == true
+    fun canRedo(c: JTextComponent): Boolean = c.isEditable && c.isEnabled && stateOf(c)?.undo?.canRedo() == true
+    fun undo(c: JTextComponent) { stateOf(c)?.let { undo(it) } }
+    fun redo(c: JTextComponent) { stateOf(c)?.let { redo(it) } }
 
     private fun record(st: State, edit: javax.swing.undo.UndoableEdit) {
         val now = System.currentTimeMillis()
@@ -123,16 +136,19 @@ object TextFieldMenus {
         }
         st.lastType = type
         st.lastTime = now
+        changed()
     }
 
     private fun undo(st: State) {
         st.group?.end(); st.group = null
         try { if (st.undo.canUndo()) st.undo.undo() } catch (_: CannotUndoException) {}
+        changed()
     }
 
     private fun redo(st: State) {
         st.group?.end(); st.group = null
         try { if (st.undo.canRedo()) st.undo.redo() } catch (_: CannotRedoException) {}
+        changed()
     }
 
     /** The menu for [c] in its current state (also used by tests). */

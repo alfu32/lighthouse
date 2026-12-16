@@ -9,6 +9,7 @@ import javax.swing.SwingUtilities
 /** Desktop entry point: `lh-desktop [collection-folder]`. */
 fun main(args: Array<String>) {
     val controller = AppController()
+    Themes.setFontFamily(controller.settings.value.editorFontFamily)
     Themes.setFontSize(controller.settings.value.editorFontSize)
     SwingUtilities.invokeLater {
         Themes.apply(controller.theme())

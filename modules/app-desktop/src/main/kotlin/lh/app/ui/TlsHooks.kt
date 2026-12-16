@@ -35,6 +35,8 @@ class PreferencesDialog(owner: Frame?, private val controller: AppController) : 
 
     init {
         tabs.addTab("Security", security)
+        tabs.addTab("Editor font", EditorFontPanel(controller))
+        tabs.addTab("Window", WindowPrefsPanel(controller))
         contentPane.add(tabs, BorderLayout.CENTER)
         contentPane.add(JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT)).apply { add(JButton("Close").apply { addActionListener { dispose() } }) }, BorderLayout.SOUTH)
         defaultCloseOperation = DISPOSE_ON_CLOSE
@@ -44,7 +46,28 @@ class PreferencesDialog(owner: Frame?, private val controller: AppController) : 
 
     companion object {
         /** Opens the preferences on the Security page (also the target of the status-bar badge). */
-        fun open(owner: Frame?, controller: AppController): PreferencesDialog = PreferencesDialog(owner, controller).also { it.isVisible = true }
+        fun open(owner: Frame?, controller: AppController, page: String? = null): PreferencesDialog = PreferencesDialog(owner, controller).also { d ->
+            page?.let { p -> (0 until d.tabs.tabCount).firstOrNull { d.tabs.getTitleAt(it) == p }?.let { d.tabs.selectedIndex = it } }
+            d.isVisible = true
+        }
+    }
+}
+
+/** Preferences > Window: title bar layout. */
+class WindowPrefsPanel(controller: AppController) : JPanel(BorderLayout()) {
+    val combined = javax.swing.JCheckBox("Use combined title bar (menu, buttons and version share the window's title bar)", controller.settings.value.combinedTitleBar).apply {
+        name = "pref-combined-title-bar"
+        toolTipText = "Off: the system's own title bar, with the same buttons in a row below it. Takes effect the next time Lighthouse starts."
+        addActionListener { controller.updateSettings { it.copy(combinedTitleBar = isSelected) } }
+    }
+    init {
+        border = BorderFactory.createEmptyBorder(12, 14, 12, 14)
+        add(Box.createVerticalBox().apply {
+            add(combined.apply { alignmentX = Component.LEFT_ALIGNMENT })
+            add(JLabel("Applies the next time Lighthouse starts. Not available on macOS, where the native title bar and menu bar are always used.").apply {
+                alignmentX = Component.LEFT_ALIGNMENT; foreground = Themes.muted(); border = BorderFactory.createEmptyBorder(4, 24, 0, 0)
+            })
+        }, BorderLayout.NORTH)
     }
 }
 

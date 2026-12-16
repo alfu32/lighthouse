@@ -31,6 +31,7 @@ dependencies {
     implementation(projects.protoAi)
     implementation(libs.kotlinx.coroutines.core)
     implementation("com.formdev:flatlaf:3.7.2")
+    implementation("com.formdev:flatlaf-fonts-jetbrains-mono:2.304")   // JetBrains Mono, SIL OFL 1.1: the default code font
     testImplementation(libs.okhttp.mockwebserver3)
     testImplementation(libs.grpc.netty.shaded)
 }
@@ -66,7 +67,7 @@ tasks.register<Test>("guiTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     systemProperty("lh.gui.test", "true")
-    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.SentRequestGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest"); includeTestsMatching("lh.app.CollectionTreeGuiTest"); includeTestsMatching("lh.app.EditorMenusGuiTest"); includeTestsMatching("lh.app.FolderBaseUrlGuiTest") }
+    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.SentRequestGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest"); includeTestsMatching("lh.app.CollectionTreeGuiTest"); includeTestsMatching("lh.app.EditorMenusGuiTest"); includeTestsMatching("lh.app.FolderBaseUrlGuiTest"); includeTestsMatching("lh.app.EditorFontGuiTest"); includeTestsMatching("lh.app.TitleBarGuiTest") }
     useJUnitPlatform()
 }
 
@@ -149,4 +150,16 @@ tasks.register<JavaExec>("sentShots") {
     mainClass.set("lh.app.SentRequestScreenshotKt")
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     args(layout.projectDirectory.file("docs/request-sent.png").asFile.absolutePath)
+}
+
+// Renders the combined title bar and the switcher row under it, light and dark: docs/title-bar.png, docs/title-bar-dark.png
+//   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:titleBarShots
+tasks.register<JavaExec>("titleBarShots") {
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = testRuntime
+    mainClass.set("lh.app.TitleBarScreenshotKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    val dir = layout.projectDirectory.dir("docs").asFile.absolutePath
+    args(providers.gradleProperty("shot.light").orElse("$dir/title-bar.png").get(), providers.gradleProperty("shot.dark").orElse("$dir/title-bar-dark.png").get(), providers.gradleProperty("shot.width").orElse("1180").get(), providers.gradleProperty("shot.mode").orElse("combined").get())
 }

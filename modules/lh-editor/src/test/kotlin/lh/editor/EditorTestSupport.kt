@@ -63,11 +63,12 @@ internal fun mouse(e: CodeEditor, id: Int, p: Point, button: Int = MouseEvent.BU
 }
 
 /** Pixel position of (line, column) for an editor showing no pinned header, unscrolled, default font. */
-internal fun pointOf(e: CodeEditor, line: Int, col: Int): Point {
-    val fm = e.getFontMetrics(EditorFonts.code(14f))
-    val cw = fm.charWidth('M').coerceAtLeast(1)
-    val gutter = (e.lineCount + 1).toString().length * cw + cw * 4
-    return Point(gutter + col * cw + 1, line * fm.height + fm.height / 2)
+internal fun pointOf(e: CodeEditor, line: Int, col: Int, size: Float = 14f): Point {
+    val font = EditorFonts.code(size)
+    val fm = TextHints.metricsFor(font)
+    val cw = TextHints.cellWidth(font)
+    val gutter = TextHints.columnX((e.lineCount + 1).toString().length + 4, cw)
+    return Point(gutter + TextHints.columnX(col, cw) + 1, line * fm.height + fm.height / 2)
 }
 
 internal fun click(e: CodeEditor, line: Int, col: Int, clicks: Int = 1, mods: Int = 0, button: Int = MouseEvent.BUTTON1) {

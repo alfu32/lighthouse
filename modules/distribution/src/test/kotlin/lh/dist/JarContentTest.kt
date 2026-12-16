@@ -33,6 +33,21 @@ class JarContentTest {
         }
     }
 
+    /** The bundled code font (JetBrains Mono, SIL OFL 1.1) travels with its licence text in every flavor. */
+    @Test fun bundledCodeFontAndItsLicenceAreInside() {
+        for (jar in jars) {
+            val e = entries(jar)
+            val dir = "com/formdev/flatlaf/fonts/jetbrains_mono/"
+            for (face in listOf("Regular", "Bold", "Italic", "BoldItalic")) {
+                val ttf = e["${dir}JetBrainsMono-$face.ttf"]
+                assertTrue(ttf != null && ttf.size > 100_000, "JetBrains Mono $face missing from ${jar.fileName}")
+                assertTrue(ttf.take(4) == listOf<Byte>(0, 1, 0, 0), "JetBrains Mono $face is not a TrueType file")
+            }
+            val ofl = e["${dir}OFL.txt"]?.toString(Charsets.UTF_8).orEmpty()
+            assertTrue(ofl.contains("SIL OPEN FONT LICENSE Version 1.1") && ofl.contains("JetBrains Mono Project Authors"), "OFL licence text missing from ${jar.fileName}")
+        }
+    }
+
     // Third-party libraries that carry their own JNI libraries in their own resource folders (not ours, not executables):
     // FlatLaf (window decorations) and JNA (terminal detection via Clikt/Mordant). Anything else native outside native/ fails.
     private val thirdPartyNatives = listOf(
