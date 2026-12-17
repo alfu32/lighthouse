@@ -294,9 +294,9 @@ class JsonSchemaLiteTest {
         assertEquals(emptyList(), JsonSchemaLite.validate(s, all))
         assertIs<JsonArray>(JsonSchemaLite.sample(Json.parseToJsonElement("""{"type":"array"}""")))
     }
+}
 
-    private fun awaitTrue(what: String, cond: () -> Boolean) {
-        val end = System.nanoTime() + 5_000_000_000L
-        while (!cond()) { if (System.nanoTime() > end) throw AssertionError("timed out: $what"); Thread.sleep(10) }
-    }
+private fun awaitTrue(what: String, cond: () -> Boolean) {
+    val end = System.nanoTime() + 5_000_000_000L
+    while (!cond()) { if (System.nanoTime() > end) throw AssertionError("timed out: $what"); Thread.sleep(10) }
 }
