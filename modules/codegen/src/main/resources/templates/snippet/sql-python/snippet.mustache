@@ -1,0 +1,254 @@
+# SQL request: {{commentName}}
+{{#docs}}
+# {{text}}
+{{/docs}}
+#
+{{#isPostgres}}
+# Driver: psycopg 3.   Install: pip install "psycopg[binary]"
+{{/isPostgres}}
+{{#isMysql}}
+# Driver: MySQL Connector/Python.   Install: pip install mysql-connector-python
+{{/isMysql}}
+{{#isSqlserver}}
+# Driver: pyodbc with Microsoft's "ODBC Driver 18 for SQL Server".   Install: pip install pyodbc
+{{/isSqlserver}}
+{{#isSqlite}}
+# Driver: sqlite3 (part of Python, nothing to install).
+{{/isSqlite}}
+{{#isOracle}}
+# Driver: python-oracledb (thin mode).   Install: pip install oracledb
+{{/isOracle}}
+{{#hasEnvVars}}
+# Environment variables read by this program (nothing secret is written in the code):
+{{#envVars}}
+#   {{name}}: {{what}}
+{{/envVars}}
+{{/hasEnvVars}}
+{{#notes}}
+# Note: {{text}}
+{{/notes}}
+{{#usesBytes}}
+import base64
+{{/usesBytes}}
+{{#usesDateTime}}
+import datetime
+{{/usesDateTime}}
+{{#usesDecimal}}
+import decimal
+{{/usesDecimal}}
+import os
+import sys
+{{#usesUuid}}
+import uuid
+{{/usesUuid}}
+{{#isPostgres}}
+
+import psycopg
+{{/isPostgres}}
+{{#isMysql}}
+
+import mysql.connector
+{{/isMysql}}
+{{#isSqlserver}}
+
+import pyodbc
+{{/isSqlserver}}
+{{#isSqlite}}
+import sqlite3
+{{/isSqlite}}
+{{#isOracle}}
+
+import oracledb
+{{/isOracle}}
+
+{{#statements}}
+SQL_{{number}} = {{{sqlLiteral}}}
+{{/statements}}
+
+
+{{#isSqlserver}}
+def odbc_value(value):
+    # braces make ';' and '}' in a value harmless in an ODBC connection string
+    return "{" + value.replace("}", "}}") + "}"
+
+
+{{/isSqlserver}}
+def connect():
+{{#isPostgres}}
+    return psycopg.connect(
+        host={{{hostExpr}}},
+{{#hasPort}}
+        port={{{portNum}}},
+{{/hasPort}}
+{{#hasDb}}
+        dbname={{{dbExpr}}},
+{{/hasDb}}
+        user={{{userExpr}}},
+        password={{{passwordExpr}}},
+{{#hasTls}}
+        sslmode="{{sslmode}}",
+{{/hasTls}}
+{{#hasTimeout}}
+        options="-c statement_timeout={{timeoutMs}}",
+{{/hasTimeout}}
+        autocommit={{#autocommit}}True{{/autocommit}}{{^autocommit}}False{{/autocommit}},
+    )
+{{/isPostgres}}
+{{#isMysql}}
+    return mysql.connector.connect(
+        host={{{hostExpr}}},
+{{#hasPort}}
+        port={{{portNum}}},
+{{/hasPort}}
+{{#hasDb}}
+        database={{{dbExpr}}},
+{{/hasDb}}
+        user={{{userExpr}}},
+        password={{{passwordExpr}}},
+{{#tlsOff}}
+        ssl_disabled=True,
+{{/tlsOff}}
+{{#tlsOn}}
+        ssl_disabled=False,
+        ssl_verify_cert=False,
+{{/tlsOn}}
+{{#tlsVerify}}
+        ssl_disabled=False,
+        ssl_verify_cert=True,
+{{/tlsVerify}}
+        autocommit={{#autocommit}}True{{/autocommit}}{{^autocommit}}False{{/autocommit}},
+    )
+{{/isMysql}}
+{{#isSqlserver}}
+    connection_string = (
+        "DRIVER={ODBC Driver 18 for SQL Server};"
+        "SERVER=" + odbc_value({{{hostExpr}}}{{#hasPort}} + "," + str({{{portNum}}}){{/hasPort}}) + ";"
+{{#hasDb}}
+        "DATABASE=" + odbc_value({{{dbExpr}}}) + ";"
+{{/hasDb}}
+        "UID=" + odbc_value({{{userExpr}}}) + ";"
+        "PWD=" + odbc_value({{{passwordExpr}}}) + ";"
+{{#tlsOff}}
+        "Encrypt=no;"
+{{/tlsOff}}
+{{#tlsOn}}
+        "Encrypt=yes;TrustServerCertificate=yes;"
+{{/tlsOn}}
+{{#tlsVerify}}
+        "Encrypt=yes;TrustServerCertificate=no;"
+{{/tlsVerify}}
+    )
+    conn = pyodbc.connect(connection_string, autocommit={{#autocommit}}True{{/autocommit}}{{^autocommit}}False{{/autocommit}})
+{{#hasTimeout}}
+    conn.timeout = {{timeoutSeconds}}
+{{/hasTimeout}}
+    return conn
+{{/isSqlserver}}
+{{#isSqlite}}
+    return sqlite3.connect({{{dbExpr}}}{{#autocommit}}, isolation_level=None{{/autocommit}})
+{{/isSqlite}}
+{{#isOracle}}
+{{#oracleSid}}
+    dsn = oracledb.makedsn({{{hostExpr}}}, {{#hasPort}}{{{portNum}}}{{/hasPort}}{{^hasPort}}1521{{/hasPort}}, sid={{{dbExpr}}})
+{{/oracleSid}}
+{{^oracleSid}}
+    dsn = {{{hostExpr}}}{{#hasPort}} + ":" + str({{{portNum}}}){{/hasPort}} + "/" + {{{dbExpr}}}
+{{/oracleSid}}
+    conn = oracledb.connect(user={{{userExpr}}}, password={{{passwordExpr}}}, dsn=dsn)
+    conn.autocommit = {{#autocommit}}True{{/autocommit}}{{^autocommit}}False{{/autocommit}}
+{{#hasTimeout}}
+    conn.call_timeout = {{timeoutMs}}
+{{/hasTimeout}}
+    return conn
+{{/isOracle}}
+{{#isOther}}
+    # {{todoConnection}}
+    # Any DB-API 2.0 driver works with the rest of this program (check the driver's paramstyle: {{style}} is used below).
+    raise NotImplementedError("{{todoConnection}}")
+{{/isOther}}
+
+
+def print_rows(cur):
+    print("\t".join(column[0] for column in cur.description))
+{{#hasMaxRows}}
+    for row in cur.fetchmany({{maxRows}}):
+{{/hasMaxRows}}
+{{^hasMaxRows}}
+    for row in cur.fetchall():
+{{/hasMaxRows}}
+        print("\t".join(str(value) for value in row))
+
+
+def main():
+    conn = connect()
+    try:
+{{#readOnly}}
+{{#isPostgres}}
+        conn.read_only = True
+{{/isPostgres}}
+{{#isMysql}}
+        conn.cursor().execute("SET SESSION TRANSACTION READ ONLY")
+{{/isMysql}}
+{{#isSqlite}}
+        conn.execute("PRAGMA query_only = ON")
+{{/isSqlite}}
+{{#isOracle}}
+        conn.cursor().execute("SET TRANSACTION READ ONLY")
+{{/isOracle}}
+{{/readOnly}}
+        try:
+{{#statements}}
+            # statement {{number}} (line {{lineNumber}} of the request)
+            cur = conn.cursor({{#isMysql}}buffered=True{{/isMysql}})
+            try:
+{{#hasParams}}
+{{#namedParams}}
+                params = {
+{{#params}}
+                    {{{nameLit}}}: {{{expr}}},
+{{/params}}
+                }
+{{/namedParams}}
+{{^namedParams}}
+                params = (
+{{#params}}
+                    {{{expr}}},
+{{/params}}
+                )
+{{/namedParams}}
+                cur.execute(SQL_{{number}}, params)
+{{/hasParams}}
+{{^hasParams}}
+                cur.execute(SQL_{{number}})
+{{/hasParams}}
+{{#isQuery}}
+                print_rows(cur)
+{{/isQuery}}
+{{^isQuery}}
+                print(cur.rowcount, "row(s) affected")
+{{/isQuery}}
+            finally:
+                cur.close()
+{{/statements}}
+{{#commitAtEnd}}
+            conn.commit()
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+            # transaction: rollback (a dry run): nothing is kept
+            conn.rollback()
+{{/rollbackAtEnd}}
+        except Exception:
+{{^autocommit}}
+            conn.rollback()
+{{/autocommit}}
+            raise
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print("SQL error:", error, file=sys.stderr)
+        sys.exit(1)

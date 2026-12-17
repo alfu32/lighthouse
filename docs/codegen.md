@@ -6,7 +6,7 @@ Lighthouse generates four kinds of code from what a collection already knows. Al
 
 | What | Command | Desktop |
 |---|---|---|
-| A request as code (49 targets) | `lh gen snippet` | Request ▸ Generate code… (Ctrl+Shift+G), tree context menu, command palette |
+| A request as code (66 targets) | `lh gen snippet` | Request ▸ Generate code… (Ctrl+Shift+G), tree context menu, command palette |
 | The OAuth definition of a collection | `lh gen oauth-definition` | Generate code… ▸ Client / server project ▸ Show OAuth definition |
 | OAuth client project | `lh gen client` | Generate code… ▸ Client / server project |
 | Resource server project | `lh gen server` | same |
@@ -30,8 +30,9 @@ lh gen snippet ./my-collection --request orders/create-order --target python-req
 * Secret variables, passwords, tokens and API keys stay placeholders. `--include-secrets` inlines them; treat that output
   like a password.
 * HTTP and GraphQL requests render with every HTTP target (a GraphQL request is sent as a JSON `POST`). gRPC, WebSocket and
-  MQTT requests have their own targets: `grpcurl`, `websocat`, `wscat`, `mosquitto`. The dialog only lists the targets that apply to the
-  open request.
+  MQTT requests have their own targets: `grpcurl`, `websocat`, `wscat`, `mosquitto`. SQL requests have the `sql-*` targets
+  (a complete small program per language: connect, bound parameters, iterate the rows, close; see
+  [SQL requests: Code generation](sql.md#code-generation)). The dialog only lists the targets that apply to the open request.
 
 All snippet targets are listed in the [target table](#all-targets) below.
 
@@ -161,7 +162,8 @@ comment naming the scheme.
 
 ## All targets
 
-"Syntax-checked" means the opt-in test (`./gradlew :codegen:test -Plh.codegen.verify=true`) parses the output with the real
+The SQL targets are checked by `SqlSnippetToolchainTest`, which runs in the default `test` task and skips each check whose tool is missing.
+For the other targets, "Syntax-checked" means the opt-in test (`./gradlew :codegen:test -Plh.codegen.verify=true`) parses the output with the real
 toolchain when it is installed (the check is skipped, not failed, when the tool is missing). It never runs in the default
 `test` task. "no" means no check exists for that target or no toolchain was available when this table was written: golden
 files and an escaping test still cover it. "parse" means the syntax is parsed without resolving libraries.
@@ -198,6 +200,19 @@ files and an escaping test still cover it. "parse" means the syntax is parsed wi
 | `grpcurl` | shell | gRPC | yes (`bash -n`) |
 | `websocat`, `wscat` | shell | WebSocket | yes (`bash -n`) |
 | `mosquitto` | shell | MQTT | yes (`bash -n`) |
+| `sql-java` | Java | SQL | yes (`javac`; also runs against H2) |
+| `sql-kotlin` | Kotlin | SQL | yes (`kotlinc`, compiled) |
+| `sql-scala` | Scala | SQL | no (no `scalac`) |
+| `sql-python` | Python | SQL | yes (`py_compile`; the SQLite variant also runs) |
+| `sql-python-sqlalchemy` | Python | SQL | yes (`py_compile`) |
+| `sql-javascript` | JavaScript | SQL | yes (`node --check`) |
+| `sql-typescript` | TypeScript | SQL | parse (`bun build` or `tsc` when installed) |
+| `sql-csharp` | C# | SQL | no (no `dotnet`) |
+| `sql-go` | Go | SQL | yes (`gofmt -e`) |
+| `sql-php` | PHP | SQL | yes (`php -l`) |
+| `sql-ruby` | Ruby | SQL | yes (`ruby -c`) |
+| `sql-rust` | Rust | SQL | parse (`rustfmt`) |
+| `sql-psql`, `sql-mysql`, `sql-sqlcmd`, `sql-sqlite3`, `sql-sqlplus` | shell | SQL (one database each) | yes (`sh -n`; the sqlite3 script also runs) |
 
 ### Projects
 

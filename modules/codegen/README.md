@@ -12,8 +12,8 @@ collection ──DefinitionExtractor──▶ OAuthDefinition ──CodeGen─�
 
 ```kotlin
 val snippets = Snippets(userGeneratorsDir)            // dir is optional
-snippets.targets()                                    // 49 targets: id, title, language, file name, protocol
-snippets.targetsFor(request)                          // the ones that apply (HTTP/GraphQL: all HTTP targets; gRPC, WebSocket, MQTT: their own)
+snippets.targets()                                    // 66 targets: id, title, language, file name, protocol
+snippets.targetsFor(request)                          // the ones that apply (HTTP/GraphQL: all HTTP targets; gRPC, WebSocket, MQTT, SQL: their own)
 snippets.render(request, "python-requests", SnippetOptions(variables = env, secretNames = setOf("token")))
 ```
 

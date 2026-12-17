@@ -1,0 +1,45 @@
+name: sql-rust
+kind: snippet
+language: rust
+title: "SQL: Rust (sqlx)"
+description: "SQL request as a Rust sqlx program (PostgreSQL, MySQL, SQLite)"
+options:
+  drivers: "postgres,mysql,sqlite"
+  language-name: "Rust"
+  escape: rust
+  style-postgres: dollar
+  style-mysql: qmark
+  style-sqlite: qmark
+  style: qmark
+  lit-string: '"{s}"'
+  lit-int: '{v}_i32'
+  lit-long: '{v}_i64'
+  lit-double: '{v}_f64'
+  lit-decimal: '"{v}".parse::<sqlx::types::BigDecimal>().unwrap()'
+  lit-true: 'true'
+  lit-false: 'false'
+  lit-null: 'None::<String>'
+  lit-date: 'chrono::NaiveDate::parse_from_str("{s}", "%Y-%m-%d").unwrap()'
+  lit-time: 'chrono::NaiveTime::parse_from_str("{s}", "%H:%M:%S%.f").unwrap()'
+  lit-timestamp: 'chrono::NaiveDateTime::parse_from_str("{s}", "%Y-%m-%dT%H:%M:%S%.f").unwrap()'
+  lit-uuid: 'sqlx::types::Uuid::parse_str("{s}").unwrap()'
+  lit-json: 'serde_json::from_str::<serde_json::Value>("{s}").unwrap()'
+  lit-bytes: 'vec![{bytes}]'
+  lit-port: '{v}'
+  env: 'env("{n}")'
+  env-int: '{e}.parse::<i32>().unwrap()'
+  env-long: '{e}.parse::<i64>().unwrap()'
+  env-double: '{e}.parse::<f64>().unwrap()'
+  env-decimal: '{e}.parse::<sqlx::types::BigDecimal>().unwrap()'
+  env-bool: '{e}.parse::<bool>().unwrap()'
+  env-date: 'chrono::NaiveDate::parse_from_str(&{e}, "%Y-%m-%d").unwrap()'
+  env-time: 'chrono::NaiveTime::parse_from_str(&{e}, "%H:%M:%S%.f").unwrap()'
+  env-timestamp: 'chrono::NaiveDateTime::parse_from_str(&{e}, "%Y-%m-%dT%H:%M:%S%.f").unwrap()'
+  env-uuid: 'sqlx::types::Uuid::parse_str(&{e}).unwrap()'
+  env-port: '{e}.parse::<u16>().unwrap()'
+  sql-open: "concat!(\n    "
+  sql-join: ",\n    "
+  sql-close: "\n)"
+files:
+  - template: snippet.mustache
+    output: main.rs

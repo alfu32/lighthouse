@@ -102,6 +102,36 @@ The result is one UTF-8 file for the collection (or the folder given with `--fol
 
 Limits: the export is one-way (there is no import of a `.sql` file as a collection), it works on the stored text so no `{{variable}}` is resolved, a literal connection URL, user and password are never written, and requests of other protocols are left out and counted in a warning.
 
+## Code generation
+
+An SQL request can be written out as a small program that does what Lighthouse does: connect, run each statement with its parameters bound, print the rows (or the affected row count), close. Desktop: **Request > Generate code...** (Ctrl+Shift+G); command line: `lh gen snippet <collection> --request <name> --target sql-python` (`lh gen targets` lists them). The connection is the effective one (request, folder, collection, then `{{variables}}`), the same the request runs with.
+
+| Target | Language and API | PostgreSQL | MySQL / MariaDB | SQL Server | SQLite | Oracle | Placeholder style |
+|---|---|---|---|---|---|---|---|
+| `sql-java`, `sql-kotlin`, `sql-scala` | JDBC | URL kept as is, Maven coordinates in a comment | same | same | same | same | `?` |
+| `sql-python` | DB-API | psycopg 3 | mysql-connector-python | pyodbc | sqlite3 | oracledb | `%(name)s`, `?`, `:name` |
+| `sql-python-sqlalchemy` | SQLAlchemy `text()` | psycopg | PyMySQL | pyodbc | sqlite | oracledb | `:name` |
+| `sql-javascript`, `sql-typescript` | Node.js | pg | mysql2 | mssql | better-sqlite3 | oracledb | `$1`, `?`, `@name`, `:name` |
+| `sql-csharp` | ADO.NET | Npgsql | MySqlConnector | Microsoft.Data.SqlClient | Microsoft.Data.Sqlite | Oracle.ManagedDataAccess.Core | `@name`, `:name` |
+| `sql-go` | database/sql | pgx stdlib | go-sql-driver/mysql | go-mssqldb | modernc.org/sqlite | go-ora | `$1`, `?`, `@p1`, `:1` |
+| `sql-php` | PDO | pdo_pgsql | pdo_mysql | pdo_sqlsrv | pdo_sqlite | pdo_oci | `:name`, `?` |
+| `sql-ruby` | Ruby gems | pg | mysql2 | tiny_tds | sqlite3 | placeholder | `$1`, `?`, `:name` |
+| `sql-rust` | sqlx | postgres | mysql | placeholder | sqlite | placeholder | `$1`, `?` |
+| `sql-psql`, `sql-mysql`, `sql-sqlcmd`, `sql-sqlite3`, `sql-sqlplus` | command line client | psql | mysql | sqlcmd | sqlite3 | sqlplus | each client's own |
+
+What the snippets do:
+
+* **Parameters are always bound, never pasted into the SQL.** The statements are split and the markers (`:name`, `?`) are found with the same tokenizer the request uses, so a `:` or `?` inside a string, comment, dollar quote or a `::` cast is left alone. They are then written in the driver's style; a named parameter used twice is bound twice where the driver is positional. Values come from the request's parameters with their type (string, int, long, decimal, double, bool, date, time, timestamp, uuid, json, bytes as base64, null). A value that fails its type (`12x` as an int) is an error, not a guess.
+* **No password in the code.** User and password are read from the environment: `DB_USER` and `DB_PASSWORD`, or a name derived from the variable (`{{shop.user}}` becomes `SHOP_USER`). Credentials inside the URL (`user:pass@`, `password=`, `pwd=`, Oracle `user/pass@`) are removed and named in a comment that they were not copied. The command line clients never take the password as an argument (`PGPASSWORD`, `SQLCMDPASSWORD`, a prompt for mysql and sqlplus). A parameter that uses a secret variable is read from the environment too (or masked, as in the HTTP snippets); **Include secret values** only applies to parameters, never to the database password.
+* **Every string literal is escaped** for its language, so quotes, backslashes, `$`, `#{}`, `${}`, backticks, line breaks and `*/` in the SQL, a value, the request name or its docs cannot end the literal or a comment. The name and docs appear only in comments, with line breaks removed.
+* **The connection** is translated from the JDBC URL: host, port, database and the TLS settings (`sslmode`, `encrypt`/`trustServerCertificate`, `useSSL`). Other URL options are listed in a "not translated" comment. For a database without a known driver for the language, the snippet keeps everything else and has a line `TODO: no known <language> driver mapping for jdbc:xyz - fill in the connection`. The JDBC targets use the URL as it is. Where the connection is a variable that has no value, the JDBC targets read the URL from `<NAME>_URL` and the others read host, port and database from the environment.
+* **Statements and options.** Several statements run in order on one connection. `SELECT`, `WITH` queries, `SHOW`, `EXPLAIN`, `PRAGMA` and DML with `RETURNING`/`OUTPUT` print rows; the others print the affected rows (`CALL` uses the generic `execute` in JDBC). `transaction` (commit, rollback as a dry run, or autocommit), `maxRows`, `timeoutSeconds` and `readOnly` are carried over where the API has them. `allowCodeExecution` and driver properties that can load code (`SqlSafety`), secret named properties and `user`/`password` properties are never written; they are listed as omitted.
+* **The command line clients** each work for their own database only: they are offered for a matching connection, and asking for one on another database is an error. They keep the SQL and the values away from the shell and the client's own commands (mysql and sqlite3 receive them as hex, sqlcmd as `N''` pieces, psql `\bind`); a statement that could be read as a client command (`.shell`, `\!`, `host`) is refused.
+
+Limits: the snippets are a starting point, not a driver wrapper (no connection pool, retries or paging); the Scala, C#, Ruby, Rust and TypeScript programs are checked for syntax or not compiled where the toolchain is missing, see [codegen.md](codegen.md#all-targets). The JDBC driver versions named in the comments are the ones Lighthouse bundles (PostgreSQL, SQLite, H2, SQL Server) or the catalog's latest.
+
+![Generate code for an SQL request](../modules/app-desktop/docs/sql-codegen.png)
+
 ## Statements and parameters
 
 The text is split into statements with a real tokenizer: quotes, quoted identifiers, `--`, `#` (MySQL) and block comments, PostgreSQL dollar

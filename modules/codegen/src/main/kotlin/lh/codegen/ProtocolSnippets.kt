@@ -15,10 +15,11 @@ internal object ProtocolSnippets {
     private val specific = mapOf("grpcurl" to "grpc", "websocat" to "websocket", "wscat" to "websocket", "mosquitto" to "mqtt")
 
     /** The protocol a target is made for; every other target is an HTTP target (also used for GraphQL). */
-    fun protocolOf(target: String): String = specific[target] ?: "http"
+    fun protocolOf(target: String): String = specific[target] ?: if (target.startsWith("sql-")) "sql" else "http"
 
     fun appliesTo(target: String, request: Request): Boolean {
         val p = protocolOf(target)
+        if (p == "sql") return SqlSnippets.appliesTo(request)
         return if (p == "http") request.http != null || request.graphql != null else request.protocol == p
     }
 

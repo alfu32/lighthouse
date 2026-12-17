@@ -1,0 +1,37 @@
+name: sql-psql
+kind: snippet
+language: shell
+title: "SQL: psql"
+description: "SQL request as a psql script (PostgreSQL only; parameters bound with \\bind)"
+options:
+  only: postgres
+  drivers: "postgres"
+  language-name: "psql"
+  conn-escape: sh
+  conn-string: "'{s}'"
+  escape: psql
+  style-postgres: dollar
+  style: dollar
+  null-inline: "true"
+  refuse-backslash: "true"
+  lit-string: "'{s}'"
+  lit-int: "'{v}'"
+  lit-long: "'{v}'"
+  lit-double: "'{v}'"
+  lit-decimal: "'{v}'"
+  lit-true: "'true'"
+  lit-false: "'false'"
+  lit-null: "NULL"
+  lit-date: "'{s}'"
+  lit-time: "'{s}'"
+  lit-timestamp: "'{s}'"
+  lit-uuid: "'{s}'"
+  lit-json: "'{s}'"
+  lit-bytes: "'\\\\x{hex}'"
+  lit-port: "{v}"
+  env: '"${{n}:?Set the environment variable {n}}"'
+  env-param: ":'lh_{n}'"
+  env-port: '{e}'
+files:
+  - template: snippet.mustache
+    output: query.sh

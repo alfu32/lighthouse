@@ -1,0 +1,190 @@
+# SQL request: {{commentName}}
+{{#docs}}
+# {{text}}
+{{/docs}}
+#
+# Install: pip install sqlalchemy {{#isPostgres}}"psycopg[binary]"{{/isPostgres}}{{#isMysql}}pymysql{{/isMysql}}{{#isSqlserver}}pyodbc   # plus Microsoft's "ODBC Driver 18 for SQL Server"{{/isSqlserver}}{{#isOracle}}oracledb{{/isOracle}}{{#isOther}}<the driver of your database>{{/isOther}}
+# The SQL is passed to text(): the values are bound parameters (:name), never pasted into the SQL.
+{{#hasEnvVars}}
+# Environment variables read by this program (nothing secret is written in the code):
+{{#envVars}}
+#   {{name}}: {{what}}
+{{/envVars}}
+{{/hasEnvVars}}
+{{#notes}}
+# Note: {{text}}
+{{/notes}}
+{{#usesBytes}}
+import base64
+{{/usesBytes}}
+{{#usesDateTime}}
+import datetime
+{{/usesDateTime}}
+{{#usesDecimal}}
+import decimal
+{{/usesDecimal}}
+import os
+import sys
+{{#usesUuid}}
+import uuid
+{{/usesUuid}}
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import URL
+
+{{#statements}}
+SQL_{{number}} = {{{sqlLiteral}}}
+{{/statements}}
+
+
+def make_engine():
+{{#isPostgres}}
+    url = URL.create(
+        "postgresql+psycopg",
+        username={{{userExpr}}},
+        password={{{passwordExpr}}},
+        host={{{hostExpr}}},
+{{#hasPort}}
+        port={{{portNum}}},
+{{/hasPort}}
+{{#hasDb}}
+        database={{{dbExpr}}},
+{{/hasDb}}
+{{#hasTls}}
+        query={"sslmode": "{{sslmode}}"},
+{{/hasTls}}
+    )
+{{/isPostgres}}
+{{#isMysql}}
+    url = URL.create(
+        "mysql+pymysql",
+        username={{{userExpr}}},
+        password={{{passwordExpr}}},
+        host={{{hostExpr}}},
+{{#hasPort}}
+        port={{{portNum}}},
+{{/hasPort}}
+{{#hasDb}}
+        database={{{dbExpr}}},
+{{/hasDb}}
+    )
+{{#tlsOn}}
+    # TLS is requested in the URL: PyMySQL needs an ssl context or CA file to use it, for example connect_args={"ssl": {...}}
+{{/tlsOn}}
+{{/isMysql}}
+{{#isSqlserver}}
+    url = URL.create(
+        "mssql+pyodbc",
+        username={{{userExpr}}},
+        password={{{passwordExpr}}},
+        host={{{hostExpr}}},
+{{#hasPort}}
+        port={{{portNum}}},
+{{/hasPort}}
+{{#hasDb}}
+        database={{{dbExpr}}},
+{{/hasDb}}
+        query={
+            "driver": "ODBC Driver 18 for SQL Server",
+{{#tlsOff}}
+            "Encrypt": "no",
+{{/tlsOff}}
+{{#tlsOn}}
+            "Encrypt": "yes",
+            "TrustServerCertificate": "yes",
+{{/tlsOn}}
+{{#tlsVerify}}
+            "Encrypt": "yes",
+            "TrustServerCertificate": "no",
+{{/tlsVerify}}
+        },
+    )
+{{/isSqlserver}}
+{{#isSqlite}}
+    url = URL.create("sqlite", database={{{dbExpr}}})
+{{/isSqlite}}
+{{#isOracle}}
+    url = URL.create(
+        "oracle+oracledb",
+        username={{{userExpr}}},
+        password={{{passwordExpr}}},
+        host={{{hostExpr}}},
+{{#hasPort}}
+        port={{{portNum}}},
+{{/hasPort}}
+{{#oracleSid}}
+        database={{{dbExpr}}},
+{{/oracleSid}}
+{{^oracleSid}}
+        query={"service_name": {{{dbExpr}}}},
+{{/oracleSid}}
+    )
+{{/isOracle}}
+{{#isOther}}
+    # {{todoConnection}}
+    raise NotImplementedError("{{todoConnection}}")
+{{/isOther}}
+{{^isOther}}
+    return create_engine(url)
+{{/isOther}}
+
+
+def main():
+    engine = make_engine()
+    try:
+        with engine.connect() as conn:
+{{#autocommit}}
+            conn = conn.execution_options(isolation_level="AUTOCOMMIT")
+{{/autocommit}}
+{{#readOnly}}
+            # readOnly: set the database's own read-only mode here (for example conn.execute(text("SET TRANSACTION READ ONLY")))
+{{/readOnly}}
+{{#hasTimeout}}
+            # timeoutSeconds ({{timeoutSeconds}}): set the driver's timeout, for example create_engine(url, connect_args=...)
+{{/hasTimeout}}
+{{#statements}}
+            # statement {{number}} (line {{lineNumber}} of the request)
+{{#hasParams}}
+            result = conn.execute(
+                text(SQL_{{number}}),
+                {
+{{#params}}
+                    {{{nameLit}}}: {{{expr}}},
+{{/params}}
+                },
+            )
+{{/hasParams}}
+{{^hasParams}}
+            result = conn.execute(text(SQL_{{number}}))
+{{/hasParams}}
+{{#isQuery}}
+            print("\t".join(result.keys()))
+{{#hasMaxRows}}
+            for row in result.fetchmany({{maxRows}}):
+{{/hasMaxRows}}
+{{^hasMaxRows}}
+            for row in result.fetchall():
+{{/hasMaxRows}}
+                print("\t".join(str(value) for value in row))
+{{/isQuery}}
+{{^isQuery}}
+            print(result.rowcount, "row(s) affected")
+{{/isQuery}}
+{{/statements}}
+{{#commitAtEnd}}
+            conn.commit()
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+            # transaction: rollback (a dry run): nothing is kept
+            conn.rollback()
+{{/rollbackAtEnd}}
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print("SQL error:", error, file=sys.stderr)
+        sys.exit(1)

@@ -34,6 +34,16 @@ class SqlScriptTest {
         assertEquals(listOf("id", "name", "id"), st.bindings)
     }
 
+    @Test fun `marker offsets point at every parameter question mark in the prepared text`() {
+        val st = SqlScript.split("  select '?' as q, :b , :a, x::int where y = :a  ;  select 2")[0]
+        assertEquals(st.bindings.size, st.markers.size)
+        assertTrue(st.markers.all { st.prepared[it] == '?' }, st.prepared + st.markers)
+        assertEquals(3, st.markers.size)
+        assertEquals("select '?' as q, ", st.prepared.substring(0, st.markers[0]))
+        val tail = SqlScript.split("select 1;\n  select :x")[1]
+        assertEquals(listOf(7), tail.markers.also { assertEquals('?', tail.prepared[it[0]]) })
+    }
+
     @Test fun `parameters inside strings comments and quoted identifiers are ignored`() {
         val st = SqlScript.split("select ':a', \":b\" -- :c\n, 1 /* :d */ where x = :e")[0]
         assertEquals(listOf("e"), st.bindings)

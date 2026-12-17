@@ -1,0 +1,86 @@
+// SQL request: Orders
+//
+// Package: Npgsql.   Install: dotnet add package Npgsql
+// Environment variables read by this program (nothing secret is written in the code):
+//   SHOP_USER: the database user
+//   SHOP_PASSWORD: the database password
+using System;
+using System.Data.Common;
+using System.Globalization;
+using Npgsql;
+
+static string Env(string name) =>
+    Environment.GetEnvironmentVariable(name) ?? throw new InvalidOperationException("Set the environment variable " + name);
+
+static void Bind(DbCommand command, string name, object? value)
+{
+    var parameter = command.CreateParameter();
+    parameter.ParameterName = name;
+    parameter.Value = value ?? DBNull.Value;
+    command.Parameters.Add(parameter);
+}
+
+static void PrintRows(DbDataReader reader, int maxRows)
+{
+    var names = new string[reader.FieldCount];
+    for (var i = 0; i < names.Length; i++) names[i] = reader.GetName(i);
+    Console.WriteLine(string.Join("\t", names));
+    var count = 0;
+    while (reader.Read())
+    {
+        if (maxRows > 0 && count++ >= maxRows) break;
+        var cells = new string[reader.FieldCount];
+        for (var i = 0; i < cells.Length; i++) cells[i] = reader.IsDBNull(i) ? "NULL" : Convert.ToString(reader.GetValue(i), CultureInfo.InvariantCulture) ?? "";
+        Console.WriteLine(string.Join("\t", cells));
+    }
+}
+
+try
+{
+    var csb = new NpgsqlConnectionStringBuilder
+    {
+        Host = "db.example.com",
+        Port = 5432,
+        Database = "shop",
+        Username = Env("SHOP_USER"),
+        Password = Env("SHOP_PASSWORD"),
+        SslMode = SslMode.Require,
+        TrustServerCertificate = true,
+    };
+    await using DbConnection conn = new NpgsqlConnection(csb.ConnectionString);
+    await conn.OpenAsync();
+    await using var tx = await conn.BeginTransactionAsync();
+
+    // statement 1 (line 1 of the request)
+    await using (var cmd = conn.CreateCommand())
+    {
+        cmd.CommandText = "update orders set status = @status, note = 'x :notaparam 100%' where id = @id::int";
+        cmd.Transaction = tx;
+        cmd.CommandTimeout = 30;
+        Bind(cmd, "status", "paid");
+        Bind(cmd, "id", 42);
+        var affected1 = await cmd.ExecuteNonQueryAsync();
+        Console.WriteLine(affected1 + " row(s) affected");
+    }
+
+    // statement 2 (line 2 of the request)
+    await using (var cmd = conn.CreateCommand())
+    {
+        cmd.CommandText = "select c.name, o.total::text as total from orders o join customers c on c.id = o.customer_id where o.status = @status and o.id = @id and o.prev = @status and o.note like '%paid%'";
+        cmd.Transaction = tx;
+        cmd.CommandTimeout = 30;
+        Bind(cmd, "status", "paid");
+        Bind(cmd, "id", 42);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        PrintRows(reader, 1000);
+    }
+
+    // transaction: rollback (a dry run): nothing is kept
+    await tx.RollbackAsync();
+}
+catch (DbException e)
+{
+    Console.Error.WriteLine("SQL error: " + e.Message);
+    return 1;
+}
+return 0;

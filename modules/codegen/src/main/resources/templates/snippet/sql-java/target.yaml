@@ -1,0 +1,37 @@
+name: sql-java
+kind: snippet
+language: java
+title: "SQL: Java (JDBC)"
+description: "SQL request as a Java JDBC program"
+options:
+  jdbc: "true"
+  language-name: "Java"
+  escape: java
+  lit-string: '"{s}"'
+  lit-int: '{v}'
+  lit-long: '{v}L'
+  lit-double: '{v}'
+  lit-decimal: 'new java.math.BigDecimal("{v}")'
+  lit-true: 'true'
+  lit-false: 'false'
+  lit-null: 'null'
+  lit-date: 'java.sql.Date.valueOf("{s}")'
+  lit-time: 'java.sql.Time.valueOf(java.time.LocalTime.parse("{s}"))'
+  lit-timestamp: 'java.sql.Timestamp.valueOf(java.time.LocalDateTime.parse("{s}"))'
+  lit-uuid: 'java.util.UUID.fromString("{s}")'
+  lit-bytes: 'java.util.Base64.getDecoder().decode("{s}")'
+  env: 'env("{n}")'
+  env-int: 'Integer.parseInt({e})'
+  env-long: 'Long.parseLong({e})'
+  env-double: 'Double.parseDouble({e})'
+  env-decimal: 'new java.math.BigDecimal({e})'
+  env-bool: 'Boolean.parseBoolean({e})'
+  env-date: 'java.sql.Date.valueOf({e})'
+  env-time: 'java.sql.Time.valueOf(java.time.LocalTime.parse({e}))'
+  env-timestamp: 'java.sql.Timestamp.valueOf(java.time.LocalDateTime.parse({e}))'
+  env-uuid: 'java.util.UUID.fromString({e})'
+  env-bytes: 'java.util.Base64.getDecoder().decode({e})'
+  sql-join: "\n                + "
+files:
+  - template: snippet.mustache
+    output: Main.java

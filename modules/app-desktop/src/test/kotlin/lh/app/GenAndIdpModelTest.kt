@@ -67,6 +67,32 @@ class GenAndIdpModelTest {
         assertTrue(r.isFailure && "only available for HTTP" in r.exceptionOrNull()!!.message!!, r.toString())
     }
 
+    @Test fun sqlRequestsGetSqlTargetsWithTheConnectionOfTheirFolderAndNoPassword() {
+        val (c, root) = controllerWithCollection()
+        val repo = CollectionRepository()
+        repo.saveConfig(root, c.workspace.collection(root)!!.loaded.config.copy(sql = lh.model.SqlDefaults(connection = "jdbc:postgresql://db.test:5432/shop?sslmode=require", user = "app", password = "{{pw}}")))
+        repo.createFolder(root, "Reports", lh.storage.FolderMeta(name = "Reports", sql = lh.model.SqlDefaults(connection = "jdbc:mysql://rep.test:3306/rep")))
+        val item = c.workspace.repo.createRequest(root, "Reports", Request(name = "Daily", protocol = "sql", sql = lh.model.SqlSpec(sql = "select count(*) from sales where day = :day", params = listOf(lh.model.SqlParam("day", "date", "2024-05-17")))))
+        c.workspace.reload(root)
+        val tab = c.openRequest(root, item.path, preview = false)!!
+        val m = GenModel(c)
+        val targets = m.snippetTargets(tab).map { it.id }
+        assertTrue(targets.isNotEmpty() && targets.all { it.startsWith("sql-") }, targets.toString())
+        assertTrue("sql-mysql" in targets && "sql-psql" !in targets && "sql-sqlcmd" !in targets, "the clients follow the folder's database: $targets")
+        val java = m.snippet(tab, "sql-java").getOrThrow()
+        assertTrue("jdbc:mysql://rep.test:3306/rep" in java && "mysql-connector-j" in java, java)
+        assertFalse(secret in java || "db.test" in java, java)
+        assertTrue("env(\"PW\")" in java, java)
+        // unsaved edits show up
+        tab.update { r -> r.copy(sql = r.sql!!.copy(sql = "select 1 as edited")) }
+        assertTrue("select 1 as edited" in m.snippet(tab, "sql-python").getOrThrow())
+        assertTrue(m.snippet(tab, "curl").isFailure)
+        // an HTTP request is not offered the SQL targets
+        val http = c.workspace.repo.createRequest(root, "", Request(name = "Ping", http = lh.model.HttpSpec(method = "GET", url = "/ping")))
+        c.workspace.reload(root)
+        assertTrue(m.snippetTargets(c.openRequest(root, http.path, preview = false)!!).none { it.id.startsWith("sql-") })
+    }
+
     @Test fun projectGenerationWritesFilesReportsAndNeverContainsSecrets() {
         val (c, root) = controllerWithCollection()
         val m = GenModel(c)

@@ -1,0 +1,45 @@
+name: sql-python
+kind: snippet
+language: python
+title: "SQL: Python (DB-API)"
+description: "SQL request as a Python DB-API program (psycopg, mysql-connector-python, sqlite3, pyodbc, oracledb)"
+options:
+  drivers: "postgres,mysql,sqlserver,sqlite,oracle"
+  language-name: "Python"
+  escape: py
+  style-postgres: pyformat
+  style-mysql: pyformat
+  style-sqlserver: qmark
+  style-sqlite: colon
+  style-oracle: colon
+  style: qmark
+  percent: "true"
+  lit-string: '"{s}"'
+  lit-int: '{v}'
+  lit-double: '{v}'
+  lit-decimal: 'decimal.Decimal("{v}")'
+  lit-true: 'True'
+  lit-false: 'False'
+  lit-null: 'None'
+  lit-date: 'datetime.date.fromisoformat("{s}")'
+  lit-time: 'datetime.time.fromisoformat("{s}")'
+  lit-timestamp: 'datetime.datetime.fromisoformat("{s}")'
+  lit-uuid: 'uuid.UUID("{s}")'
+  lit-bytes: 'base64.b64decode("{s}")'
+  env: 'os.environ["{n}"]'
+  env-int: 'int({e})'
+  env-long: 'int({e})'
+  env-double: 'float({e})'
+  env-decimal: 'decimal.Decimal({e})'
+  env-bool: '{e}.strip().lower() in ("1", "true", "yes", "y", "t", "on")'
+  env-date: 'datetime.date.fromisoformat({e})'
+  env-time: 'datetime.time.fromisoformat({e})'
+  env-timestamp: 'datetime.datetime.fromisoformat({e})'
+  env-uuid: 'uuid.UUID({e})'
+  env-bytes: 'base64.b64decode({e})'
+  sql-open: "(\n    "
+  sql-join: "\n    "
+  sql-close: "\n)"
+files:
+  - template: snippet.mustache
+    output: query.py

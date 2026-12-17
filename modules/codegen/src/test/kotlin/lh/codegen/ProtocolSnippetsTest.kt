@@ -112,13 +112,13 @@ class ProtocolSnippetsTest {
     }
 }
 
-/** An SQL request has no snippet target: asking for one is a clear error, not a crash. */
+/** An SQL request renders with the SQL targets only (see SqlSnippetsTest for those); an HTTP target is a clear error, not a crash. */
 class SqlSnippetTest {
     @kotlin.test.Test
-    fun asksForNoTargetAndRefusesToRenderWithAMessage() {
+    fun httpTargetsAreRefusedWithAMessage() {
         val sql = lh.model.Request(name = "q", protocol = "sql", sql = lh.model.SqlSpec(connection = "jdbc:h2:mem:x", sql = "select 1"))
         val snippets = Snippets()
-        kotlin.test.assertTrue(snippets.targetsFor(sql).isEmpty())
+        kotlin.test.assertTrue(snippets.targetsFor(sql).isNotEmpty() && snippets.targetsFor(sql).all { it.protocol == "sql" })
         val e = kotlin.test.assertFailsWith<GenerationException> { snippets.render(sql, "curl") }
         kotlin.test.assertTrue("sql" in e.message.orEmpty())
     }

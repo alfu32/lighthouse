@@ -1,0 +1,36 @@
+name: sql-sqlplus
+kind: snippet
+language: shell
+title: "SQL: sqlplus"
+description: "SQL request as a SQL*Plus script (Oracle only; parameters bound with bind variables)"
+options:
+  only: oracle
+  drivers: "oracle"
+  language-name: "sqlplus"
+  conn-escape: sh
+  conn-string: "'{s}'"
+  escape: sql
+  client-commands: "true"
+  style-oracle: colon
+  style: colon
+  env-unsupported: "true"
+  str-nl: " || CHR({code}) || "
+  lit-string: "'{s}'"
+  lit-int: "{v}"
+  lit-long: "{v}"
+  lit-double: "{v}"
+  lit-decimal: "{v}"
+  lit-true: "1"
+  lit-false: "0"
+  lit-null: "NULL"
+  lit-date: "'{s}'"
+  lit-time: "'{s}'"
+  lit-timestamp: "'{s}'"
+  lit-uuid: "'{s}'"
+  lit-json: "'{s}'"
+  lit-bytes: "'{hex}'"
+  env: '"${{n}:?Set the environment variable {n}}"'
+  env-port: '{e}'
+files:
+  - template: snippet.mustache
+    output: query.sh

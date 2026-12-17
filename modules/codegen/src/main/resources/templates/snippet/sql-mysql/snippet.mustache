@@ -1,0 +1,68 @@
+#!/bin/sh
+# SQL request: {{commentName}}
+{{#docs}}
+# {{text}}
+{{/docs}}
+#
+# Client: mysql (MySQL or MariaDB command-line client).   Install: sudo apt install mysql-client   (or: brew install mysql-client)
+# --password without a value makes the client ask for the password on the terminal; it is never on the command line.
+# The statements are server-side prepared (PREPARE / EXECUTE) and the values are bound with EXECUTE ... USING.
+{{#hasEnvVars}}
+# Environment variables read by this script (nothing secret is written in it):
+{{#envVars}}
+#   {{name}}: {{what}}
+{{/envVars}}
+{{/hasEnvVars}}
+{{#notes}}
+# Note: {{text}}
+{{/notes}}
+{{#hasMaxRows}}
+# maxRows ({{maxRows}}) is not applied: the client prints every row of a query.
+{{/hasMaxRows}}
+{{#hasTimeout}}
+# timeoutSeconds is applied to SELECT statements only (MAX_EXECUTION_TIME).
+{{/hasTimeout}}
+set -eu
+
+mysql --host={{{hostExpr}}}{{#hasPort}} --port={{{portExpr}}}{{/hasPort}}{{#hasDb}} --database={{{dbExpr}}}{{/hasDb}} --user={{{userExpr}}} --password{{#tlsOff}} --ssl-mode=DISABLED{{/tlsOff}}{{#tlsOn}} --ssl-mode=REQUIRED{{/tlsOn}}{{#tlsVerify}} --ssl-mode=VERIFY_IDENTITY{{/tlsVerify}} --batch --raw <<'{{heredoc}}'
+{{#readOnly}}
+SET SESSION TRANSACTION READ ONLY;
+{{/readOnly}}
+{{#hasTimeout}}
+SET SESSION MAX_EXECUTION_TIME = {{timeoutMs}};
+{{/hasTimeout}}
+{{#autocommit}}
+SET autocommit = 1;
+{{/autocommit}}
+{{^autocommit}}
+START TRANSACTION;
+{{/autocommit}}
+{{#statements}}
+-- statement {{number}} (line {{lineNumber}} of the request); the SQL is sent as hex so no character in it can end the script early
+{{#sqlLines}}
+-- {{{text}}}
+{{/sqlLines}}
+SET @sql{{number}} = CONVERT(X'{{sqlHex}}' USING utf8mb4);
+{{#params}}
+SET @p{{number}}_{{index}} = {{{expr}}};
+{{/params}}
+PREPARE stmt{{number}} FROM @sql{{number}};
+{{#hasParams}}
+EXECUTE stmt{{number}} USING {{#params}}@p{{number}}_{{index}}{{^last}}, {{/last}}{{/params}};
+{{/hasParams}}
+{{^hasParams}}
+EXECUTE stmt{{number}};
+{{/hasParams}}
+{{^isQuery}}
+SELECT ROW_COUNT() AS affected_rows;
+{{/isQuery}}
+DEALLOCATE PREPARE stmt{{number}};
+{{/statements}}
+{{#commitAtEnd}}
+COMMIT;
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+-- transaction: rollback (a dry run): nothing is kept
+ROLLBACK;
+{{/rollbackAtEnd}}
+{{heredoc}}

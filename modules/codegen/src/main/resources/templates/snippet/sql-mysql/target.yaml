@@ -1,0 +1,34 @@
+name: sql-mysql
+kind: snippet
+language: shell
+title: "SQL: mysql client"
+description: "SQL request as a mysql client script (MySQL and MariaDB only; parameters bound with PREPARE/EXECUTE)"
+options:
+  only: mysql
+  drivers: "mysql"
+  language-name: "mysql"
+  conn-escape: sh
+  conn-string: "'{s}'"
+  escape: sql
+  style-mysql: qmark
+  style: qmark
+  env-unsupported: "true"
+  lit-string: "CONVERT(X'{hex}' USING utf8mb4)"
+  lit-int: "{v}"
+  lit-long: "{v}"
+  lit-double: "{v}"
+  lit-decimal: "{v}"
+  lit-true: "1"
+  lit-false: "0"
+  lit-null: "NULL"
+  lit-date: "'{s}'"
+  lit-time: "'{s}'"
+  lit-timestamp: "'{s}'"
+  lit-uuid: "'{s}'"
+  lit-json: "CONVERT(X'{hex}' USING utf8mb4)"
+  lit-bytes: "X'{hex}'"
+  env: '"${{n}:?Set the environment variable {n}}"'
+  env-port: '{e}'
+files:
+  - template: snippet.mustache
+    output: query.sh

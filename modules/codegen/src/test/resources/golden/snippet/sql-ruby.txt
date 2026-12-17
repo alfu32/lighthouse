@@ -1,0 +1,82 @@
+# SQL request: Orders
+#
+# Gem: pg.   Install: gem install pg
+# Environment variables read by this program (nothing secret is written in the code):
+#   SHOP_USER: the database user
+#   SHOP_PASSWORD: the database password
+require "pg"
+
+def env(name)
+  ENV.fetch(name) { abort "Set the environment variable #{name}" }
+end
+
+SQL_1 = "update orders set status = $1, note = 'x :notaparam 100%' where id = $2::int"
+SQL_2 = "select c.name, o.total::text as total from orders o join customers c on c.id = o.customer_id where o.status = $1 and o.id = $2 and o.prev = $1 and o.note like '%paid%'"
+MAX_ROWS = 1000 # maxRows of the request: only this many rows are printed
+
+def open_db
+  db = PG.connect(
+    host: "db.example.com",
+    port: 5432,
+    dbname: "shop",
+    user: env("SHOP_USER"),
+    password: env("SHOP_PASSWORD"),
+    sslmode: "require"
+  )
+  db.exec("SET statement_timeout = 30000")
+  db
+end
+
+def run(db, sql, params)
+  res = db.exec_params(sql, params)
+  [res.fields, res.values, res.cmd_tuples.to_i]
+end
+
+def begin_tx(db)
+  db.exec("BEGIN")
+end
+def commit_tx(db)
+  db.exec("COMMIT")
+end
+def rollback_tx(db)
+  db.exec("ROLLBACK")
+end
+def close_db(db)
+  db.close
+end
+
+def print_rows(columns, rows)
+  puts columns.join("\t")
+  rows.first(MAX_ROWS).each do |row|
+    puts row.map { |value| value.nil? ? "NULL" : value.to_s }.join("\t")
+  end
+end
+
+db = open_db
+begin
+  begin_tx(db)
+  begin
+    # statement 1 (line 1 of the request)
+    columns, rows, affected = run(db, SQL_1, [
+      "paid",
+      42,
+    ])
+    puts "#{affected} row(s) affected"
+    # statement 2 (line 2 of the request)
+    columns, rows, affected = run(db, SQL_2, [
+      "paid",
+      42,
+    ])
+    print_rows(columns, rows)
+    # transaction: rollback (a dry run): nothing is kept
+    rollback_tx(db)
+  rescue StandardError
+    rollback_tx(db)
+    raise
+  end
+rescue StandardError => e
+  warn "SQL error: #{e.message}"
+  exit 1
+ensure
+  close_db(db)
+end

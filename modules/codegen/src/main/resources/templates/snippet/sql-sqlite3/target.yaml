@@ -1,0 +1,34 @@
+name: sql-sqlite3
+kind: snippet
+language: shell
+title: "SQL: sqlite3 shell"
+description: "SQL request as a sqlite3 shell script (SQLite only; parameters bound with .parameter set)"
+options:
+  only: sqlite
+  drivers: "sqlite"
+  language-name: "sqlite3"
+  conn-escape: sh
+  conn-string: "'{s}'"
+  escape: sql
+  client-commands: "true"
+  style-sqlite: colon
+  style: colon
+  env-unsupported: "true"
+  lit-string: "\"CAST(X'{hex}' AS TEXT)\""
+  lit-int: "{v}"
+  lit-long: "{v}"
+  lit-double: "{v}"
+  lit-decimal: "{v}"
+  lit-true: "1"
+  lit-false: "0"
+  lit-null: "NULL"
+  lit-date: "\"CAST(X'{hex}' AS TEXT)\""
+  lit-time: "\"CAST(X'{hex}' AS TEXT)\""
+  lit-timestamp: "\"CAST(X'{hex}' AS TEXT)\""
+  lit-uuid: "\"CAST(X'{hex}' AS TEXT)\""
+  lit-json: "\"CAST(X'{hex}' AS TEXT)\""
+  lit-bytes: "X'{hex}'"
+  env: '"${{n}:?Set the environment variable {n}}"'
+files:
+  - template: snippet.mustache
+    output: query.sh

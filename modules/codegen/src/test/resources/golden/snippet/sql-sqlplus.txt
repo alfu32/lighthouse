@@ -1,0 +1,41 @@
+#!/bin/sh
+# SQL request: Orders
+#
+# Client: SQL*Plus (Oracle Instant Client "sqlplus" package).   Install: see https://www.oracle.com/database/technologies/instant-client.html
+# SQL*Plus asks for the password on the terminal; it is never on the command line or in the script.
+# The values are bind variables (VARIABLE ... / EXEC :name := ...), never pasted into the SQL.
+# Environment variables read by this script (nothing secret is written in it):
+#   SHOP_USER: the database user
+#   SHOP_PASSWORD: the database password
+# maxRows (1000) is not applied: SQL*Plus prints every row of a query.
+set -eu
+
+script="$(mktemp)"
+trap 'rm -f "$script"' EXIT
+cat > "$script" <<'LH_SQL'
+SET DEFINE OFF
+SET SCAN OFF
+SET SQLBLANKLINES ON
+SET FEEDBACK ON
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+SET AUTOCOMMIT OFF
+-- statement 1 (line 1 of the request)
+VARIABLE status VARCHAR2(4000)
+EXEC :status := 'paid';
+VARIABLE id NUMBER
+EXEC :id := 42;
+update orders set status = :status, note = 'x :notaparam 100%' where id = :id::int
+/
+-- statement 2 (line 2 of the request)
+VARIABLE status VARCHAR2(4000)
+EXEC :status := 'paid';
+VARIABLE id NUMBER
+EXEC :id := 42;
+select c.name, o.total::text as total from orders o join customers c on c.id = o.customer_id where o.status = :status and o.id = :id and o.prev = :status and o.note like '%paid%'
+/
+-- transaction: rollback (a dry run): nothing is kept
+ROLLBACK;
+EXIT
+LH_SQL
+
+sqlplus -L "${SHOP_USER:?Set the environment variable SHOP_USER}""@//"'db.example.com'":"'1521'"/"'ORCLPDB1' "@$script"

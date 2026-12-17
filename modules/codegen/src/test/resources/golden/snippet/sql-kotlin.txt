@@ -1,0 +1,61 @@
+// SQL request: Orders
+//
+// JDBC driver (Gradle/Maven coordinates): org.postgresql:postgresql:42.7.15
+// No Class.forName is needed: the driver registers itself when it is on the class path.
+// Environment variables read by this program (nothing secret is written in the code):
+//   SHOP_USER: the database user
+//   SHOP_PASSWORD: the database password
+import java.sql.DriverManager
+import java.sql.ResultSet
+import java.sql.SQLException
+import java.util.Properties
+import kotlin.system.exitProcess
+
+fun env(name: String): String = System.getenv(name) ?: error("Set the environment variable $name")
+
+fun printRows(rs: ResultSet) {
+    val md = rs.metaData
+    val columns = md.columnCount
+    println((1..columns).joinToString("\t") { md.getColumnLabel(it) })
+    while (rs.next()) {
+        println((1..columns).joinToString("\t") { "${rs.getObject(it)}" })
+    }
+}
+
+fun main() {
+    val props = Properties()
+    props.setProperty("user", env("SHOP_USER"))
+    props.setProperty("password", env("SHOP_PASSWORD"))
+    try {
+        DriverManager.getConnection("jdbc:postgresql://db.example.com:5432/shop?sslmode=require", props).use { conn ->
+            conn.autoCommit = false
+            try {
+                // statement 1 (line 1 of the request)
+                conn.prepareStatement("update orders set status = ?, note = 'x :notaparam 100%' where id = ?::int").use { ps ->
+                    ps.queryTimeout = 30
+                    ps.maxRows = 1000
+                    ps.setObject(1, "paid")
+                    ps.setObject(2, 42)
+                    println("${ps.executeUpdate()} row(s) affected")
+                }
+                // statement 2 (line 2 of the request)
+                conn.prepareStatement("select c.name, o.total::text as total from orders o join customers c on c.id = o.customer_id where o.status = ? and o.id = ? and o.prev = ? and o.note like '%paid%'").use { ps ->
+                    ps.queryTimeout = 30
+                    ps.maxRows = 1000
+                    ps.setObject(1, "paid")
+                    ps.setObject(2, 42)
+                    ps.setObject(3, "paid")
+                    ps.executeQuery().use { rs -> printRows(rs) }
+                }
+                // transaction: rollback (a dry run): nothing is kept
+                conn.rollback()
+            } catch (e: Exception) {
+                conn.rollback()
+                throw e
+            }
+        }
+    } catch (e: SQLException) {
+        System.err.println("SQL error [${e.sqlState}]: ${e.message}")
+        exitProcess(1)
+    }
+}

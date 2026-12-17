@@ -1,0 +1,142 @@
+// SQL request: Orders
+//
+// Driver: pgx (database/sql adapter).   Install: go get github.com/jackc/pgx/v5
+// Environment variables read by this program (nothing secret is written in the code):
+//   SHOP_USER: the database user
+//   SHOP_PASSWORD: the database password
+package main
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+const sql1 = "update orders set status = $1, note = 'x :notaparam 100%' where id = $2::int"
+const sql2 = "select c.name, o.total::text as total from orders o join customers c on c.id = o.customer_id where o.status = $1 and o.id = $2 and o.prev = $1 and o.note like '%paid%'"
+
+// maxRows of the request: only this many rows are printed per statement
+const maxRows = 1000
+
+func mustEnv(name string) string {
+	value, ok := os.LookupEnv(name)
+	if !ok {
+		fmt.Fprintln(os.Stderr, "Set the environment variable "+name)
+		os.Exit(1)
+	}
+	return value
+}
+
+// querier is what both a connection and a transaction offer.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func printRows(rows *sql.Rows) error {
+	columns, err := rows.Columns()
+	if err != nil {
+		return err
+	}
+	fmt.Println(strings.Join(columns, "\t"))
+	values := make([]any, len(columns))
+	pointers := make([]any, len(columns))
+	for i := range values {
+		pointers[i] = &values[i]
+	}
+	count := 0
+	for rows.Next() {
+		if count >= maxRows {
+			break
+		}
+		count++
+		if err := rows.Scan(pointers...); err != nil {
+			return err
+		}
+		cells := make([]string, len(columns))
+		for i, v := range values {
+			switch x := v.(type) {
+			case nil:
+				cells[i] = "NULL"
+			case []byte:
+				cells[i] = string(x)
+			default:
+				cells[i] = fmt.Sprint(x)
+			}
+		}
+		fmt.Println(strings.Join(cells, "\t"))
+	}
+	return rows.Err()
+}
+
+func run() error {
+	dsn := (&url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(mustEnv("SHOP_USER"), mustEnv("SHOP_PASSWORD")),
+		Host:   net.JoinHostPort("db.example.com", "5432"),
+		Path:   "/" + "shop",
+		RawQuery: "sslmode=require",
+	}).String()
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	ctx := context.Background()
+	conn, err := db.Conn(ctx) // one connection for every statement
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	var q querier = conn
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	q = tx
+
+	// statement 1 (line 1 of the request)
+	{
+		stmtCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		result, err := q.ExecContext(stmtCtx, sql1, "paid", 42)
+		if err != nil {
+			return err
+		}
+		affected, _ := result.RowsAffected()
+		fmt.Println(affected, "row(s) affected")
+	}
+
+	// statement 2 (line 2 of the request)
+	{
+		stmtCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		rows, err := q.QueryContext(stmtCtx, sql2, "paid", 42)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if err := printRows(rows); err != nil {
+			return err
+		}
+	}
+
+	// transaction: rollback (a dry run): nothing is kept
+	return tx.Rollback()
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "SQL error:", err)
+		os.Exit(1)
+	}
+}

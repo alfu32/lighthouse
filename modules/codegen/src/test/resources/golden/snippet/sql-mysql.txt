@@ -1,0 +1,37 @@
+#!/bin/sh
+# SQL request: Orders
+#
+# Client: mysql (MySQL or MariaDB command-line client).   Install: sudo apt install mysql-client   (or: brew install mysql-client)
+# --password without a value makes the client ask for the password on the terminal; it is never on the command line.
+# The statements are server-side prepared (PREPARE / EXECUTE) and the values are bound with EXECUTE ... USING.
+# Environment variables read by this script (nothing secret is written in it):
+#   SHOP_USER: the database user
+#   SHOP_PASSWORD: the database password
+# maxRows (1000) is not applied: the client prints every row of a query.
+# timeoutSeconds is applied to SELECT statements only (MAX_EXECUTION_TIME).
+set -eu
+
+mysql --host='db.example.com' --port='3306' --database='shop' --user="${SHOP_USER:?Set the environment variable SHOP_USER}" --password --ssl-mode=DISABLED --batch --raw <<'LH_SQL'
+SET SESSION MAX_EXECUTION_TIME = 30000;
+START TRANSACTION;
+-- statement 1 (line 1 of the request); the SQL is sent as hex so no character in it can end the script early
+-- update orders set status = ?, note = 'x :notaparam 100%' where id = ?::int
+SET @sql1 = CONVERT(X'757064617465206f72646572732073657420737461747573203d203f2c206e6f7465203d202778203a6e6f7461706172616d203130302527207768657265206964203d203f3a3a696e74' USING utf8mb4);
+SET @p1_1 = CONVERT(X'70616964' USING utf8mb4);
+SET @p1_2 = 42;
+PREPARE stmt1 FROM @sql1;
+EXECUTE stmt1 USING @p1_1, @p1_2;
+SELECT ROW_COUNT() AS affected_rows;
+DEALLOCATE PREPARE stmt1;
+-- statement 2 (line 2 of the request); the SQL is sent as hex so no character in it can end the script early
+-- select c.name, o.total::text as total from orders o join customers c on c.id = o.customer_id where o.status = ? and o.id = ? and o.prev = ? and o.note like '%paid%'
+SET @sql2 = CONVERT(X'73656c65637420632e6e616d652c206f2e746f74616c3a3a7465787420617320746f74616c2066726f6d206f7264657273206f206a6f696e20637573746f6d6572732063206f6e20632e6964203d206f2e637573746f6d65725f6964207768657265206f2e737461747573203d203f20616e64206f2e6964203d203f20616e64206f2e70726576203d203f20616e64206f2e6e6f7465206c696b65202725706169642527' USING utf8mb4);
+SET @p2_1 = CONVERT(X'70616964' USING utf8mb4);
+SET @p2_2 = 42;
+SET @p2_3 = CONVERT(X'70616964' USING utf8mb4);
+PREPARE stmt2 FROM @sql2;
+EXECUTE stmt2 USING @p2_1, @p2_2, @p2_3;
+DEALLOCATE PREPARE stmt2;
+-- transaction: rollback (a dry run): nothing is kept
+ROLLBACK;
+LH_SQL

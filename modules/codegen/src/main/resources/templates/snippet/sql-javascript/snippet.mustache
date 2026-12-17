@@ -1,0 +1,313 @@
+// SQL request: {{commentName}}
+{{#docs}}
+// {{text}}
+{{/docs}}
+//
+{{#isPostgres}}
+// Driver: node-postgres.   Install: npm install pg
+{{/isPostgres}}
+{{#isMysql}}
+// Driver: mysql2.   Install: npm install mysql2
+{{/isMysql}}
+{{#isSqlserver}}
+// Driver: mssql (tedious).   Install: npm install mssql
+{{/isSqlserver}}
+{{#isSqlite}}
+// Driver: better-sqlite3.   Install: npm install better-sqlite3
+{{/isSqlite}}
+{{#isOracle}}
+// Driver: node-oracledb (thin mode).   Install: npm install oracledb
+{{/isOracle}}
+{{#hasEnvVars}}
+// Environment variables read by this program (nothing secret is written in the code):
+{{#envVars}}
+//   {{name}}: {{what}}
+{{/envVars}}
+{{/hasEnvVars}}
+{{#notes}}
+// Note: {{text}}
+{{/notes}}
+"use strict";
+
+{{#isPostgres}}
+const { Client } = require("pg");
+{{/isPostgres}}
+{{#isMysql}}
+const mysql = require("mysql2/promise");
+{{/isMysql}}
+{{#isSqlserver}}
+const sql = require("mssql");
+{{/isSqlserver}}
+{{#isSqlite}}
+const Database = require("better-sqlite3");
+{{/isSqlite}}
+{{#isOracle}}
+const oracledb = require("oracledb");
+{{/isOracle}}
+
+function env(name) {
+  const value = process.env[name];
+  if (value === undefined) {
+    throw new Error("Set the environment variable " + name);
+  }
+  return value;
+}
+
+{{#statements}}
+const SQL_{{number}} = {{{sqlLiteral}}};
+{{/statements}}
+{{#hasMaxRows}}
+const MAX_ROWS = {{maxRows}}; // maxRows of the request: only this many rows are printed
+{{/hasMaxRows}}
+
+{{#isPostgres}}
+async function open() {
+  const client = new Client({
+    host: {{{hostExpr}}},
+{{#hasPort}}
+    port: {{{portNum}}},
+{{/hasPort}}
+{{#hasDb}}
+    database: {{{dbExpr}}},
+{{/hasDb}}
+    user: {{{userExpr}}},
+    password: {{{passwordExpr}}},
+{{#tlsOff}}
+    ssl: false,
+{{/tlsOff}}
+{{#tlsOn}}
+    ssl: { rejectUnauthorized: false },
+{{/tlsOn}}
+{{#tlsVerify}}
+    ssl: true,
+{{/tlsVerify}}
+{{#hasTimeout}}
+    statement_timeout: {{timeoutMs}},
+{{/hasTimeout}}
+  });
+  await client.connect();
+{{#readOnly}}
+  await client.query("SET default_transaction_read_only = on");
+{{/readOnly}}
+  return client;
+}
+
+async function run(db, sql, params) {
+  const res = await db.query({ text: sql, values: params, rowMode: "array" });
+  return { columns: res.fields.map((f) => f.name), rows: res.rows, affected: res.rowCount };
+}
+
+async function begin(db) { await db.query("BEGIN"); }
+async function commit(db) { await db.query("COMMIT"); }
+async function rollback(db) { await db.query("ROLLBACK"); }
+async function close(db) { await db.end(); }
+{{/isPostgres}}
+{{#isMysql}}
+async function open() {
+  const conn = await mysql.createConnection({
+    host: {{{hostExpr}}},
+{{#hasPort}}
+    port: {{{portNum}}},
+{{/hasPort}}
+{{#hasDb}}
+    database: {{{dbExpr}}},
+{{/hasDb}}
+    user: {{{userExpr}}},
+    password: {{{passwordExpr}}},
+{{#tlsOn}}
+    ssl: { rejectUnauthorized: false },
+{{/tlsOn}}
+{{#tlsVerify}}
+    ssl: { rejectUnauthorized: true },
+{{/tlsVerify}}
+  });
+{{#readOnly}}
+  await conn.query("SET SESSION TRANSACTION READ ONLY");
+{{/readOnly}}
+  return conn;
+}
+
+async function run(db, sql, params) {
+  const [rows, fields] = await db.execute({ sql, values: params, rowsAsArray: true{{#hasTimeout}}, timeout: {{timeoutMs}}{{/hasTimeout}} });
+  if (Array.isArray(rows)) {
+    return { columns: fields.map((f) => f.name), rows, affected: rows.length };
+  }
+  return { columns: [], rows: [], affected: rows.affectedRows };
+}
+
+async function begin(db) { await db.beginTransaction(); }
+async function commit(db) { await db.commit(); }
+async function rollback(db) { await db.rollback(); }
+async function close(db) { await db.end(); }
+{{/isMysql}}
+{{#isSqlserver}}
+async function open() {
+  const pool = await sql.connect({
+    server: {{{hostExpr}}},
+{{#hasPort}}
+    port: {{{portNum}}},
+{{/hasPort}}
+{{#hasDb}}
+    database: {{{dbExpr}}},
+{{/hasDb}}
+    user: {{{userExpr}}},
+    password: {{{passwordExpr}}},
+{{#hasTimeout}}
+    requestTimeout: {{timeoutMs}},
+{{/hasTimeout}}
+    options: {
+{{#tlsOff}}
+      encrypt: false,
+{{/tlsOff}}
+{{#tlsOn}}
+      encrypt: true,
+      trustServerCertificate: true,
+{{/tlsOn}}
+{{#tlsVerify}}
+      encrypt: true,
+      trustServerCertificate: false,
+{{/tlsVerify}}
+{{#tlsDefault}}
+      encrypt: true,
+{{/tlsDefault}}
+    },
+  });
+  return { pool, tx: null };
+}
+
+async function run(db, text, params) {
+  const request = (db.tx || db.pool).request();
+  request.arrayRowMode = true;
+  for (const [name, value] of Object.entries(params)) {
+    request.input(name, value);
+  }
+  const res = await request.query(text);
+  return {
+    columns: res.recordset ? Object.keys(res.recordset.columns) : [],
+    rows: res.recordset || [],
+    affected: res.rowsAffected.reduce((a, b) => a + b, 0),
+  };
+}
+
+async function begin(db) { db.tx = new sql.Transaction(db.pool); await db.tx.begin(); }
+async function commit(db) { await db.tx.commit(); db.tx = null; }
+async function rollback(db) { if (db.tx) { await db.tx.rollback(); db.tx = null; } }
+async function close(db) { await db.pool.close(); }
+{{/isSqlserver}}
+{{#isSqlite}}
+async function open() {
+  const db = new Database({{{dbExpr}}}{{#readOnly}}, { readonly: true }{{/readOnly}});
+  return db;
+}
+
+async function run(db, text, params) {
+  const stmt = db.prepare(text);
+  if (stmt.reader) {
+    return { columns: stmt.columns().map((c) => c.name), rows: stmt.raw().all(params), affected: 0 };
+  }
+  return { columns: [], rows: [], affected: stmt.run(params).changes };
+}
+
+async function begin(db) { db.exec("BEGIN"); }
+async function commit(db) { db.exec("COMMIT"); }
+async function rollback(db) { if (db.inTransaction) db.exec("ROLLBACK"); }
+async function close(db) { db.close(); }
+{{/isSqlite}}
+{{#isOracle}}
+async function open() {
+{{#oracleSid}}
+  const connectString = "(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=" + {{{hostExpr}}} + ")(PORT=" + {{#hasPort}}{{{portExpr}}}{{/hasPort}}{{^hasPort}}"1521"{{/hasPort}} + "))(CONNECT_DATA=(SID=" + {{{dbExpr}}} + ")))";
+{{/oracleSid}}
+{{^oracleSid}}
+  const connectString = {{{hostExpr}}}{{#hasPort}} + ":" + {{{portExpr}}}{{/hasPort}} + "/" + {{{dbExpr}}};
+{{/oracleSid}}
+  const conn = await oracledb.getConnection({ user: {{{userExpr}}}, password: {{{passwordExpr}}}, connectString });
+{{#hasTimeout}}
+  conn.callTimeout = {{timeoutMs}};
+{{/hasTimeout}}
+  return conn;
+}
+
+async function run(db, text, params) {
+  const res = await db.execute(text, params, { outFormat: oracledb.OUT_FORMAT_ARRAY, autoCommit: {{#autocommit}}true{{/autocommit}}{{^autocommit}}false{{/autocommit}}{{#hasMaxRows}}, maxRows: MAX_ROWS{{/hasMaxRows}} });
+  return { columns: res.metaData ? res.metaData.map((m) => m.name) : [], rows: res.rows || [], affected: res.rowsAffected || 0 };
+}
+
+async function begin(db) { /* a transaction starts with the first statement */ }
+async function commit(db) { await db.commit(); }
+async function rollback(db) { await db.rollback(); }
+async function close(db) { await db.close(); }
+{{/isOracle}}
+{{#isOther}}
+// {{todoConnection}}
+async function open() {
+  throw new Error("{{todoConnection}}");
+}
+
+// run(db, sql, params) must resolve to { columns, rows, affected } for the driver you use (placeholders below are written as: {{style}})
+async function run(db, sql, params) { throw new Error("{{todoConnection}}"); }
+async function begin(db) {}
+async function commit(db) {}
+async function rollback(db) {}
+async function close(db) {}
+{{/isOther}}
+
+function printRows(columns, rows) {
+  console.log(columns.join("\t"));
+{{#hasMaxRows}}
+  for (const row of rows.slice(0, MAX_ROWS)) {
+{{/hasMaxRows}}
+{{^hasMaxRows}}
+  for (const row of rows) {
+{{/hasMaxRows}}
+    console.log(row.map((value) => String(value)).join("\t"));
+  }
+}
+
+async function main() {
+  const db = await open();
+  try {
+{{^autocommit}}
+    await begin(db);
+{{/autocommit}}
+    try {
+{{#statements}}
+      // statement {{number}} (line {{lineNumber}} of the request)
+      const result{{number}} = await run(db, SQL_{{number}}, {{#hasParams}}{{#namedParams}}{
+{{#params}}
+        {{{nameLit}}}: {{{expr}}},
+{{/params}}
+      }{{/namedParams}}{{^namedParams}}[
+{{#params}}
+        {{{expr}}},
+{{/params}}
+      ]{{/namedParams}}{{/hasParams}}{{^hasParams}}{{#namedParams}}{}{{/namedParams}}{{^namedParams}}[]{{/namedParams}}{{/hasParams}});
+{{#isQuery}}
+      printRows(result{{number}}.columns, result{{number}}.rows);
+{{/isQuery}}
+{{^isQuery}}
+      console.log(result{{number}}.affected + " row(s) affected");
+{{/isQuery}}
+{{/statements}}
+{{#commitAtEnd}}
+      await commit(db);
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+      // transaction: rollback (a dry run): nothing is kept
+      await rollback(db);
+{{/rollbackAtEnd}}
+    } catch (error) {
+{{^autocommit}}
+      await rollback(db);
+{{/autocommit}}
+      throw error;
+    }
+  } finally {
+    await close(db);
+  }
+}
+
+main().catch((error) => {
+  console.error("SQL error:", error.message);
+  process.exit(1);
+});

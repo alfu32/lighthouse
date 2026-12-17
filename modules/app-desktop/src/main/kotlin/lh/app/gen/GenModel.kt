@@ -29,7 +29,16 @@ class GenModel(private val controller: AppController, generatorsDir: Path? = nul
     fun snippetTargets(): List<SnippetTarget> = snippets.targets()
 
     /** The snippet targets that apply to the tab's request: HTTP and GraphQL get the HTTP targets, gRPC, WebSocket and MQTT their own. */
-    fun snippetTargets(tab: RequestTabModel?): List<SnippetTarget> = if (tab == null) snippets.targets() else snippets.targetsFor(tab.draft).ifEmpty { snippets.targets() }
+    fun snippetTargets(tab: RequestTabModel?): List<SnippetTarget> {
+        if (tab == null) return snippets.targets()
+        // an SQL request is judged by its effective connection (collection and folder defaults, variables), so the command-line clients are only offered for their own database
+        val options = if (tab.draft.sql != null) runCatching {
+            val frozen = controller.variableContext(tab, withSecrets = false).freeze()
+            SnippetOptions(frozen.snapshot(), frozen.variables.values.filter { it.secret }.map { it.name }.toSet())
+        }.getOrDefault(SnippetOptions()) else SnippetOptions()
+        val request = if (tab.draft.sql != null) runCatching { tab.draft.copy(sql = controller.effective(tab).request.sql ?: tab.draft.sql) }.getOrDefault(tab.draft) else tab.draft
+        return snippets.targetsFor(request, options).ifEmpty { snippets.targets() }
+    }
 
     /** `client`, `server`, `idp` or `infra` → target names. */
     fun projectTargets(kind: String): List<String> = codegen.targets(kind).map { it.substringAfter('/') }
@@ -40,7 +49,8 @@ class GenModel(private val controller: AppController, generatorsDir: Path? = nul
         val http = tab.draft.http
         val frozen = controller.variableContext(tab, withSecrets = includeSecrets).freeze()
         val secretNames = frozen.variables.values.filter { it.secret }.map { it.name }.toSet()
-        val request: Request = if (http == null) tab.draft.copy(auth = eff.auth) else tab.draft.copy(
+        // an SQL request carries the connection and options of its folder and collection (the draft itself only holds what was typed in it)
+        val request: Request = if (http == null) tab.draft.copy(auth = eff.auth, sql = eff.request.sql ?: tab.draft.sql) else tab.draft.copy(
             http = http.copy(url = eff.url, headers = eff.headers, query = eff.query, body = if (eff.body != Body.None) eff.body else http.body),
             auth = eff.auth,
         )

@@ -29,7 +29,7 @@ class SnippetsTest {
     fun theExtendedTargetsAreRegistered(): Unit {
         val ids = snippets.targets().map { it.id }.toSet()
         for (id in EXTENDED) assertTrue(id in ids, "missing snippet target $id")
-        assertEquals(setOf("grpc", "websocket", "mqtt"), snippets.targets().map { it.protocol }.toSet() - "http")
+        assertEquals(setOf("grpc", "websocket", "mqtt", "sql"), snippets.targets().map { it.protocol }.toSet() - "http")
     }
 
     @Test

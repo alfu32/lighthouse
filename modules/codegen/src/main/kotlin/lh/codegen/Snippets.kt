@@ -25,7 +25,7 @@ data class SnippetOptions(
 )
 
 data class SnippetTarget(val id: String, val title: String, val language: String, val fileName: String) {
-    /** `http` for request targets (GraphQL requests render with them too), or `grpc`, `websocket`, `mqtt` for protocol specific ones. */
+    /** `http` for request targets (GraphQL requests render with them too), or `grpc`, `websocket`, `mqtt`, `sql` for protocol specific ones. */
     val protocol: String get() = ProtocolSnippets.protocolOf(id)
 }
 
@@ -43,7 +43,9 @@ class Snippets(userGeneratorsDir: Path? = null) {
     }
 
     /** The targets that can render [request]: HTTP and GraphQL requests get every HTTP target, other protocols their own. */
-    fun targetsFor(request: Request): List<SnippetTarget> = targets().filter { ProtocolSnippets.appliesTo(it.id, request) }
+    fun targetsFor(request: Request, options: SnippetOptions = SnippetOptions()): List<SnippetTarget> = targets().filter {
+        ProtocolSnippets.appliesTo(it.id, request) && (ProtocolSnippets.protocolOf(it.id) != "sql" || SqlSnippets.offered(generator.options("snippet", it.id), request, options))
+    }
 
     fun render(request: Request, target: String, options: SnippetOptions = SnippetOptions()): String {
         ProtocolSnippets.graphqlAsHttp(request)?.let { return render(it, target, options) }
@@ -54,6 +56,10 @@ class Snippets(userGeneratorsDir: Path? = null) {
                     if (ProtocolSnippets.protocolOf(target) == "http") "Snippets for '$target' are only available for HTTP requests (this one is ${request.protocol}); targets for it: $fits"
                     else "the '$target' snippet does not apply to ${request.protocol} requests; targets for it: $fits",
                 )
+            }
+            if (ProtocolSnippets.protocolOf(target) == "sql") {
+                val topts = generator.options("snippet", target)
+                return generator.generate("snippet", target, SqlSnippets.context(request, options, topts, target)).files.single().content
             }
             return generator.generate("snippet", target, ProtocolSnippets.context(request, options)).files.single().content
         }

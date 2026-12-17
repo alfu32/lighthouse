@@ -1,0 +1,143 @@
+// SQL request: {{commentName}}
+{{#docs}}
+// {{text}}
+{{/docs}}
+//
+// JDBC driver (Maven): {{driverNote}}
+// No Class.forName is needed: the driver registers itself when it is on the class path.
+{{#hasEnvVars}}
+// Environment variables read by this program (nothing secret is written in the code):
+{{#envVars}}
+//   {{name}}: {{what}}
+{{/envVars}}
+{{/hasEnvVars}}
+{{#notes}}
+// Note: {{text}}
+{{/notes}}
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
+import java.util.Properties;
+
+public class Main {
+    private static String env(String name) {
+        String value = System.getenv(name);
+        if (value == null) {
+            throw new IllegalStateException("Set the environment variable " + name);
+        }
+        return value;
+    }
+
+    private static void printRows(ResultSet rs) throws SQLException {
+        ResultSetMetaData md = rs.getMetaData();
+        int columns = md.getColumnCount();
+        StringBuilder header = new StringBuilder();
+        for (int i = 1; i <= columns; i++) {
+            header.append(i > 1 ? "\t" : "").append(md.getColumnLabel(i));
+        }
+        System.out.println(header);
+        while (rs.next()) {
+            StringBuilder row = new StringBuilder();
+            for (int i = 1; i <= columns; i++) {
+                row.append(i > 1 ? "\t" : "").append(rs.getObject(i));
+            }
+            System.out.println(row);
+        }
+    }
+
+    public static void main(String[] args) throws SQLException {
+        Properties props = new Properties();
+{{#needsCredentials}}
+        props.setProperty("user", {{{userExpr}}});
+        props.setProperty("password", {{{passwordExpr}}});
+{{/needsCredentials}}
+{{#props}}
+        props.setProperty({{{keyExpr}}}, {{{valueExpr}}});
+{{/props}}
+        try (Connection conn = DriverManager.getConnection({{{jdbcUrlExpr}}}, props)) {
+{{#readOnly}}
+            conn.setReadOnly(true);
+{{/readOnly}}
+{{#hasSchema}}
+            conn.setSchema({{{schemaExpr}}});
+{{/hasSchema}}
+{{#hasCatalog}}
+            conn.setCatalog({{{catalogExpr}}});
+{{/hasCatalog}}
+{{#autocommit}}
+            conn.setAutoCommit(true);
+{{/autocommit}}
+{{^autocommit}}
+            conn.setAutoCommit(false);
+{{/autocommit}}
+            try {
+{{#statements}}
+                // statement {{number}} (line {{lineNumber}} of the request)
+                try (PreparedStatement ps = conn.prepareStatement({{{sqlLiteral}}})) {
+{{#hasTimeout}}
+                    ps.setQueryTimeout({{timeoutSeconds}});
+{{/hasTimeout}}
+{{#hasMaxRows}}
+                    ps.setMaxRows({{maxRows}});
+{{/hasMaxRows}}
+{{#hasFetchSize}}
+                    ps.setFetchSize({{fetchSize}});
+{{/hasFetchSize}}
+{{#params}}
+{{#isPgJson}}
+                    ps.setObject({{index}}, {{{expr}}}, java.sql.Types.OTHER);
+{{/isPgJson}}
+{{^isPgJson}}
+                    ps.setObject({{index}}, {{{expr}}});
+{{/isPgJson}}
+{{/params}}
+{{#isQuery}}
+                    try (ResultSet rs = ps.executeQuery()) {
+                        printRows(rs);
+                    }
+{{/isQuery}}
+{{#isUpdate}}
+{{#isCall}}
+                    boolean isResultSet = ps.execute();
+                    while (true) {
+                        if (isResultSet) {
+                            try (ResultSet rs = ps.getResultSet()) {
+                                printRows(rs);
+                            }
+                        } else if (ps.getUpdateCount() >= 0) {
+                            System.out.println(ps.getUpdateCount() + " row(s) affected");
+                        } else {
+                            break;
+                        }
+                        isResultSet = ps.getMoreResults();
+                    }
+{{/isCall}}
+{{^isCall}}
+                    int affected = ps.executeUpdate();
+                    System.out.println(affected + " row(s) affected");
+{{/isCall}}
+{{/isUpdate}}
+                }
+{{/statements}}
+{{#commitAtEnd}}
+                conn.commit();
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+                // transaction: rollback (a dry run): nothing is kept
+                conn.rollback();
+{{/rollbackAtEnd}}
+            } catch (SQLException | RuntimeException e) {
+{{^autocommit}}
+                conn.rollback();
+{{/autocommit}}
+                throw e;
+            }
+        } catch (SQLException e) {
+            System.err.println("SQL error [" + e.getSQLState() + "]: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+}

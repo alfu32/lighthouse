@@ -1,0 +1,43 @@
+name: sql-csharp
+kind: snippet
+language: csharp
+title: "SQL: C# (ADO.NET)"
+description: "SQL request as a C# ADO.NET program (Npgsql, MySqlConnector, Microsoft.Data.SqlClient, Microsoft.Data.Sqlite, Oracle.ManagedDataAccess.Core)"
+options:
+  drivers: "postgres,mysql,sqlserver,sqlite,oracle"
+  language-name: "C#"
+  escape: cs
+  style-postgres: at
+  style-mysql: at
+  style-sqlserver: at
+  style-sqlite: at
+  style-oracle: colon
+  style: at
+  lit-string: '"{s}"'
+  lit-int: '{v}'
+  lit-long: '{v}L'
+  lit-double: '{v}d'
+  lit-decimal: '{v}m'
+  lit-true: 'true'
+  lit-false: 'false'
+  lit-null: 'null'
+  lit-date: 'DateTime.Parse("{s}", CultureInfo.InvariantCulture)'
+  lit-time: 'TimeSpan.Parse("{s}", CultureInfo.InvariantCulture)'
+  lit-timestamp: 'DateTime.Parse("{s}", CultureInfo.InvariantCulture)'
+  lit-uuid: 'Guid.Parse("{s}")'
+  lit-bytes: 'Convert.FromBase64String("{b64}")'
+  env: 'Env("{n}")'
+  env-int: 'int.Parse({e}, CultureInfo.InvariantCulture)'
+  env-long: 'long.Parse({e}, CultureInfo.InvariantCulture)'
+  env-double: 'double.Parse({e}, CultureInfo.InvariantCulture)'
+  env-decimal: 'decimal.Parse({e}, CultureInfo.InvariantCulture)'
+  env-bool: 'bool.Parse({e})'
+  env-date: 'DateTime.Parse({e}, CultureInfo.InvariantCulture)'
+  env-time: 'TimeSpan.Parse({e}, CultureInfo.InvariantCulture)'
+  env-timestamp: 'DateTime.Parse({e}, CultureInfo.InvariantCulture)'
+  env-uuid: 'Guid.Parse({e})'
+  env-bytes: 'Convert.FromBase64String({e})'
+  sql-join: " +\n    "
+files:
+  - template: snippet.mustache
+    output: Program.cs

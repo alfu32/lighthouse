@@ -1,0 +1,31 @@
+name: sql-ruby
+kind: snippet
+language: ruby
+title: "SQL: Ruby"
+description: "SQL request as a Ruby program (pg, mysql2, sqlite3, tiny_tds)"
+options:
+  drivers: "postgres,mysql,sqlserver,sqlite"
+  language-name: "Ruby"
+  escape: ruby
+  style-postgres: dollar
+  style-mysql: qmark
+  style-sqlserver: at
+  style-sqlite: colon
+  style: qmark
+  lit-string: '"{s}"'
+  lit-int: '{v}'
+  lit-double: '{v}'
+  lit-decimal: '"{v}"'
+  lit-true: 'true'
+  lit-false: 'false'
+  lit-null: 'nil'
+  lit-bytes: '"{b64}".unpack1("m")'
+  env: 'env("{n}")'
+  env-int: 'Integer({e})'
+  env-double: 'Float({e})'
+  env-bool: '%w[1 true yes y t on].include?({e}.strip.downcase)'
+  env-bytes: '{e}.unpack1("m")'
+  sql-join: " +\n  "
+files:
+  - template: snippet.mustache
+    output: query.rb

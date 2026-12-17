@@ -1,0 +1,36 @@
+#!/bin/sh
+# SQL request: Orders
+#
+# Client: sqlcmd (Microsoft's go-sqlcmd or the ODBC based sqlcmd).   Install: brew install sqlcmd   (or: sudo apt install mssql-tools18)
+# The password is read by sqlcmd from SQLCMDPASSWORD in the environment; it is never on the command line.
+# Every statement runs through sp_executesql with typed parameters; the SQL and the values are N'...' pieces joined with NCHAR(10),
+# so no line of them can be read as a sqlcmd command (GO, :r, :!! ...), and -x switches the $(variable) substitution off.
+# Environment variables read by this script (nothing secret is written in it):
+#   SHOP_USER: the database user
+#   SHOP_PASSWORD: the database password
+# maxRows (1000) is not applied: sqlcmd prints every row of a query.
+# timeoutSeconds is applied as the query timeout (-t).
+set -eu
+
+export SQLCMDPASSWORD="${SHOP_PASSWORD:?Set the environment variable SHOP_PASSWORD}"
+
+sqlcmd -S 'db.example.com','1433' -d 'shop' -U "${SHOP_USER:?Set the environment variable SHOP_USER}" -Nm -C -t 30 -b -x <<'LH_SQL'
+BEGIN TRANSACTION;
+GO
+-- statement 1 (line 1 of the request)
+DECLARE @sql nvarchar(max) = N'update orders set status = @status, note = ''x :notaparam 100%'' where id = @id::int';
+DECLARE @v1 nvarchar(max) = N'paid';
+DECLARE @v2 int = 42;
+EXEC sp_executesql @sql, N'@status nvarchar(max), @id int', @status = @v1, @id = @v2;
+SELECT @@ROWCOUNT AS affected_rows;
+GO
+-- statement 2 (line 2 of the request)
+DECLARE @sql nvarchar(max) = N'select c.name, o.total::text as total from orders o join customers c on c.id = o.customer_id where o.status = @status and o.id = @id and o.prev = @status and o.note like ''%paid%''';
+DECLARE @v1 nvarchar(max) = N'paid';
+DECLARE @v2 int = 42;
+EXEC sp_executesql @sql, N'@status nvarchar(max), @id int', @status = @v1, @id = @v2;
+GO
+-- transaction: rollback (a dry run): nothing is kept
+ROLLBACK TRANSACTION;
+GO
+LH_SQL

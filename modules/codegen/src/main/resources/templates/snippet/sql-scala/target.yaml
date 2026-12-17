@@ -1,0 +1,37 @@
+name: sql-scala
+kind: snippet
+language: scala
+title: "SQL: Scala (JDBC)"
+description: "SQL request as a Scala JDBC program"
+options:
+  jdbc: "true"
+  language-name: "Scala"
+  escape: scala
+  lit-string: '"{s}"'
+  lit-int: '{v}'
+  lit-long: '{v}L'
+  lit-double: '{v}'
+  lit-decimal: 'new java.math.BigDecimal("{v}")'
+  lit-true: 'true'
+  lit-false: 'false'
+  lit-null: 'null'
+  lit-date: 'java.sql.Date.valueOf("{s}")'
+  lit-time: 'java.sql.Time.valueOf(java.time.LocalTime.parse("{s}"))'
+  lit-timestamp: 'java.sql.Timestamp.valueOf(java.time.LocalDateTime.parse("{s}"))'
+  lit-uuid: 'java.util.UUID.fromString("{s}")'
+  lit-bytes: 'java.util.Base64.getDecoder.decode("{s}")'
+  env: 'env("{n}")'
+  env-int: '{e}.toInt'
+  env-long: '{e}.toLong'
+  env-double: '{e}.toDouble'
+  env-decimal: 'new java.math.BigDecimal({e})'
+  env-bool: '{e}.toBoolean'
+  env-date: 'java.sql.Date.valueOf({e})'
+  env-time: 'java.sql.Time.valueOf(java.time.LocalTime.parse({e}))'
+  env-timestamp: 'java.sql.Timestamp.valueOf(java.time.LocalDateTime.parse({e}))'
+  env-uuid: 'java.util.UUID.fromString({e})'
+  env-bytes: 'java.util.Base64.getDecoder.decode({e})'
+  sql-join: " +\n        "
+files:
+  - template: snippet.mustache
+    output: Main.scala

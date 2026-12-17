@@ -1,0 +1,71 @@
+#!/bin/sh
+# SQL request: {{commentName}}
+{{#docs}}
+# {{text}}
+{{/docs}}
+#
+# Client: SQL*Plus (Oracle Instant Client "sqlplus" package).   Install: see https://www.oracle.com/database/technologies/instant-client.html
+# SQL*Plus asks for the password on the terminal; it is never on the command line or in the script.
+# The values are bind variables (VARIABLE ... / EXEC :name := ...), never pasted into the SQL.
+{{#hasEnvVars}}
+# Environment variables read by this script (nothing secret is written in it):
+{{#envVars}}
+#   {{name}}: {{what}}
+{{/envVars}}
+{{/hasEnvVars}}
+{{#notes}}
+# Note: {{text}}
+{{/notes}}
+{{#hasMaxRows}}
+# maxRows ({{maxRows}}) is not applied: SQL*Plus prints every row of a query.
+{{/hasMaxRows}}
+set -eu
+
+script="$(mktemp)"
+trap 'rm -f "$script"' EXIT
+cat > "$script" <<'{{heredoc}}'
+SET DEFINE OFF
+SET SCAN OFF
+SET SQLBLANKLINES ON
+SET FEEDBACK ON
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+{{#autocommit}}
+SET AUTOCOMMIT ON
+{{/autocommit}}
+{{^autocommit}}
+SET AUTOCOMMIT OFF
+{{/autocommit}}
+{{#readOnly}}
+SET TRANSACTION READ ONLY;
+{{/readOnly}}
+{{#statements}}
+-- statement {{number}} (line {{lineNumber}} of the request)
+{{#params}}
+{{#isNull}}
+VARIABLE {{name}} VARCHAR2(1)
+EXEC :{{name}} := NULL;
+{{/isNull}}
+{{^isNull}}
+{{#pNum}}
+VARIABLE {{name}} NUMBER
+{{/pNum}}
+{{^pNum}}
+VARIABLE {{name}} VARCHAR2(4000)
+{{/pNum}}
+EXEC :{{name}} := {{{expr}}};
+{{/isNull}}
+{{/params}}
+{{{sqlText}}}{{#isBlock}};{{/isBlock}}
+/
+{{/statements}}
+{{#commitAtEnd}}
+COMMIT;
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+-- transaction: rollback (a dry run): nothing is kept
+ROLLBACK;
+{{/rollbackAtEnd}}
+EXIT
+{{heredoc}}
+
+sqlplus -L {{#oracleSid}}{{{userExpr}}}"@(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST="{{{hostExpr}}}")(PORT="{{#hasPort}}{{{portExpr}}}{{/hasPort}}{{^hasPort}}1521{{/hasPort}}"))(CONNECT_DATA=(SID="{{{dbExpr}}}")))"{{/oracleSid}}{{^oracleSid}}{{{userExpr}}}"@//"{{{hostExpr}}}{{#hasPort}}":"{{{portExpr}}}{{/hasPort}}"/"{{{dbExpr}}}{{/oracleSid}} "@$script"

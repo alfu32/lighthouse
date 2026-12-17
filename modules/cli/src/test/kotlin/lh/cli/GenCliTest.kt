@@ -275,3 +275,57 @@ class GenCliTest {
         assertTrue("def test_orders_create_order" in tree(tests).getValue("tests/test_api.py"))
     }
 }
+
+/** FR-SQL-09: SQL snippets through the CLI, with the connection inherited from the collection and a folder; project generators skip SQL requests with a note. */
+class GenSqlCliTest {
+    @TempDir lateinit var tmp: Path
+
+    private fun build(): Path {
+        val root = tmp.resolve("col"); val repo = CollectionRepository()
+        repo.create(root, "Shop")
+        repo.saveConfig(root, CollectionConfig(name = "Shop", baseUrl = "https://api.shop.test", vars = listOf(KeyValue("db.password", "folder-pw-do-not-leak", secret = true), KeyValue("db.url", "jdbc:postgresql://db.shop.test:5432/shop?sslmode=require")),
+            sql = lh.model.SqlDefaults(connection = "{{db.url}}", user = "app", password = "{{db.password}}")))
+        repo.createFolder(root, "Reports", FolderMeta(name = "Reports", sql = lh.model.SqlDefaults(connection = "jdbc:mysql://reports.shop.test:3306/rep")))
+        repo.createRequest(root, "", Request(name = "Orders", protocol = "sql", sql = lh.model.SqlSpec(sql = "select * from orders where id = :id", params = listOf(lh.model.SqlParam("id", "int", "5")))))
+        repo.createRequest(root, "Reports", Request(name = "Daily", protocol = "sql", sql = lh.model.SqlSpec(sql = "select count(*) from sales where day = :day", params = listOf(lh.model.SqlParam("day", "date", "2024-05-17")))))
+        repo.createRequest(root, "", Request(name = "Ping", http = HttpSpec(method = "GET", url = "{{host}}/ping")))
+        return root
+    }
+
+    @Test fun `targets list the SQL targets and a request inherits its connection from the collection or its folder`() {
+        val root = build()
+        val list = captureCli("gen", "targets")
+        assertEquals(0, list.code, list.all)
+        for (t in listOf("sql-java", "sql-python", "sql-psql", "sql-sqlplus")) assertTrue(t in list.out, list.out)
+        val py = captureCli("gen", "snippet", root.toString(), "--request", "Orders", "-t", "sql-python")
+        assertEquals(0, py.code, py.all)
+        assertTrue("host=\"db.shop.test\"" in py.out && "sslmode=\"require\"" in py.out && "DB_PASSWORD" in py.out, py.out)
+        assertFalse("folder-pw-do-not-leak" in py.out, py.out)
+        val java = captureCli("gen", "snippet", root.toString(), "--request", "Reports/Daily", "-t", "sql-java")
+        assertEquals(0, java.code, java.all)
+        assertTrue("jdbc:mysql://reports.shop.test:3306/rep" in java.out && "mysql-connector-j" in java.out, java.out)
+        assertFalse("db.shop.test" in java.out, "the folder's connection wins:\n${java.out}")
+        // the password of the collection default still comes from the environment, not from the file
+        assertTrue("DB_PASSWORD" in java.out || "DB_PASS" in java.out, java.out)
+        assertFalse("folder-pw-do-not-leak" in java.out, java.out)
+        // the clients of another database and the HTTP targets are refused with a message
+        val wrongClient = captureCli("gen", "snippet", root.toString(), "--request", "Reports/Daily", "-t", "sql-psql")
+        assertTrue(wrongClient.code != 0 && "PostgreSQL" in wrongClient.all, wrongClient.all)
+        val http = captureCli("gen", "snippet", root.toString(), "--request", "Orders", "-t", "curl")
+        assertTrue(http.code != 0, http.all)
+        val right = captureCli("gen", "snippet", root.toString(), "--request", "Reports/Daily", "-t", "sql-mysql")
+        assertEquals(0, right.code, right.all)
+        assertFalse("folder-pw-do-not-leak" in right.out)
+    }
+
+    @Test fun `project generators skip SQL requests and say so`() {
+        val root = build()
+        val out = tmp.resolve("client")
+        val r = captureCli("gen", "client", root.toString(), "-t", "kotlin-ktor", "-o", out.toString())
+        assertEquals(0, r.code, r.all)
+        assertTrue("not HTTP" in r.err && "Orders" in r.err, r.all)
+        val files = Files.walk(out).filter { Files.isRegularFile(it) }.map { Files.readString(it) }.toList().joinToString("\n")
+        assertTrue("ping" in files.lowercase(), "the HTTP request is generated")
+        assertFalse("select * from orders" in files || "jdbc:" in files, "no SQL leaks into the client")
+    }
+}

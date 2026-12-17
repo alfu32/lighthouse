@@ -1,0 +1,311 @@
+# SQL request: {{commentName}}
+{{#docs}}
+# {{text}}
+{{/docs}}
+#
+{{#isPostgres}}
+# Gem: pg.   Install: gem install pg
+{{/isPostgres}}
+{{#isMysql}}
+# Gem: mysql2.   Install: gem install mysql2
+{{/isMysql}}
+{{#isSqlserver}}
+# Gem: tiny_tds.   Install: gem install tiny_tds
+# tiny_tds has no bind API: the values travel as the typed parameters of sp_executesql, quoted with TinyTds::Client#escape.
+{{/isSqlserver}}
+{{#isSqlite}}
+# Gem: sqlite3.   Install: gem install sqlite3
+{{/isSqlite}}
+{{#hasEnvVars}}
+# Environment variables read by this program (nothing secret is written in the code):
+{{#envVars}}
+#   {{name}}: {{what}}
+{{/envVars}}
+{{/hasEnvVars}}
+{{#notes}}
+# Note: {{text}}
+{{/notes}}
+{{#isPostgres}}
+require "pg"
+{{/isPostgres}}
+{{#isMysql}}
+require "mysql2"
+{{/isMysql}}
+{{#isSqlserver}}
+require "tiny_tds"
+{{/isSqlserver}}
+{{#isSqlite}}
+require "sqlite3"
+{{/isSqlite}}
+
+def env(name)
+  ENV.fetch(name) { abort "Set the environment variable #{name}" }
+end
+
+{{#statements}}
+SQL_{{number}} = {{{sqlLiteral}}}
+{{/statements}}
+{{#hasMaxRows}}
+MAX_ROWS = {{maxRows}} # maxRows of the request: only this many rows are printed
+{{/hasMaxRows}}
+
+{{#isPostgres}}
+def open_db
+  db = PG.connect(
+    host: {{{hostExpr}}},
+{{#hasPort}}
+    port: {{{portNum}}},
+{{/hasPort}}
+{{#hasDb}}
+    dbname: {{{dbExpr}}},
+{{/hasDb}}
+    user: {{{userExpr}}},
+    password: {{{passwordExpr}}}{{#hasTls}},
+    sslmode: "{{sslmode}}"{{/hasTls}}
+  )
+{{#hasTimeout}}
+  db.exec("SET statement_timeout = {{timeoutMs}}")
+{{/hasTimeout}}
+{{#readOnly}}
+  db.exec("SET default_transaction_read_only = on")
+{{/readOnly}}
+  db
+end
+
+def run(db, sql, params)
+  res = db.exec_params(sql, params)
+  [res.fields, res.values, res.cmd_tuples.to_i]
+end
+
+def begin_tx(db)
+  db.exec("BEGIN")
+end
+def commit_tx(db)
+  db.exec("COMMIT")
+end
+def rollback_tx(db)
+  db.exec("ROLLBACK")
+end
+def close_db(db)
+  db.close
+end
+{{/isPostgres}}
+{{#isMysql}}
+def open_db
+  db = Mysql2::Client.new(
+    host: {{{hostExpr}}},
+{{#hasPort}}
+    port: {{{portNum}}},
+{{/hasPort}}
+{{#hasDb}}
+    database: {{{dbExpr}}},
+{{/hasDb}}
+    username: {{{userExpr}}},
+    password: {{{passwordExpr}}}{{#tlsOff}},
+    ssl_mode: :disabled{{/tlsOff}}{{#tlsOn}},
+    ssl_mode: :required{{/tlsOn}}{{#tlsVerify}},
+    ssl_mode: :verify_identity{{/tlsVerify}}{{#hasTimeout}},
+    read_timeout: {{timeoutSeconds}}{{/hasTimeout}}
+  )
+{{#readOnly}}
+  db.query("SET SESSION TRANSACTION READ ONLY")
+{{/readOnly}}
+  db
+end
+
+def run(db, sql, params)
+  stmt = db.prepare(sql)
+  begin
+    res = stmt.execute(*params, as: :array)
+    [stmt.fields || [], res ? res.to_a : [], db.affected_rows]
+  ensure
+    stmt.close
+  end
+end
+
+def begin_tx(db)
+  db.query("BEGIN")
+end
+def commit_tx(db)
+  db.query("COMMIT")
+end
+def rollback_tx(db)
+  db.query("ROLLBACK")
+end
+def close_db(db)
+  db.close
+end
+{{/isMysql}}
+{{#isSqlserver}}
+def open_db
+  TinyTds::Client.new(
+    host: {{{hostExpr}}},
+{{#hasPort}}
+    port: {{{portNum}}},
+{{/hasPort}}
+{{#hasDb}}
+    database: {{{dbExpr}}},
+{{/hasDb}}
+    username: {{{userExpr}}},
+    password: {{{passwordExpr}}}{{#hasTimeout}},
+    timeout: {{timeoutSeconds}}{{/hasTimeout}}
+  )
+end
+
+def tsql_literal(db, value)
+  case value
+  when nil then "NULL"
+  when true then "1"
+  when false then "0"
+  when Integer, Float then value.to_s
+  else
+    value.encoding == Encoding::BINARY ? "0x" + value.unpack1("H*") : "N'" + db.escape(value.to_s) + "'"
+  end
+end
+
+# params: [[name, T-SQL type, value], ...]
+def run(db, sql, params)
+  text = if params.empty?
+    sql
+  else
+    declarations = params.map { |name, type, _| "@#{name} #{type}" }.join(", ")
+    assignments = params.map { |name, _, value| "@#{name} = #{tsql_literal(db, value)}" }.join(", ")
+    "EXEC sp_executesql N'" + db.escape(sql) + "', N'" + declarations + "', " + assignments
+  end
+  result = db.execute(text)
+  fields = result.fields
+  if fields.empty?
+    [[], [], result.do]
+  else
+    [fields, result.each(as: :array), 0]
+  end
+end
+
+def begin_tx(db)
+  db.execute("BEGIN TRANSACTION").do
+end
+def commit_tx(db)
+  db.execute("COMMIT").do
+end
+def rollback_tx(db)
+  db.execute("IF @@TRANCOUNT > 0 ROLLBACK").do
+end
+def close_db(db)
+  db.close
+end
+{{/isSqlserver}}
+{{#isSqlite}}
+def open_db
+  db = SQLite3::Database.new({{{dbExpr}}})
+{{#readOnly}}
+  db.execute("PRAGMA query_only = ON")
+{{/readOnly}}
+  db
+end
+
+def run(db, sql, params)
+  stmt = db.prepare(sql)
+  begin
+    rows = stmt.execute(params).to_a
+    [stmt.columns, rows, db.changes]
+  ensure
+    stmt.close
+  end
+end
+
+def begin_tx(db)
+  db.execute("BEGIN")
+end
+def commit_tx(db)
+  db.execute("COMMIT")
+end
+def rollback_tx(db)
+  db.execute("ROLLBACK") if db.transaction_active?
+end
+def close_db(db)
+  db.close
+end
+{{/isSqlite}}
+{{#isOther}}
+# {{todoConnection}}
+def open_db
+  raise NotImplementedError, "{{todoConnection}}"
+end
+
+# run(db, sql, params) must return [column names, rows, affected rows] for the driver you use
+def run(db, sql, params)
+  raise NotImplementedError
+end
+def begin_tx(db)
+  nil
+end
+def commit_tx(db)
+  nil
+end
+def rollback_tx(db)
+  nil
+end
+def close_db(db)
+  nil
+end
+{{/isOther}}
+
+def print_rows(columns, rows)
+  puts columns.join("\t")
+{{#hasMaxRows}}
+  rows.first(MAX_ROWS).each do |row|
+{{/hasMaxRows}}
+{{^hasMaxRows}}
+  rows.each do |row|
+{{/hasMaxRows}}
+    puts row.map { |value| value.nil? ? "NULL" : value.to_s }.join("\t")
+  end
+end
+
+db = open_db
+begin
+{{^autocommit}}
+  begin_tx(db)
+{{/autocommit}}
+  begin
+{{#statements}}
+    # statement {{number}} (line {{lineNumber}} of the request)
+    columns, rows, affected = run(db, SQL_{{number}}, {{#hasParams}}{{#isSqlserver}}[
+{{#params}}
+      [{{{nameLit}}}, "{{sqlServerType}}", {{{expr}}}],
+{{/params}}
+    ]{{/isSqlserver}}{{^isSqlserver}}{{#namedParams}}{
+{{#params}}
+      {{{nameLit}}} => {{{expr}}},
+{{/params}}
+    }{{/namedParams}}{{^namedParams}}[
+{{#params}}
+      {{{expr}}},
+{{/params}}
+    ]{{/namedParams}}{{/isSqlserver}}{{/hasParams}}{{^hasParams}}{{#namedParams}}{{#isSqlserver}}[]{{/isSqlserver}}{{^isSqlserver}}{}{{/isSqlserver}}{{/namedParams}}{{^namedParams}}[]{{/namedParams}}{{/hasParams}})
+{{#isQuery}}
+    print_rows(columns, rows)
+{{/isQuery}}
+{{^isQuery}}
+    puts "#{affected} row(s) affected"
+{{/isQuery}}
+{{/statements}}
+{{#commitAtEnd}}
+    commit_tx(db)
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+    # transaction: rollback (a dry run): nothing is kept
+    rollback_tx(db)
+{{/rollbackAtEnd}}
+{{^autocommit}}
+  rescue StandardError
+    rollback_tx(db)
+    raise
+{{/autocommit}}
+  end
+rescue StandardError => e
+  warn "SQL error: #{e.message}"
+  exit 1
+ensure
+  close_db(db)
+end

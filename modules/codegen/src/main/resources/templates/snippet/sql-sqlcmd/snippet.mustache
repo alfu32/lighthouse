@@ -1,0 +1,65 @@
+#!/bin/sh
+# SQL request: {{commentName}}
+{{#docs}}
+# {{text}}
+{{/docs}}
+#
+# Client: sqlcmd (Microsoft's go-sqlcmd or the ODBC based sqlcmd).   Install: brew install sqlcmd   (or: sudo apt install mssql-tools18)
+# The password is read by sqlcmd from SQLCMDPASSWORD in the environment; it is never on the command line.
+# Every statement runs through sp_executesql with typed parameters; the SQL and the values are N'...' pieces joined with NCHAR(10),
+# so no line of them can be read as a sqlcmd command (GO, :r, :!! ...), and -x switches the $(variable) substitution off.
+{{#hasEnvVars}}
+# Environment variables read by this script (nothing secret is written in it):
+{{#envVars}}
+#   {{name}}: {{what}}
+{{/envVars}}
+{{/hasEnvVars}}
+{{#notes}}
+# Note: {{text}}
+{{/notes}}
+{{#hasMaxRows}}
+# maxRows ({{maxRows}}) is not applied: sqlcmd prints every row of a query.
+{{/hasMaxRows}}
+{{#hasTimeout}}
+# timeoutSeconds is applied as the query timeout (-t).
+{{/hasTimeout}}
+set -eu
+
+export SQLCMDPASSWORD={{{passwordExpr}}}
+
+sqlcmd -S {{{hostExpr}}}{{#hasPort}},{{{portExpr}}}{{/hasPort}}{{#hasDb}} -d {{{dbExpr}}}{{/hasDb}} -U {{{userExpr}}}{{#tlsOff}} -No{{/tlsOff}}{{#tlsOn}} -Nm -C{{/tlsOn}}{{#tlsVerify}} -Nm{{/tlsVerify}}{{#hasTimeout}} -t {{timeoutSeconds}}{{/hasTimeout}} -b -x <<'{{heredoc}}'
+{{#readOnly}}
+-- readOnly: sqlcmd has no read-only switch; connect with a user that can only read.
+GO
+{{/readOnly}}
+{{^autocommit}}
+BEGIN TRANSACTION;
+GO
+{{/autocommit}}
+{{#statements}}
+-- statement {{number}} (line {{lineNumber}} of the request)
+DECLARE @sql nvarchar(max) = {{{sqlLiteral}}};
+{{#params}}
+DECLARE @v{{index}} {{sqlServerType}} = {{{expr}}};
+{{/params}}
+{{#hasParams}}
+EXEC sp_executesql @sql, N'{{#params}}@{{name}} {{sqlServerType}}{{^last}}, {{/last}}{{/params}}', {{#params}}@{{name}} = @v{{index}}{{^last}}, {{/last}}{{/params}};
+{{/hasParams}}
+{{^hasParams}}
+EXEC sp_executesql @sql;
+{{/hasParams}}
+{{^isQuery}}
+SELECT @@ROWCOUNT AS affected_rows;
+{{/isQuery}}
+GO
+{{/statements}}
+{{#commitAtEnd}}
+COMMIT TRANSACTION;
+GO
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+-- transaction: rollback (a dry run): nothing is kept
+ROLLBACK TRANSACTION;
+GO
+{{/rollbackAtEnd}}
+{{heredoc}}

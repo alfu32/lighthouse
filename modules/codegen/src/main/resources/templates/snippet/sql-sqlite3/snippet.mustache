@@ -1,0 +1,45 @@
+#!/bin/sh
+# SQL request: {{commentName}}
+{{#docs}}
+# {{text}}
+{{/docs}}
+#
+# Client: sqlite3 shell 3.28 or newer (for .parameter).   Install: sudo apt install sqlite3   (or: brew install sqlite)
+# The values are bound with .parameter set; text values are written as hex so no character in them can break the script.
+# SQLite files have no user or password.
+{{#notes}}
+# Note: {{text}}
+{{/notes}}
+{{#hasMaxRows}}
+# maxRows ({{maxRows}}) is not applied: the shell prints every row of a query.
+{{/hasMaxRows}}
+set -eu
+
+sqlite3 -bail -header -separator "$(printf '\t')" {{{dbExpr}}} <<'{{heredoc}}'
+{{#readOnly}}
+PRAGMA query_only = ON;
+{{/readOnly}}
+{{^autocommit}}
+BEGIN;
+{{/autocommit}}
+.parameter init
+{{#statements}}
+-- statement {{number}} (line {{lineNumber}} of the request)
+.parameter clear
+{{#params}}
+.parameter set :{{name}} {{{expr}}}
+{{/params}}
+{{{sqlText}}}
+;
+{{^isQuery}}
+SELECT changes() AS affected_rows;
+{{/isQuery}}
+{{/statements}}
+{{#commitAtEnd}}
+COMMIT;
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+-- transaction: rollback (a dry run): nothing is kept
+ROLLBACK;
+{{/rollbackAtEnd}}
+{{heredoc}}

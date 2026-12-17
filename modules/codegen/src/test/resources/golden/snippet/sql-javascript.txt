@@ -1,0 +1,85 @@
+// SQL request: Orders
+//
+// Driver: node-postgres.   Install: npm install pg
+// Environment variables read by this program (nothing secret is written in the code):
+//   SHOP_USER: the database user
+//   SHOP_PASSWORD: the database password
+"use strict";
+
+const { Client } = require("pg");
+
+function env(name) {
+  const value = process.env[name];
+  if (value === undefined) {
+    throw new Error("Set the environment variable " + name);
+  }
+  return value;
+}
+
+const SQL_1 = "update orders set status = $1, note = 'x :notaparam 100%' where id = $2::int";
+const SQL_2 = "select c.name, o.total::text as total from orders o join customers c on c.id = o.customer_id where o.status = $1 and o.id = $2 and o.prev = $1 and o.note like '%paid%'";
+const MAX_ROWS = 1000; // maxRows of the request: only this many rows are printed
+
+async function open() {
+  const client = new Client({
+    host: "db.example.com",
+    port: 5432,
+    database: "shop",
+    user: env("SHOP_USER"),
+    password: env("SHOP_PASSWORD"),
+    ssl: { rejectUnauthorized: false },
+    statement_timeout: 30000,
+  });
+  await client.connect();
+  return client;
+}
+
+async function run(db, sql, params) {
+  const res = await db.query({ text: sql, values: params, rowMode: "array" });
+  return { columns: res.fields.map((f) => f.name), rows: res.rows, affected: res.rowCount };
+}
+
+async function begin(db) { await db.query("BEGIN"); }
+async function commit(db) { await db.query("COMMIT"); }
+async function rollback(db) { await db.query("ROLLBACK"); }
+async function close(db) { await db.end(); }
+
+function printRows(columns, rows) {
+  console.log(columns.join("\t"));
+  for (const row of rows.slice(0, MAX_ROWS)) {
+    console.log(row.map((value) => String(value)).join("\t"));
+  }
+}
+
+async function main() {
+  const db = await open();
+  try {
+    await begin(db);
+    try {
+      // statement 1 (line 1 of the request)
+      const result1 = await run(db, SQL_1, [
+        "paid",
+        42,
+      ]);
+      console.log(result1.affected + " row(s) affected");
+      // statement 2 (line 2 of the request)
+      const result2 = await run(db, SQL_2, [
+        "paid",
+        42,
+      ]);
+      printRows(result2.columns, result2.rows);
+      // transaction: rollback (a dry run): nothing is kept
+      await rollback(db);
+    } catch (error) {
+      await rollback(db);
+      throw error;
+    }
+  } finally {
+    await close(db);
+  }
+}
+
+main().catch((error) => {
+  console.error("SQL error:", error.message);
+  process.exit(1);
+});

@@ -1,0 +1,75 @@
+# SQL request: Orders
+#
+# Driver: psycopg 3.   Install: pip install "psycopg[binary]"
+# Environment variables read by this program (nothing secret is written in the code):
+#   SHOP_USER: the database user
+#   SHOP_PASSWORD: the database password
+import os
+import sys
+
+import psycopg
+
+SQL_1 = "update orders set status = %(status)s, note = 'x :notaparam 100%%' where id = %(id)s::int"
+SQL_2 = "select c.name, o.total::text as total from orders o join customers c on c.id = o.customer_id where o.status = %(status)s and o.id = %(id)s and o.prev = %(status)s and o.note like '%%paid%%'"
+
+
+def connect():
+    return psycopg.connect(
+        host="db.example.com",
+        port=5432,
+        dbname="shop",
+        user=os.environ["SHOP_USER"],
+        password=os.environ["SHOP_PASSWORD"],
+        sslmode="require",
+        options="-c statement_timeout=30000",
+        autocommit=False,
+    )
+
+
+def print_rows(cur):
+    print("\t".join(column[0] for column in cur.description))
+    for row in cur.fetchmany(1000):
+        print("\t".join(str(value) for value in row))
+
+
+def main():
+    conn = connect()
+    try:
+        try:
+            # statement 1 (line 1 of the request)
+            cur = conn.cursor()
+            try:
+                params = {
+                    "status": "paid",
+                    "id": 42,
+                }
+                cur.execute(SQL_1, params)
+                print(cur.rowcount, "row(s) affected")
+            finally:
+                cur.close()
+            # statement 2 (line 2 of the request)
+            cur = conn.cursor()
+            try:
+                params = {
+                    "status": "paid",
+                    "id": 42,
+                }
+                cur.execute(SQL_2, params)
+                print_rows(cur)
+            finally:
+                cur.close()
+            # transaction: rollback (a dry run): nothing is kept
+            conn.rollback()
+        except Exception:
+            conn.rollback()
+            raise
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print("SQL error:", error, file=sys.stderr)
+        sys.exit(1)

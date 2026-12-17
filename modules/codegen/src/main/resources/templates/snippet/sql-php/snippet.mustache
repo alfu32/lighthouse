@@ -1,0 +1,147 @@
+<?php
+// SQL request: {{commentName}}
+{{#docs}}
+// {{text}}
+{{/docs}}
+//
+{{#isPostgres}}
+// Driver: PDO_PGSQL (PHP extension pdo_pgsql).   Install: sudo apt install php-pgsql   (or enable extension=pdo_pgsql in php.ini)
+{{/isPostgres}}
+{{#isMysql}}
+// Driver: PDO_MYSQL (PHP extension pdo_mysql).   Install: sudo apt install php-mysql   (or enable extension=pdo_mysql in php.ini)
+{{/isMysql}}
+{{#isSqlserver}}
+// Driver: PDO_SQLSRV.   Install: pecl install pdo_sqlsrv   (needs Microsoft's ODBC Driver 18 for SQL Server)
+{{/isSqlserver}}
+{{#isSqlite}}
+// Driver: PDO_SQLITE (PHP extension pdo_sqlite).   Install: sudo apt install php-sqlite3   (or enable extension=pdo_sqlite in php.ini)
+{{/isSqlite}}
+{{#isOracle}}
+// Driver: PDO_OCI.   Install: pecl install pdo_oci   (needs Oracle Instant Client)
+{{/isOracle}}
+{{#hasEnvVars}}
+// Environment variables read by this program (nothing secret is written in the code):
+{{#envVars}}
+//   {{name}}: {{what}}
+{{/envVars}}
+{{/hasEnvVars}}
+{{#notes}}
+// Note: {{text}}
+{{/notes}}
+declare(strict_types=1);
+
+function lhEnv(string $name): string
+{
+    $value = getenv($name);
+    if ($value === false) {
+        throw new RuntimeException("Set the environment variable " . $name);
+    }
+    return $value;
+}
+
+{{#statements}}
+const SQL_{{number}} = {{{sqlLiteral}}};
+{{/statements}}
+
+try {
+{{#isPostgres}}
+    $dsn = "pgsql:host=" . {{{hostExpr}}}{{#hasPort}} . ";port=" . {{{portExpr}}}{{/hasPort}}{{#hasDb}} . ";dbname=" . {{{dbExpr}}}{{/hasDb}}{{#hasTls}} . ";sslmode={{sslmode}}"{{/hasTls}};
+{{/isPostgres}}
+{{#isMysql}}
+    $dsn = "mysql:host=" . {{{hostExpr}}}{{#hasPort}} . ";port=" . {{{portExpr}}}{{/hasPort}}{{#hasDb}} . ";dbname=" . {{{dbExpr}}}{{/hasDb}} . ";charset=utf8mb4";
+{{/isMysql}}
+{{#isSqlserver}}
+    $dsn = "sqlsrv:Server=" . {{{hostExpr}}}{{#hasPort}} . "," . {{{portExpr}}}{{/hasPort}}{{#hasDb}} . ";Database=" . {{{dbExpr}}}{{/hasDb}}{{#tlsOff}} . ";Encrypt=no"{{/tlsOff}}{{#tlsOn}} . ";Encrypt=yes;TrustServerCertificate=yes"{{/tlsOn}}{{#tlsVerify}} . ";Encrypt=yes;TrustServerCertificate=no"{{/tlsVerify}};
+{{/isSqlserver}}
+{{#isSqlite}}
+    $dsn = "sqlite:" . {{{dbExpr}}};
+{{/isSqlite}}
+{{#isOracle}}
+{{#oracleSid}}
+    $dsn = "oci:dbname=(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=" . {{{hostExpr}}} . ")(PORT=" . {{#hasPort}}{{{portExpr}}}{{/hasPort}}{{^hasPort}}"1521"{{/hasPort}} . "))(CONNECT_DATA=(SID=" . {{{dbExpr}}} . ")));charset=AL32UTF8";
+{{/oracleSid}}
+{{^oracleSid}}
+    $dsn = "oci:dbname=//" . {{{hostExpr}}}{{#hasPort}} . ":" . {{{portExpr}}}{{/hasPort}} . "/" . {{{dbExpr}}} . ";charset=AL32UTF8";
+{{/oracleSid}}
+{{/isOracle}}
+{{#isOther}}
+    // {{todoConnection}}
+    throw new RuntimeException("{{todoConnection}}");
+    $dsn = "";
+{{/isOther}}
+    $options = [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+{{#hasTimeout}}
+        PDO::ATTR_TIMEOUT => {{timeoutSeconds}},
+{{/hasTimeout}}
+{{#isMysql}}
+{{#tlsOn}}
+        PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => false,
+{{/tlsOn}}
+{{#tlsVerify}}
+        PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => true,
+{{/tlsVerify}}
+{{/isMysql}}
+    ];
+{{#needsCredentials}}
+    $pdo = new PDO($dsn, {{{userExpr}}}, {{{passwordExpr}}}, $options);
+{{/needsCredentials}}
+{{^needsCredentials}}
+    $pdo = new PDO($dsn, null, null, $options);
+{{/needsCredentials}}
+{{#readOnly}}
+    // readOnly: PDO has no read-only switch; connect with a user that can only read.
+{{/readOnly}}
+{{^autocommit}}
+    $pdo->beginTransaction();
+{{/autocommit}}
+    try {
+{{#statements}}
+        // statement {{number}} (line {{lineNumber}} of the request)
+        $stmt = $pdo->prepare(SQL_{{number}});
+{{#params}}
+        $stmt->bindValue({{#namedParams}}":{{name}}"{{/namedParams}}{{^namedParams}}{{index}}{{/namedParams}}, {{{expr}}}, {{#pNull}}PDO::PARAM_NULL{{/pNull}}{{^pNull}}{{#pInt}}PDO::PARAM_INT{{/pInt}}{{^pInt}}{{#pBool}}PDO::PARAM_BOOL{{/pBool}}{{^pBool}}{{#pLob}}PDO::PARAM_LOB{{/pLob}}{{^pLob}}PDO::PARAM_STR{{/pLob}}{{/pBool}}{{/pInt}}{{/pNull}});
+{{/params}}
+        $stmt->execute();
+{{#isQuery}}
+        $names = [];
+        for ($i = 0; $i < $stmt->columnCount(); $i++) {
+            $names[] = $stmt->getColumnMeta($i)["name"];
+        }
+        echo implode("\t", $names), "\n";
+        $count = 0;
+        while (($row = $stmt->fetch(PDO::FETCH_NUM)) !== false) {
+{{#hasMaxRows}}
+            if ($count++ >= {{maxRows}}) { // maxRows of the request
+                break;
+            }
+{{/hasMaxRows}}
+            echo implode("\t", array_map(fn($value) => $value === null ? "NULL" : (is_resource($value) ? stream_get_contents($value) : (string) $value), $row)), "\n";
+        }
+{{/isQuery}}
+{{^isQuery}}
+        echo $stmt->rowCount(), " row(s) affected\n";
+{{/isQuery}}
+        $stmt->closeCursor();
+{{/statements}}
+{{#commitAtEnd}}
+        $pdo->commit();
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+        // transaction: rollback (a dry run): nothing is kept
+        $pdo->rollBack();
+{{/rollbackAtEnd}}
+    } catch (Throwable $e) {
+{{^autocommit}}
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+{{/autocommit}}
+        throw $e;
+    } finally {
+        $pdo = null;
+    }
+} catch (Throwable $e) {
+    fwrite(STDERR, "SQL error: " . $e->getMessage() . "\n");
+    exit(1);
+}

@@ -1,0 +1,31 @@
+#!/bin/sh
+# SQL request: Orders
+#
+# Client: psql 16 or newer (the \bind command sends the parameters to the server as bound values).
+# Install: sudo apt install postgresql-client   (or: brew install libpq)
+# The password is read by libpq from PGPASSWORD in the environment; it is never on the command line.
+# Environment variables read by this script (nothing secret is written in it):
+#   SHOP_USER: the database user
+#   SHOP_PASSWORD: the database password
+# maxRows (1000) is not applied: psql prints every row of a query.
+set -eu
+
+export PGHOST='db.example.com'
+export PGPORT='5432'
+export PGDATABASE='shop'
+export PGSSLMODE='require'
+export PGUSER="${SHOP_USER:?Set the environment variable SHOP_USER}"
+export PGPASSWORD="${SHOP_PASSWORD:?Set the environment variable SHOP_PASSWORD}"
+
+psql --no-psqlrc -P pager=off -v ON_ERROR_STOP=1 <<'LH_SQL'
+SET statement_timeout = 30000;
+BEGIN;
+-- statement 1 (line 1 of the request)
+update orders set status = $1, note = 'x :notaparam 100%' where id = $2::int
+\bind 'paid' '42' \g
+-- statement 2 (line 2 of the request)
+select c.name, o.total::text as total from orders o join customers c on c.id = o.customer_id where o.status = $1 and o.id = $2 and o.prev = $1 and o.note like '%paid%'
+\bind 'paid' '42' \g
+-- transaction: rollback (a dry run): nothing is kept
+ROLLBACK;
+LH_SQL

@@ -1,0 +1,33 @@
+name: sql-javascript
+kind: snippet
+language: javascript
+title: "SQL: Node.js JavaScript"
+description: "SQL request as a Node.js program (pg, mysql2, better-sqlite3, mssql, oracledb)"
+options:
+  drivers: "postgres,mysql,sqlserver,sqlite,oracle"
+  language-name: "JavaScript"
+  escape: js
+  style-postgres: dollar
+  style-mysql: qmark
+  style-sqlserver: at
+  style-sqlite: at
+  style-oracle: colon
+  style: qmark
+  lit-string: '"{s}"'
+  lit-int: '{v}'
+  lit-long: '"{v}"'
+  lit-double: '{v}'
+  lit-decimal: '"{v}"'
+  lit-true: 'true'
+  lit-false: 'false'
+  lit-null: 'null'
+  lit-bytes: 'Buffer.from("{b64}", "base64")'
+  env: 'env("{n}")'
+  env-int: 'Number({e})'
+  env-double: 'Number({e})'
+  env-bool: '["1", "true", "yes", "y", "t", "on"].includes({e}.trim().toLowerCase())'
+  env-bytes: 'Buffer.from({e}, "base64")'
+  sql-join: " +\n  "
+files:
+  - template: snippet.mustache
+    output: query.js

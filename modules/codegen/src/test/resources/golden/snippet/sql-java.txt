@@ -1,0 +1,80 @@
+// SQL request: Orders
+//
+// JDBC driver (Maven): org.postgresql:postgresql:42.7.15
+// No Class.forName is needed: the driver registers itself when it is on the class path.
+// Environment variables read by this program (nothing secret is written in the code):
+//   SHOP_USER: the database user
+//   SHOP_PASSWORD: the database password
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
+import java.util.Properties;
+
+public class Main {
+    private static String env(String name) {
+        String value = System.getenv(name);
+        if (value == null) {
+            throw new IllegalStateException("Set the environment variable " + name);
+        }
+        return value;
+    }
+
+    private static void printRows(ResultSet rs) throws SQLException {
+        ResultSetMetaData md = rs.getMetaData();
+        int columns = md.getColumnCount();
+        StringBuilder header = new StringBuilder();
+        for (int i = 1; i <= columns; i++) {
+            header.append(i > 1 ? "\t" : "").append(md.getColumnLabel(i));
+        }
+        System.out.println(header);
+        while (rs.next()) {
+            StringBuilder row = new StringBuilder();
+            for (int i = 1; i <= columns; i++) {
+                row.append(i > 1 ? "\t" : "").append(rs.getObject(i));
+            }
+            System.out.println(row);
+        }
+    }
+
+    public static void main(String[] args) throws SQLException {
+        Properties props = new Properties();
+        props.setProperty("user", env("SHOP_USER"));
+        props.setProperty("password", env("SHOP_PASSWORD"));
+        try (Connection conn = DriverManager.getConnection("jdbc:postgresql://db.example.com:5432/shop?sslmode=require", props)) {
+            conn.setAutoCommit(false);
+            try {
+                // statement 1 (line 1 of the request)
+                try (PreparedStatement ps = conn.prepareStatement("update orders set status = ?, note = 'x :notaparam 100%' where id = ?::int")) {
+                    ps.setQueryTimeout(30);
+                    ps.setMaxRows(1000);
+                    ps.setObject(1, "paid");
+                    ps.setObject(2, 42);
+                    int affected = ps.executeUpdate();
+                    System.out.println(affected + " row(s) affected");
+                }
+                // statement 2 (line 2 of the request)
+                try (PreparedStatement ps = conn.prepareStatement("select c.name, o.total::text as total from orders o join customers c on c.id = o.customer_id where o.status = ? and o.id = ? and o.prev = ? and o.note like '%paid%'")) {
+                    ps.setQueryTimeout(30);
+                    ps.setMaxRows(1000);
+                    ps.setObject(1, "paid");
+                    ps.setObject(2, 42);
+                    ps.setObject(3, "paid");
+                    try (ResultSet rs = ps.executeQuery()) {
+                        printRows(rs);
+                    }
+                }
+                // transaction: rollback (a dry run): nothing is kept
+                conn.rollback();
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            System.err.println("SQL error [" + e.getSQLState() + "]: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+}

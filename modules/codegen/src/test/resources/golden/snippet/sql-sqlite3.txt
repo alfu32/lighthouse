@@ -1,0 +1,28 @@
+#!/bin/sh
+# SQL request: Orders
+#
+# Client: sqlite3 shell 3.28 or newer (for .parameter).   Install: sudo apt install sqlite3   (or: brew install sqlite)
+# The values are bound with .parameter set; text values are written as hex so no character in them can break the script.
+# SQLite files have no user or password.
+# maxRows (1000) is not applied: the shell prints every row of a query.
+set -eu
+
+sqlite3 -bail -header -separator "$(printf '\t')" '/data/shop.db' <<'LH_SQL'
+BEGIN;
+.parameter init
+-- statement 1 (line 1 of the request)
+.parameter clear
+.parameter set :status "CAST(X'70616964' AS TEXT)"
+.parameter set :id 42
+update orders set status = :status, note = 'x :notaparam 100%' where id = :id::int
+;
+SELECT changes() AS affected_rows;
+-- statement 2 (line 2 of the request)
+.parameter clear
+.parameter set :status "CAST(X'70616964' AS TEXT)"
+.parameter set :id 42
+select c.name, o.total::text as total from orders o join customers c on c.id = o.customer_id where o.status = :status and o.id = :id and o.prev = :status and o.note like '%paid%'
+;
+-- transaction: rollback (a dry run): nothing is kept
+ROLLBACK;
+LH_SQL

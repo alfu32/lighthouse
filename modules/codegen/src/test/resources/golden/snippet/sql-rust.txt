@@ -1,0 +1,86 @@
+// SQL request: Orders
+//
+// Crates: sqlx and tokio.
+//   cargo add sqlx --features runtime-tokio,tls-rustls,postgres
+//   cargo add tokio --features rt-multi-thread,macros
+// Environment variables read by this program (nothing secret is written in the code):
+//   SHOP_USER: the database user
+//   SHOP_PASSWORD: the database password
+use sqlx::{Column, Connection, Row};
+use sqlx::postgres::{PgConnectOptions, PgConnection as Conn, PgRow as DbRow, PgSslMode};
+
+const SQL_1: &str = "update orders set status = $1, note = 'x :notaparam 100%' where id = $2::int";
+const SQL_2: &str = "select c.name, o.total::text as total from orders o join customers c on c.id = o.customer_id where o.status = $1 and o.id = $2 and o.prev = $1 and o.note like '%paid%'";
+const MAX_ROWS: usize = 1000; // maxRows of the request: only this many rows are printed
+
+fn env(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| {
+        eprintln!("Set the environment variable {name}");
+        std::process::exit(1)
+    })
+}
+
+fn cell(row: &DbRow, i: usize) -> String {
+    macro_rules! try_get {
+        ($($t:ty),*) => { $( if let Ok(value) = row.try_get::<Option<$t>, _>(i) { return value.map_or("NULL".to_string(), |v| v.to_string()); } )* };
+    }
+    try_get!(String, i64, i32, i16, f64, f32, bool);
+    "<value of a type this snippet does not print>".to_string()
+}
+
+fn print_rows(rows: &[DbRow]) {
+    let Some(first) = rows.first() else {
+        println!("(no rows)");
+        return;
+    };
+    println!("{}", first.columns().iter().map(|c| c.name().to_string()).collect::<Vec<_>>().join("\t"));
+    for row in rows.iter().take(MAX_ROWS) {
+        println!("{}", (0..row.len()).map(|i| cell(row, i)).collect::<Vec<_>>().join("\t"));
+    }
+}
+
+async fn connect() -> Result<Conn, Box<dyn std::error::Error>> {
+    let options = PgConnectOptions::new()
+        .host(&"db.example.com")
+        .port(5432)
+        .database(&"shop")
+        .username(&env("SHOP_USER"))
+        .password(&env("SHOP_PASSWORD"))
+        .ssl_mode(PgSslMode::Require);
+    Ok(Conn::connect_with(&options).await?)
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let mut conn = connect().await?;
+    sqlx::query("SET statement_timeout = 30000").execute(&mut conn).await?;
+    let mut tx = conn.begin().await?;
+
+    // statement 1 (line 1 of the request)
+    let result = sqlx::query(SQL_1)
+        .bind("paid")
+        .bind(42_i32)
+        .execute(&mut *tx)
+        .await?;
+    println!("{} row(s) affected", result.rows_affected());
+
+    // statement 2 (line 2 of the request)
+    let rows = sqlx::query(SQL_2)
+        .bind("paid")
+        .bind(42_i32)
+        .fetch_all(&mut *tx)
+        .await?;
+    print_rows(&rows);
+
+    // transaction: rollback (a dry run): nothing is kept
+    tx.rollback().await?;
+    conn.close().await?;
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() {
+    if let Err(error) = run().await {
+        eprintln!("SQL error: {error}");
+        std::process::exit(1);
+    }
+}

@@ -35,7 +35,7 @@ private fun until(what: String, ms: Long = 20_000, cond: () -> Boolean) {
 
 /**
  * Manual tool: docs/sql-request.png (a query with a parameter and its result grid), docs/sql-connection.png (the connection helper after a successful
- * test) and docs/sql-error.png (a failing statement with its SQLSTATE and the line marked). Args: out directory, theme.
+ * test) and docs/sql-error.png (a failing statement with its SQLSTATE and the line marked) and docs/sql-codegen.png (Generate code with the Python snippet). Args: out directory, theme.
  *   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:sqlShots
  */
 fun main(args: Array<String>) {
@@ -80,6 +80,17 @@ fun main(args: Array<String>) {
     onEdt { allWindows().filterIsInstance<AbstractButton>().first { it.name == "proto-send" && it.isShowing }.doClick() }
     until("result") { status().startsWith("OK") }
     shot("sql-request.png", frameRect())
+
+    // Generate code for the SQL request: the Python DB-API snippet (docs/sql-codegen.png)
+    onEdt { frame.toFront() }
+    SwingUtilities.invokeLater { lh.app.gen.GenerateCodeDialog(frame, controller, tab, root).isVisible = true }
+    until("code dialog") { java.awt.Window.getWindows().any { it is lh.app.gen.GenerateCodeDialog && it.isShowing } }
+    val code = java.awt.Window.getWindows().first { it is lh.app.gen.GenerateCodeDialog && it.isShowing } as lh.app.gen.GenerateCodeDialog
+    onEdt { code.targetBox.selectedIndex = (0 until code.targetBox.itemCount).first { code.targetBox.getItemAt(it).id == "sql-python" } }
+    until("python snippet") { code.preview.editor.getText().contains("sqlite3") }
+    onEdt { code.toFront() }
+    shot("sql-codegen.png", Rectangle(code.x, code.y, code.width, code.height))
+    onEdt { code.dispose() }
 
     // the connection helper after a successful test (SQLite file)
     lateinit var dlg: JdbcUrlDialog

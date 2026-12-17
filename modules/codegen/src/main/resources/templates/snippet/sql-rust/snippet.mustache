@@ -1,0 +1,188 @@
+// SQL request: {{commentName}}
+{{#docs}}
+// {{text}}
+{{/docs}}
+//
+// Crates: sqlx and tokio.
+{{#isPostgres}}
+//   cargo add sqlx --features runtime-tokio,tls-rustls,postgres{{#usesDecimal}},bigdecimal{{/usesDecimal}}{{#usesDateTime}},chrono{{/usesDateTime}}{{#usesUuid}},uuid{{/usesUuid}}{{#usesJson}},json{{/usesJson}}
+{{/isPostgres}}
+{{#isMysql}}
+//   cargo add sqlx --features runtime-tokio,tls-rustls,mysql{{#usesDecimal}},bigdecimal{{/usesDecimal}}{{#usesDateTime}},chrono{{/usesDateTime}}{{#usesUuid}},uuid{{/usesUuid}}{{#usesJson}},json{{/usesJson}}
+{{/isMysql}}
+{{#isSqlite}}
+//   cargo add sqlx --features runtime-tokio,sqlite{{#usesDecimal}},bigdecimal{{/usesDecimal}}{{#usesDateTime}},chrono{{/usesDateTime}}{{#usesUuid}},uuid{{/usesUuid}}{{#usesJson}},json{{/usesJson}}
+{{/isSqlite}}
+{{#isOther}}
+//   cargo add sqlx --features runtime-tokio,any
+{{/isOther}}
+//   cargo add tokio --features rt-multi-thread,macros
+{{#usesDateTime}}
+//   cargo add chrono
+{{/usesDateTime}}
+{{#usesJson}}
+//   cargo add serde_json
+{{/usesJson}}
+{{#hasEnvVars}}
+// Environment variables read by this program (nothing secret is written in the code):
+{{#envVars}}
+//   {{name}}: {{what}}
+{{/envVars}}
+{{/hasEnvVars}}
+{{#notes}}
+// Note: {{text}}
+{{/notes}}
+use sqlx::{Column, Connection, Row};
+{{#isPostgres}}
+use sqlx::postgres::{PgConnectOptions, PgConnection as Conn, PgRow as DbRow, PgSslMode};
+{{/isPostgres}}
+{{#isMysql}}
+use sqlx::mysql::{MySqlConnectOptions, MySqlConnection as Conn, MySqlRow as DbRow, MySqlSslMode};
+{{/isMysql}}
+{{#isSqlite}}
+use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection as Conn, SqliteRow as DbRow};
+{{/isSqlite}}
+{{#isOther}}
+use sqlx::any::{AnyConnection as Conn, AnyRow as DbRow};
+{{/isOther}}
+
+{{#statements}}
+const SQL_{{number}}: &str = {{{sqlLiteral}}};
+{{/statements}}
+{{#hasMaxRows}}
+const MAX_ROWS: usize = {{maxRows}}; // maxRows of the request: only this many rows are printed
+{{/hasMaxRows}}
+
+fn env(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| {
+        eprintln!("Set the environment variable {name}");
+        std::process::exit(1)
+    })
+}
+
+fn cell(row: &DbRow, i: usize) -> String {
+    macro_rules! try_get {
+        ($($t:ty),*) => { $( if let Ok(value) = row.try_get::<Option<$t>, _>(i) { return value.map_or("NULL".to_string(), |v| v.to_string()); } )* };
+    }
+    try_get!(String, i64, i32, i16, f64, f32, bool);
+    "<value of a type this snippet does not print>".to_string()
+}
+
+fn print_rows(rows: &[DbRow]) {
+    let Some(first) = rows.first() else {
+        println!("(no rows)");
+        return;
+    };
+    println!("{}", first.columns().iter().map(|c| c.name().to_string()).collect::<Vec<_>>().join("\t"));
+{{#hasMaxRows}}
+    for row in rows.iter().take(MAX_ROWS) {
+{{/hasMaxRows}}
+{{^hasMaxRows}}
+    for row in rows {
+{{/hasMaxRows}}
+        println!("{}", (0..row.len()).map(|i| cell(row, i)).collect::<Vec<_>>().join("\t"));
+    }
+}
+
+async fn connect() -> Result<Conn, Box<dyn std::error::Error>> {
+{{#isPostgres}}
+    let options = PgConnectOptions::new()
+        .host(&{{{hostExpr}}})
+{{#hasPort}}
+        .port({{{portNum}}})
+{{/hasPort}}
+{{#hasDb}}
+        .database(&{{{dbExpr}}})
+{{/hasDb}}
+        .username(&{{{userExpr}}})
+        .password(&{{{passwordExpr}}}){{#tlsOff}}
+        .ssl_mode(PgSslMode::Disable){{/tlsOff}}{{#tlsOn}}
+        .ssl_mode(PgSslMode::Require){{/tlsOn}}{{#tlsVerify}}
+        .ssl_mode(PgSslMode::VerifyFull){{/tlsVerify}};
+    Ok(Conn::connect_with(&options).await?)
+{{/isPostgres}}
+{{#isMysql}}
+    let options = MySqlConnectOptions::new()
+        .host(&{{{hostExpr}}})
+{{#hasPort}}
+        .port({{{portNum}}})
+{{/hasPort}}
+{{#hasDb}}
+        .database(&{{{dbExpr}}})
+{{/hasDb}}
+        .username(&{{{userExpr}}})
+        .password(&{{{passwordExpr}}}){{#tlsOff}}
+        .ssl_mode(MySqlSslMode::Disabled){{/tlsOff}}{{#tlsOn}}
+        .ssl_mode(MySqlSslMode::Required){{/tlsOn}}{{#tlsVerify}}
+        .ssl_mode(MySqlSslMode::VerifyIdentity){{/tlsVerify}};
+    Ok(Conn::connect_with(&options).await?)
+{{/isMysql}}
+{{#isSqlite}}
+    let options = SqliteConnectOptions::new().filename({{{dbExpr}}});
+    Ok(Conn::connect_with(&options).await?)
+{{/isSqlite}}
+{{#isOther}}
+    // {{todoConnection}}
+    Err("{{todoConnection}}".into())
+{{/isOther}}
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let mut conn = connect().await?;
+{{#readOnly}}
+{{#isPostgres}}
+    sqlx::query("SET default_transaction_read_only = on").execute(&mut conn).await?;
+{{/isPostgres}}
+{{#isMysql}}
+    sqlx::query("SET SESSION TRANSACTION READ ONLY").execute(&mut conn).await?;
+{{/isMysql}}
+{{#isSqlite}}
+    sqlx::query("PRAGMA query_only = ON").execute(&mut conn).await?;
+{{/isSqlite}}
+{{/readOnly}}
+{{#hasTimeout}}
+{{#isPostgres}}
+    sqlx::query("SET statement_timeout = {{timeoutMs}}").execute(&mut conn).await?;
+{{/isPostgres}}
+{{/hasTimeout}}
+{{^autocommit}}
+    let mut tx = conn.begin().await?;
+{{/autocommit}}
+{{#statements}}
+
+    // statement {{number}} (line {{lineNumber}} of the request)
+{{#isQuery}}
+    let rows = sqlx::query(SQL_{{number}}){{#params}}
+        .bind({{{expr}}}){{/params}}
+        .fetch_all({{#autocommit}}&mut conn{{/autocommit}}{{^autocommit}}&mut *tx{{/autocommit}})
+        .await?;
+    print_rows(&rows);
+{{/isQuery}}
+{{^isQuery}}
+    let result = sqlx::query(SQL_{{number}}){{#params}}
+        .bind({{{expr}}}){{/params}}
+        .execute({{#autocommit}}&mut conn{{/autocommit}}{{^autocommit}}&mut *tx{{/autocommit}})
+        .await?;
+    println!("{} row(s) affected", result.rows_affected());
+{{/isQuery}}
+{{/statements}}
+{{#commitAtEnd}}
+
+    tx.commit().await?;
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+
+    // transaction: rollback (a dry run): nothing is kept
+    tx.rollback().await?;
+{{/rollbackAtEnd}}
+    conn.close().await?;
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() {
+    if let Err(error) = run().await {
+        eprintln!("SQL error: {error}");
+        std::process::exit(1);
+    }
+}

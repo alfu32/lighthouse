@@ -43,6 +43,8 @@ data class SqlStatement(
     val words: List<String>,
     /** Contents of every quoted identifier (`"x"`, `` `x` ``, `[x]`), without the quotes: what [SqlSafety] inspects besides the bare words. */
     val quoted: List<String> = emptyList(),
+    /** Offsets in [prepared] of the `?` that stands for a parameter, one per entry of [bindings] and in the same order (other `?` characters are literals or comments). */
+    val markers: List<Int> = emptyList(),
 )
 
 class SqlScriptException(message: String) : RuntimeException(message)
@@ -82,6 +84,7 @@ object SqlScript {
         val bindings = ArrayList<String>()
         val words = ArrayList<String>()
         val quotedIds = ArrayList<String>()
+        val markers = ArrayList<Int>()
         var depth = 0
         var procedural = false
         var sawNamed = false; var sawPositional = false
@@ -91,7 +94,7 @@ object SqlScript {
         fun isIdPart(c: Char) = c.isLetterOrDigit() || c == '_' || c == '$' || c == '#'
         fun lineOf(off: Int): Int { var n = 1; for (i in 0 until off) if (t[i] == '\n') n++; return n }
 
-        fun reset() { start = -1; prepared.setLength(0); bindings.clear(); words.clear(); quotedIds.clear(); depth = 0; procedural = false; sawNamed = false; sawPositional = false }
+        fun reset() { start = -1; prepared.setLength(0); bindings.clear(); words.clear(); quotedIds.clear(); markers.clear(); depth = 0; procedural = false; sawNamed = false; sawPositional = false }
 
         fun begin() { if (start < 0) start = pos }
 
@@ -100,8 +103,10 @@ object SqlScript {
                 val raw = t.substring(start, endExclusive)
                 val lead = raw.length - raw.trimStart().length
                 // prepared text starts at the first non-blank char of the statement
-                val prep = prepared.toString().trim().trimEnd(';').trimEnd()
-                out += SqlStatement(out.size, raw.trim(), prep, bindings.toList(), lineOf(start + lead), start + lead, endExclusive, words.first(), words.toList(), quotedIds.toList())
+                val full = prepared.toString()
+                val prep = full.trim().trimEnd(';').trimEnd()
+                val shift = full.length - full.trimStart().length
+                out += SqlStatement(out.size, raw.trim(), prep, bindings.toList(), lineOf(start + lead), start + lead, endExclusive, words.first(), words.toList(), quotedIds.toList(), markers.map { it - shift })
             }
             reset()
         }
@@ -171,7 +176,7 @@ object SqlScript {
                             pos++; val name = word().trimEnd('$', '#')
                             val adj = pos
                             if (sawPositional) throw SqlScriptException("statement ${out.size + 1} mixes named (:name) and positional (?) parameters")
-                            sawNamed = true; bindings += name; prepared.append('?'); addWord("?")
+                            sawNamed = true; bindings += name; markers += prepared.length; prepared.append('?'); addWord("?")
                         } else { prepared.append(c); pos++ }
                     }
                     c == '?' -> {
@@ -179,7 +184,7 @@ object SqlScript {
                         if (flavor == SqlFlavor.POSTGRES && pos + 1 < t.length && t[pos + 1] == '?') { prepared.append("??"); pos += 2 }
                         else {
                             if (sawNamed) throw SqlScriptException("statement ${out.size + 1} mixes named (:name) and positional (?) parameters")
-                            sawPositional = true; positionalCounter++; bindings += positionalCounter.toString(); prepared.append('?'); pos++; addWord("?")
+                            sawPositional = true; positionalCounter++; bindings += positionalCounter.toString(); markers += prepared.length; prepared.append('?'); pos++; addWord("?")
                         }
                     }
                     else -> { begin(); prepared.append(c); pos++ }

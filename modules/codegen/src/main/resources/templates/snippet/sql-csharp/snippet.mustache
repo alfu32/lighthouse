@@ -1,0 +1,222 @@
+// SQL request: {{commentName}}
+{{#docs}}
+// {{text}}
+{{/docs}}
+//
+{{#isPostgres}}
+// Package: Npgsql.   Install: dotnet add package Npgsql
+{{/isPostgres}}
+{{#isMysql}}
+// Package: MySqlConnector.   Install: dotnet add package MySqlConnector
+{{/isMysql}}
+{{#isSqlserver}}
+// Package: Microsoft.Data.SqlClient.   Install: dotnet add package Microsoft.Data.SqlClient
+{{/isSqlserver}}
+{{#isSqlite}}
+// Package: Microsoft.Data.Sqlite.   Install: dotnet add package Microsoft.Data.Sqlite
+{{/isSqlite}}
+{{#isOracle}}
+// Package: Oracle.ManagedDataAccess.Core.   Install: dotnet add package Oracle.ManagedDataAccess.Core
+{{/isOracle}}
+{{#hasEnvVars}}
+// Environment variables read by this program (nothing secret is written in the code):
+{{#envVars}}
+//   {{name}}: {{what}}
+{{/envVars}}
+{{/hasEnvVars}}
+{{#notes}}
+// Note: {{text}}
+{{/notes}}
+using System;
+using System.Data.Common;
+using System.Globalization;
+{{#isPostgres}}
+using Npgsql;
+{{/isPostgres}}
+{{#isMysql}}
+using MySqlConnector;
+{{/isMysql}}
+{{#isSqlserver}}
+using Microsoft.Data.SqlClient;
+{{/isSqlserver}}
+{{#isSqlite}}
+using Microsoft.Data.Sqlite;
+{{/isSqlite}}
+{{#isOracle}}
+using Oracle.ManagedDataAccess.Client;
+{{/isOracle}}
+
+static string Env(string name) =>
+    Environment.GetEnvironmentVariable(name) ?? throw new InvalidOperationException("Set the environment variable " + name);
+
+static void Bind(DbCommand command, string name, object? value)
+{
+    var parameter = command.CreateParameter();
+    parameter.ParameterName = name;
+    parameter.Value = value ?? DBNull.Value;
+    command.Parameters.Add(parameter);
+}
+
+static void PrintRows(DbDataReader reader, int maxRows)
+{
+    var names = new string[reader.FieldCount];
+    for (var i = 0; i < names.Length; i++) names[i] = reader.GetName(i);
+    Console.WriteLine(string.Join("\t", names));
+    var count = 0;
+    while (reader.Read())
+    {
+        if (maxRows > 0 && count++ >= maxRows) break;
+        var cells = new string[reader.FieldCount];
+        for (var i = 0; i < cells.Length; i++) cells[i] = reader.IsDBNull(i) ? "NULL" : Convert.ToString(reader.GetValue(i), CultureInfo.InvariantCulture) ?? "";
+        Console.WriteLine(string.Join("\t", cells));
+    }
+}
+
+try
+{
+{{#isPostgres}}
+    var csb = new NpgsqlConnectionStringBuilder
+    {
+        Host = {{{hostExpr}}},
+{{#hasPort}}
+        Port = {{{portNum}}},
+{{/hasPort}}
+{{#hasDb}}
+        Database = {{{dbExpr}}},
+{{/hasDb}}
+        Username = {{{userExpr}}},
+        Password = {{{passwordExpr}}},
+{{#tlsOff}}
+        SslMode = SslMode.Disable,
+{{/tlsOff}}
+{{#tlsOn}}
+        SslMode = SslMode.Require,
+        TrustServerCertificate = true,
+{{/tlsOn}}
+{{#tlsVerify}}
+        SslMode = SslMode.VerifyFull,
+{{/tlsVerify}}
+    };
+    await using DbConnection conn = new NpgsqlConnection(csb.ConnectionString);
+{{/isPostgres}}
+{{#isMysql}}
+    var csb = new MySqlConnectionStringBuilder
+    {
+        Server = {{{hostExpr}}},
+{{#hasPort}}
+        Port = (uint){{{portNum}}},
+{{/hasPort}}
+{{#hasDb}}
+        Database = {{{dbExpr}}},
+{{/hasDb}}
+        UserID = {{{userExpr}}},
+        Password = {{{passwordExpr}}},
+{{#tlsOff}}
+        SslMode = MySqlSslMode.None,
+{{/tlsOff}}
+{{#tlsOn}}
+        SslMode = MySqlSslMode.Required,
+{{/tlsOn}}
+{{#tlsVerify}}
+        SslMode = MySqlSslMode.VerifyFull,
+{{/tlsVerify}}
+    };
+    await using DbConnection conn = new MySqlConnection(csb.ConnectionString);
+{{/isMysql}}
+{{#isSqlserver}}
+    var csb = new SqlConnectionStringBuilder
+    {
+        DataSource = {{{hostExpr}}}{{#hasPort}} + "," + {{{portNum}}}{{/hasPort}},
+{{#hasDb}}
+        InitialCatalog = {{{dbExpr}}},
+{{/hasDb}}
+        UserID = {{{userExpr}}},
+        Password = {{{passwordExpr}}},
+{{#tlsOff}}
+        Encrypt = false,
+{{/tlsOff}}
+{{#tlsOn}}
+        Encrypt = true,
+        TrustServerCertificate = true,
+{{/tlsOn}}
+{{#tlsVerify}}
+        Encrypt = true,
+        TrustServerCertificate = false,
+{{/tlsVerify}}
+    };
+    await using DbConnection conn = new SqlConnection(csb.ConnectionString);
+{{/isSqlserver}}
+{{#isSqlite}}
+    var csb = new SqliteConnectionStringBuilder { DataSource = {{{dbExpr}}} };
+    await using DbConnection conn = new SqliteConnection(csb.ConnectionString);
+{{/isSqlite}}
+{{#isOracle}}
+    var csb = new OracleConnectionStringBuilder
+    {
+{{#oracleSid}}
+        DataSource = "(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=" + {{{hostExpr}}} + ")(PORT=" + {{#hasPort}}{{{portExpr}}}{{/hasPort}}{{^hasPort}}"1521"{{/hasPort}} + "))(CONNECT_DATA=(SID=" + {{{dbExpr}}} + ")))",
+{{/oracleSid}}
+{{^oracleSid}}
+        DataSource = {{{hostExpr}}}{{#hasPort}} + ":" + {{{portExpr}}}{{/hasPort}} + "/" + {{{dbExpr}}},
+{{/oracleSid}}
+        UserID = {{{userExpr}}},
+        Password = {{{passwordExpr}}},
+    };
+    await using DbConnection conn = new OracleConnection(csb.ConnectionString);
+{{/isOracle}}
+{{#isOther}}
+    // {{todoConnection}}
+    DbConnection conn = null!; // e.g. new YourProvider.Connection(connectionString); placeholders below are written as: {{style}}
+    throw new NotImplementedException("{{todoConnection}}");
+{{/isOther}}
+    await conn.OpenAsync();
+{{#readOnly}}
+    // readOnly: this provider has no read-only switch; connect with a user that can only read.
+{{/readOnly}}
+{{^autocommit}}
+    await using var tx = await conn.BeginTransactionAsync();
+{{/autocommit}}
+{{#statements}}
+
+    // statement {{number}} (line {{lineNumber}} of the request)
+    await using (var cmd = conn.CreateCommand())
+    {
+        cmd.CommandText = {{{sqlLiteral}}};
+{{#isOracle}}
+        ((OracleCommand)cmd).BindByName = true;
+{{/isOracle}}
+{{^autocommit}}
+        cmd.Transaction = tx;
+{{/autocommit}}
+{{#hasTimeout}}
+        cmd.CommandTimeout = {{timeoutSeconds}};
+{{/hasTimeout}}
+{{#params}}
+        Bind(cmd, {{{nameLit}}}, {{{expr}}});
+{{/params}}
+{{#isQuery}}
+        await using var reader = await cmd.ExecuteReaderAsync();
+        PrintRows(reader, {{#hasMaxRows}}{{maxRows}}{{/hasMaxRows}}{{^hasMaxRows}}0{{/hasMaxRows}});
+{{/isQuery}}
+{{^isQuery}}
+        var affected{{number}} = await cmd.ExecuteNonQueryAsync();
+        Console.WriteLine(affected{{number}} + " row(s) affected");
+{{/isQuery}}
+    }
+{{/statements}}
+{{#commitAtEnd}}
+
+    await tx.CommitAsync();
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+
+    // transaction: rollback (a dry run): nothing is kept
+    await tx.RollbackAsync();
+{{/rollbackAtEnd}}
+}
+catch (DbException e)
+{
+    Console.Error.WriteLine("SQL error: " + e.Message);
+    return 1;
+}
+return 0;

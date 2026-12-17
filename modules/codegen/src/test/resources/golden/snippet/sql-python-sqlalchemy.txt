@@ -1,0 +1,67 @@
+# SQL request: Orders
+#
+# Install: pip install sqlalchemy "psycopg[binary]"
+# The SQL is passed to text(): the values are bound parameters (:name), never pasted into the SQL.
+# Environment variables read by this program (nothing secret is written in the code):
+#   SHOP_USER: the database user
+#   SHOP_PASSWORD: the database password
+import os
+import sys
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import URL
+
+SQL_1 = "update orders set status = :status, note = 'x \\:notaparam 100%' where id = :id::int"
+SQL_2 = "select c.name, o.total::text as total from orders o join customers c on c.id = o.customer_id where o.status = :status and o.id = :id and o.prev = :status and o.note like '%paid%'"
+
+
+def make_engine():
+    url = URL.create(
+        "postgresql+psycopg",
+        username=os.environ["SHOP_USER"],
+        password=os.environ["SHOP_PASSWORD"],
+        host="db.example.com",
+        port=5432,
+        database="shop",
+        query={"sslmode": "require"},
+    )
+    return create_engine(url)
+
+
+def main():
+    engine = make_engine()
+    try:
+        with engine.connect() as conn:
+            # timeoutSeconds (30): set the driver's timeout, for example create_engine(url, connect_args=...)
+            # statement 1 (line 1 of the request)
+            result = conn.execute(
+                text(SQL_1),
+                {
+                    "status": "paid",
+                    "id": 42,
+                },
+            )
+            print(result.rowcount, "row(s) affected")
+            # statement 2 (line 2 of the request)
+            result = conn.execute(
+                text(SQL_2),
+                {
+                    "status": "paid",
+                    "id": 42,
+                },
+            )
+            print("\t".join(result.keys()))
+            for row in result.fetchmany(1000):
+                print("\t".join(str(value) for value in row))
+            # transaction: rollback (a dry run): nothing is kept
+            conn.rollback()
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print("SQL error:", error, file=sys.stderr)
+        sys.exit(1)

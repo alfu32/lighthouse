@@ -113,6 +113,9 @@ object GenService {
             val ctx = lh.vars.VariableStack.build(collection = c.config.vars, environment = env?.vars.orEmpty()).freeze()
             ctx.variables.values.filter { !it.secret && it.secretsUsed.isEmpty() }.forEach { vars[it.name] = it.value }
         }
+        // SQL, gRPC and other non-HTTP requests have no path or status to build a client from: say so instead of dropping them silently
+        val skipped = c.requests().toList().filter { it.request.http == null }
+        if (skipped.isNotEmpty()) err.println("note: ${skipped.size} request(s) are not HTTP and are left out of the generated project (SQL requests have snippet targets, see `lh gen targets`): " + skipped.take(5).joinToString(", ") { it.request.name } + if (skipped.size > 5) ", ..." else "")
         val entries = c.requests().toList().filter { it.request.http != null }.map { item ->
             val eff = Inheritance.resolve(c, item.path)
             val http = item.request.http!!

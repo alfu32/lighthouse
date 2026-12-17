@@ -1,0 +1,357 @@
+// SQL request: {{commentName}}
+{{#docs}}
+// {{text}}
+{{/docs}}
+//
+{{#isPostgres}}
+// Driver: pgx (database/sql adapter).   Install: go get github.com/jackc/pgx/v5
+{{/isPostgres}}
+{{#isMysql}}
+// Driver: go-sql-driver/mysql.   Install: go get github.com/go-sql-driver/mysql
+{{/isMysql}}
+{{#isSqlserver}}
+// Driver: microsoft/go-mssqldb.   Install: go get github.com/microsoft/go-mssqldb
+{{/isSqlserver}}
+{{#isSqlite}}
+// Driver: modernc.org/sqlite (pure Go).   Install: go get modernc.org/sqlite
+{{/isSqlite}}
+{{#isOracle}}
+// Driver: sijms/go-ora.   Install: go get github.com/sijms/go-ora/v2
+{{/isOracle}}
+{{#hasEnvVars}}
+// Environment variables read by this program (nothing secret is written in the code):
+{{#envVars}}
+//   {{name}}: {{what}}
+{{/envVars}}
+{{/hasEnvVars}}
+{{#notes}}
+// Note: {{text}}
+{{/notes}}
+package main
+
+import (
+	"context"
+	"database/sql"
+{{#usesBytes}}
+	"encoding/base64"
+{{/usesBytes}}
+	"fmt"
+{{#isMysql}}
+	"net"
+{{/isMysql}}
+{{#isPostgres}}
+	"net"
+	"net/url"
+{{/isPostgres}}
+{{#isSqlserver}}
+	"net/url"
+{{/isSqlserver}}
+	"os"
+{{#usesEnvParam}}
+	"strconv"
+{{/usesEnvParam}}
+	"strings"
+{{#hasTimeout}}
+	"time"
+{{/hasTimeout}}
+{{^hasTimeout}}
+{{#usesDateTime}}
+	"time"
+{{/usesDateTime}}
+{{/hasTimeout}}
+{{#isPostgres}}
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+{{/isPostgres}}
+{{#isMysql}}
+
+	"github.com/go-sql-driver/mysql"
+{{/isMysql}}
+{{#isSqlserver}}
+
+	_ "github.com/microsoft/go-mssqldb"
+{{/isSqlserver}}
+{{#isSqlite}}
+
+	_ "modernc.org/sqlite"
+{{/isSqlite}}
+{{#isOracle}}
+
+	go_ora "github.com/sijms/go-ora/v2"
+{{/isOracle}}
+)
+
+{{#statements}}
+const sql{{number}} = {{{sqlLiteral}}}
+{{/statements}}
+{{#hasMaxRows}}
+
+// maxRows of the request: only this many rows are printed per statement
+const maxRows = {{maxRows}}
+{{/hasMaxRows}}
+
+func mustEnv(name string) string {
+	value, ok := os.LookupEnv(name)
+	if !ok {
+		fmt.Fprintln(os.Stderr, "Set the environment variable "+name)
+		os.Exit(1)
+	}
+	return value
+}
+
+{{#usesEnvParam}}
+func mustInt(s string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+func mustFloat(s string) float64 {
+	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil {
+		panic(err)
+	}
+	return f
+}
+
+func mustBool(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "1", "true", "yes", "y", "t", "on":
+		return true
+	}
+	return false
+}
+
+{{/usesEnvParam}}
+{{#usesDateTime}}
+func mustParse(layout, value string) time.Time {
+	t, err := time.Parse(layout, value)
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+{{/usesDateTime}}
+{{#usesBytes}}
+func mustDecode(s string) []byte {
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+{{/usesBytes}}
+// querier is what both a connection and a transaction offer.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func printRows(rows *sql.Rows) error {
+	columns, err := rows.Columns()
+	if err != nil {
+		return err
+	}
+	fmt.Println(strings.Join(columns, "\t"))
+	values := make([]any, len(columns))
+	pointers := make([]any, len(columns))
+	for i := range values {
+		pointers[i] = &values[i]
+	}
+	count := 0
+	for rows.Next() {
+{{#hasMaxRows}}
+		if count >= maxRows {
+			break
+		}
+{{/hasMaxRows}}
+		count++
+		if err := rows.Scan(pointers...); err != nil {
+			return err
+		}
+		cells := make([]string, len(columns))
+		for i, v := range values {
+			switch x := v.(type) {
+			case nil:
+				cells[i] = "NULL"
+			case []byte:
+				cells[i] = string(x)
+			default:
+				cells[i] = fmt.Sprint(x)
+			}
+		}
+		fmt.Println(strings.Join(cells, "\t"))
+	}
+	return rows.Err()
+}
+
+func run() error {
+{{#isPostgres}}
+	dsn := (&url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword({{{userExpr}}}, {{{passwordExpr}}}),
+		Host:   net.JoinHostPort({{{hostExpr}}}, {{#hasPort}}{{{portExpr}}}{{/hasPort}}{{^hasPort}}"5432"{{/hasPort}}),
+{{#hasDb}}
+		Path:   "/" + {{{dbExpr}}},
+{{/hasDb}}
+{{#hasTls}}
+		RawQuery: "sslmode={{sslmode}}",
+{{/hasTls}}
+	}).String()
+	db, err := sql.Open("pgx", dsn)
+{{/isPostgres}}
+{{#isMysql}}
+	cfg := mysql.NewConfig()
+	cfg.User = {{{userExpr}}}
+	cfg.Passwd = {{{passwordExpr}}}
+	cfg.Net = "tcp"
+	cfg.Addr = net.JoinHostPort({{{hostExpr}}}, {{#hasPort}}{{{portExpr}}}{{/hasPort}}{{^hasPort}}"3306"{{/hasPort}})
+{{#hasDb}}
+	cfg.DBName = {{{dbExpr}}}
+{{/hasDb}}
+{{#tlsOff}}
+	cfg.TLSConfig = "false"
+{{/tlsOff}}
+{{#tlsOn}}
+	cfg.TLSConfig = "skip-verify"
+{{/tlsOn}}
+{{#tlsVerify}}
+	cfg.TLSConfig = "true"
+{{/tlsVerify}}
+	db, err := sql.Open("mysql", cfg.FormatDSN())
+{{/isMysql}}
+{{#isSqlserver}}
+	query := url.Values{}
+{{#hasDb}}
+	query.Set("database", {{{dbExpr}}})
+{{/hasDb}}
+{{#tlsOff}}
+	query.Set("encrypt", "disable")
+{{/tlsOff}}
+{{#tlsOn}}
+	query.Set("encrypt", "true")
+	query.Set("TrustServerCertificate", "true")
+{{/tlsOn}}
+{{#tlsVerify}}
+	query.Set("encrypt", "true")
+	query.Set("TrustServerCertificate", "false")
+{{/tlsVerify}}
+	dsn := (&url.URL{
+		Scheme:   "sqlserver",
+		User:     url.UserPassword({{{userExpr}}}, {{{passwordExpr}}}),
+		Host:     {{{hostExpr}}}{{#hasPort}} + ":" + {{{portExpr}}}{{/hasPort}},
+		RawQuery: query.Encode(),
+	}).String()
+	db, err := sql.Open("sqlserver", dsn)
+{{/isSqlserver}}
+{{#isSqlite}}
+	db, err := sql.Open("sqlite", {{{dbExpr}}})
+{{/isSqlite}}
+{{#isOracle}}
+{{#oracleSid}}
+	dsn := go_ora.BuildUrl({{{hostExpr}}}, {{#hasPort}}{{{portNum}}}{{/hasPort}}{{^hasPort}}1521{{/hasPort}}, "", {{{userExpr}}}, {{{passwordExpr}}}, map[string]string{"SID": {{{dbExpr}}}})
+{{/oracleSid}}
+{{^oracleSid}}
+	dsn := go_ora.BuildUrl({{{hostExpr}}}, {{#hasPort}}{{{portNum}}}{{/hasPort}}{{^hasPort}}1521{{/hasPort}}, {{{dbExpr}}}, {{{userExpr}}}, {{{passwordExpr}}}, nil)
+{{/oracleSid}}
+	db, err := sql.Open("oracle", dsn)
+{{/isOracle}}
+{{#isOther}}
+	// {{todoConnection}}
+	var db *sql.DB
+	var err error = fmt.Errorf("{{todoConnection}}")
+{{/isOther}}
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	ctx := context.Background()
+	conn, err := db.Conn(ctx) // one connection for every statement
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	var q querier = conn
+{{#readOnly}}
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+{{/readOnly}}
+{{^readOnly}}
+{{^autocommit}}
+	tx, err := conn.BeginTx(ctx, nil)
+{{/autocommit}}
+{{/readOnly}}
+{{#readOnly}}
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	q = tx
+{{/readOnly}}
+{{^readOnly}}
+{{^autocommit}}
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	q = tx
+{{/autocommit}}
+{{/readOnly}}
+{{#statements}}
+
+	// statement {{number}} (line {{lineNumber}} of the request)
+	{
+{{#hasTimeout}}
+		stmtCtx, cancel := context.WithTimeout(ctx, {{timeoutSeconds}}*time.Second)
+		defer cancel()
+{{/hasTimeout}}
+{{^hasTimeout}}
+		stmtCtx := ctx
+{{/hasTimeout}}
+{{#isQuery}}
+		rows, err := q.QueryContext(stmtCtx, sql{{number}}{{#params}}, {{{expr}}}{{/params}})
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if err := printRows(rows); err != nil {
+			return err
+		}
+{{/isQuery}}
+{{^isQuery}}
+		result, err := q.ExecContext(stmtCtx, sql{{number}}{{#params}}, {{{expr}}}{{/params}})
+		if err != nil {
+			return err
+		}
+		affected, _ := result.RowsAffected()
+		fmt.Println(affected, "row(s) affected")
+{{/isQuery}}
+	}
+{{/statements}}
+{{#commitAtEnd}}
+
+	return tx.Commit()
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+
+	// transaction: rollback (a dry run): nothing is kept
+	return tx.Rollback()
+{{/rollbackAtEnd}}
+{{^commitAtEnd}}
+{{^rollbackAtEnd}}
+
+	return nil
+{{/rollbackAtEnd}}
+{{/commitAtEnd}}
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "SQL error:", err)
+		os.Exit(1)
+	}
+}

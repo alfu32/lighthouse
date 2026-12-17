@@ -1,0 +1,37 @@
+name: sql-sqlcmd
+kind: snippet
+language: shell
+title: "SQL: sqlcmd"
+description: "SQL request as a sqlcmd script (SQL Server only; parameters bound with sp_executesql)"
+options:
+  only: sqlserver
+  drivers: "sqlserver"
+  language-name: "sqlcmd"
+  conn-escape: sh
+  conn-string: "'{s}'"
+  escape: sql
+  style-sqlserver: at
+  style: at
+  env-unsupported: "true"
+  sql-nl: join
+  sql-join: " + NCHAR(10) +\n    "
+  str-nl: " + NCHAR({code}) + "
+  lit-string: "N'{s}'"
+  lit-int: "{v}"
+  lit-long: "{v}"
+  lit-double: "{v}"
+  lit-decimal: "{v}"
+  lit-true: "1"
+  lit-false: "0"
+  lit-null: "NULL"
+  lit-date: "'{s}'"
+  lit-time: "'{s}'"
+  lit-timestamp: "'{s}'"
+  lit-uuid: "'{s}'"
+  lit-json: "N'{s}'"
+  lit-bytes: "0x{hex}"
+  env: '"${{n}:?Set the environment variable {n}}"'
+  env-port: '{e}'
+files:
+  - template: snippet.mustache
+    output: query.sh

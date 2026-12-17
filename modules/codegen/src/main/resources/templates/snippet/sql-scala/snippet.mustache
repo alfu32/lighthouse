@@ -1,0 +1,117 @@
+// SQL request: {{commentName}}
+{{#docs}}
+// {{text}}
+{{/docs}}
+//
+// JDBC driver (sbt/Maven coordinates): {{driverNote}}
+// No Class.forName is needed: the driver registers itself when it is on the class path.
+{{#hasEnvVars}}
+// Environment variables read by this program (nothing secret is written in the code):
+{{#envVars}}
+//   {{name}}: {{what}}
+{{/envVars}}
+{{/hasEnvVars}}
+{{#notes}}
+// Note: {{text}}
+{{/notes}}
+import java.sql.{DriverManager, ResultSet, SQLException}
+import java.util.Properties
+import scala.util.Using
+
+object Main {
+  def env(name: String): String =
+    sys.env.getOrElse(name, throw new IllegalStateException("Set the environment variable " + name))
+
+  def printRows(rs: ResultSet): Unit = {
+    val md = rs.getMetaData
+    val columns = md.getColumnCount
+    println((1 to columns).map(i => md.getColumnLabel(i)).mkString("\t"))
+    while (rs.next()) {
+      println((1 to columns).map(i => String.valueOf(rs.getObject(i))).mkString("\t"))
+    }
+  }
+
+  def main(args: Array[String]): Unit = {
+    val props = new Properties()
+{{#needsCredentials}}
+    props.setProperty("user", {{{userExpr}}})
+    props.setProperty("password", {{{passwordExpr}}})
+{{/needsCredentials}}
+{{#props}}
+    props.setProperty({{{keyExpr}}}, {{{valueExpr}}})
+{{/props}}
+    try {
+      Using.resource(DriverManager.getConnection({{{jdbcUrlExpr}}}, props)) { conn =>
+{{#readOnly}}
+        conn.setReadOnly(true)
+{{/readOnly}}
+{{#hasSchema}}
+        conn.setSchema({{{schemaExpr}}})
+{{/hasSchema}}
+{{#hasCatalog}}
+        conn.setCatalog({{{catalogExpr}}})
+{{/hasCatalog}}
+        conn.setAutoCommit({{#autocommit}}true{{/autocommit}}{{^autocommit}}false{{/autocommit}})
+        try {
+{{#statements}}
+          // statement {{number}} (line {{lineNumber}} of the request)
+          Using.resource(conn.prepareStatement({{{sqlLiteral}}})) { ps =>
+{{#hasTimeout}}
+            ps.setQueryTimeout({{timeoutSeconds}})
+{{/hasTimeout}}
+{{#hasMaxRows}}
+            ps.setMaxRows({{maxRows}})
+{{/hasMaxRows}}
+{{#hasFetchSize}}
+            ps.setFetchSize({{fetchSize}})
+{{/hasFetchSize}}
+{{#params}}
+{{#isPgJson}}
+            ps.setObject({{index}}, {{{expr}}}, java.sql.Types.OTHER)
+{{/isPgJson}}
+{{^isPgJson}}
+            ps.setObject({{index}}, {{{expr}}})
+{{/isPgJson}}
+{{/params}}
+{{#isQuery}}
+            Using.resource(ps.executeQuery()) { rs => printRows(rs) }
+{{/isQuery}}
+{{#isUpdate}}
+{{#isCall}}
+            var isResultSet = ps.execute()
+            var more = true
+            while (more) {
+              if (isResultSet) Using.resource(ps.getResultSet) { rs => printRows(rs) }
+              else if (ps.getUpdateCount >= 0) println(ps.getUpdateCount.toString + " row(s) affected")
+              else more = false
+              if (more) isResultSet = ps.getMoreResults
+            }
+{{/isCall}}
+{{^isCall}}
+            println(ps.executeUpdate().toString + " row(s) affected")
+{{/isCall}}
+{{/isUpdate}}
+          }
+{{/statements}}
+{{#commitAtEnd}}
+          conn.commit()
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+          // transaction: rollback (a dry run): nothing is kept
+          conn.rollback()
+{{/rollbackAtEnd}}
+        } catch {
+          case e: Exception =>
+{{^autocommit}}
+            conn.rollback()
+{{/autocommit}}
+            throw e
+        }
+      }
+    } catch {
+      case e: SQLException =>
+        System.err.println("SQL error [" + e.getSQLState + "]: " + e.getMessage)
+        sys.exit(1)
+    }
+  }
+}

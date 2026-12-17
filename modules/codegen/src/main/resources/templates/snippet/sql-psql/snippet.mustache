@@ -1,0 +1,64 @@
+#!/bin/sh
+# SQL request: {{commentName}}
+{{#docs}}
+# {{text}}
+{{/docs}}
+#
+# Client: psql 16 or newer (the \bind command sends the parameters to the server as bound values).
+# Install: sudo apt install postgresql-client   (or: brew install libpq)
+# The password is read by libpq from PGPASSWORD in the environment; it is never on the command line.
+{{#hasEnvVars}}
+# Environment variables read by this script (nothing secret is written in it):
+{{#envVars}}
+#   {{name}}: {{what}}
+{{/envVars}}
+{{/hasEnvVars}}
+{{#notes}}
+# Note: {{text}}
+{{/notes}}
+{{#hasMaxRows}}
+# maxRows ({{maxRows}}) is not applied: psql prints every row of a query.
+{{/hasMaxRows}}
+set -eu
+
+export PGHOST={{{hostExpr}}}
+{{#hasPort}}
+export PGPORT={{{portExpr}}}
+{{/hasPort}}
+{{#hasDb}}
+export PGDATABASE={{{dbExpr}}}
+{{/hasDb}}
+{{#hasTls}}
+export PGSSLMODE='{{sslmode}}'
+{{/hasTls}}
+export PGUSER={{{userExpr}}}
+export PGPASSWORD={{{passwordExpr}}}
+
+psql --no-psqlrc -P pager=off -v ON_ERROR_STOP=1{{#envParams}} -v lh_{{name}}={{{expr}}}{{/envParams}} <<'{{heredoc}}'
+{{#readOnly}}
+SET default_transaction_read_only = on;
+{{/readOnly}}
+{{#hasTimeout}}
+SET statement_timeout = {{timeoutMs}};
+{{/hasTimeout}}
+{{^autocommit}}
+BEGIN;
+{{/autocommit}}
+{{#statements}}
+-- statement {{number}} (line {{lineNumber}} of the request)
+{{{sqlText}}}
+{{#hasParams}}
+\bind{{#params}} {{{expr}}}{{/params}} \g
+{{/hasParams}}
+{{^hasParams}}
+;
+{{/hasParams}}
+{{/statements}}
+{{#commitAtEnd}}
+COMMIT;
+{{/commitAtEnd}}
+{{#rollbackAtEnd}}
+-- transaction: rollback (a dry run): nothing is kept
+ROLLBACK;
+{{/rollbackAtEnd}}
+{{heredoc}}

@@ -22,7 +22,7 @@ class GenTargets : CliktCommand(name = "targets") {
     private val generators by option("--generators", help = "directory with user templates (generators/<kind>/<name>/)").path()
     override fun run() {
         echo("snippet:")
-        GenService.snippetTargets(generators).forEach { echo("  ${it.id.padEnd(20)} ${it.title}") }
+        GenService.snippetTargets(generators).forEach { echo("  ${it.id.padEnd(24)} ${it.title}${if (it.protocol == "http") "" else "  (${it.protocol} requests)"}") }
         for (kind in listOf("client", "server", "idp", "infra")) {
             echo("$kind:")
             GenService.projectTargets(kind, generators).forEach { echo("  ${it.substringAfter('/')}") }

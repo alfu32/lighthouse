@@ -1,0 +1,36 @@
+name: sql-go
+kind: snippet
+language: go
+title: "SQL: Go (database/sql)"
+description: "SQL request as a Go database/sql program (pgx, go-sql-driver/mysql, go-mssqldb, modernc sqlite, go-ora)"
+options:
+  drivers: "postgres,mysql,sqlserver,sqlite,oracle"
+  language-name: "Go"
+  escape: go
+  style-postgres: dollar
+  style-mysql: qmark
+  style-sqlserver: at-p
+  style-sqlite: qmark
+  style-oracle: colon-num
+  style: qmark
+  lit-string: '"{s}"'
+  lit-int: '{v}'
+  lit-long: 'int64({v})'
+  lit-double: 'float64({v})'
+  lit-decimal: '"{v}"'
+  lit-true: 'true'
+  lit-false: 'false'
+  lit-null: 'nil'
+  lit-date: 'mustParse("2006-01-02", "{s}")'
+  lit-time: 'mustParse("15:04:05", "{s}")'
+  lit-timestamp: 'mustParse("2006-01-02T15:04:05", "{s}")'
+  lit-bytes: 'mustDecode("{b64}")'
+  env: 'mustEnv("{n}")'
+  env-int: 'mustInt({e})'
+  env-long: 'int64(mustInt({e}))'
+  env-double: 'mustFloat({e})'
+  env-bool: 'mustBool({e})'
+  sql-join: " +\n\t"
+files:
+  - template: snippet.mustache
+    output: main.go
