@@ -217,8 +217,8 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
             kotlinx.coroutines.withContext(Edt) {
                 JOptionPane.showConfirmDialog(
                     this@MainFrame,
-                    "Scripts in ${name.ifBlank { root.fileName.toString() }} want to run.\n\nScripts can read your variables and send network requests. Only trust collections you got from a source you trust.\n\nTrust this collection and run its scripts?",
-                    "Run scripts?", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE,
+                    "Scripts and database features that can run code or open files in ${name.ifBlank { root.fileName.toString() }} want to run.\n\nScripts can read your variables and send network requests; SQL requests can ask a database driver to run code or open files on this computer. Only trust collections you got from a source you trust.\n\nTrust this collection and let it do that?",
+                    "Trust this collection?", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE,
                 ) == JOptionPane.YES_OPTION
             }
         }
@@ -1031,6 +1031,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
         add(Command("gen-code", "Generate code…", "Request", "Ctrl+Shift+G") { generateCode() })
         add(Command("new", "New request", "File", "Ctrl+N") { newRequest() })
         lh.app.proto.Protocols.all.drop(1).forEach { p -> add(Command("new-${p.id}", "New ${p.label} request", "File") { newRequest(p.id) }) }
+        add(Command("new-db-connection", "New database connection…", "Request") { lh.app.proto.sql.JdbcUrlDialog.open(this@MainFrame, controller, (controller.activeTab.value)?.takeIf { it.draft.protocol == "sql" }) })
         add(Command("close", "Close tab", "File", "Ctrl+W") { closeSelected() })
         controller.workspace.activeRoot.value?.let { r ->
             add(Command("settings-col", "Open collection settings", "Settings") { controller.scopeTabs.open(r) })

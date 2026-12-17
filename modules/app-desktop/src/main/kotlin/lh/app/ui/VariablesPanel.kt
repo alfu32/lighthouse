@@ -130,6 +130,7 @@ class VariablesPanel(private val controller: AppController, val manager: Variabl
         add(JPanel(BorderLayout()).apply {
             add(JLabel("Variables").apply { font = font.deriveFont(java.awt.Font.BOLD, 15f) }, BorderLayout.WEST)
             add(JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply {
+                add(JButton("New database connection…").apply { name = "vars-new-connection"; toolTipText = "Build a JDBC URL and save it as variables"; addActionListener { lh.app.proto.sql.JdbcUrlDialog.open(javax.swing.SwingUtilities.getWindowAncestor(this@VariablesPanel) as? java.awt.Frame, controller, null) } })
                 add(JLabel("Looking at")); add(contextBox)
                 add(JLabel("Environment")); add(envBox)
             }, BorderLayout.EAST)

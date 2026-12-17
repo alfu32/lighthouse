@@ -69,6 +69,7 @@
                 "mqtt": null,
                 "mcp": null,
                 "ai": null,
+                "sql": null,
                 "auth": {
                   "type": "bearer",
                   "token": "{{token}}"
@@ -124,6 +125,7 @@
                 "mqtt": null,
                 "mcp": null,
                 "ai": null,
+                "sql": null,
                 "auth": {
                   "type": "inherit"
                 },
@@ -197,6 +199,7 @@
             "mqtt": null,
             "mcp": null,
             "ai": null,
+            "sql": null,
             "auth": {
               "type": "apikey",
               "name": "X-Api-Key",

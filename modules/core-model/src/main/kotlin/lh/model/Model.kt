@@ -33,6 +33,7 @@ data class Request(
     val mqtt: MqttSpec? = null,
     val mcp: McpSpec? = null,
     val ai: AiSpec? = null,
+    val sql: SqlSpec? = null,
     val auth: AuthSpec = AuthSpec.Inherit,
     /**
      * This request's own TLS layer for every protocol except HTTP and SOAP (those keep it under `options`): `verify`, `useSystemStore`

@@ -46,6 +46,7 @@ class JsonReporter(private val pretty: Boolean = true, private val includeBodies
                 })
                 put("logs", JsonArray(i.logs.map(::JsonPrimitive)))
                 put("tlsVerifyDisabled", i.tlsVerifyDisabled)
+                if (includeBodies && i.resultBody != null) { put("resultBody", i.resultBody); put("resultBodyTruncated", i.resultBody.length >= ItemResult.RESULT_BODY_CAP) }
                 if (i.exchanges.isNotEmpty()) put("exchanges", JsonArray(i.exchanges.map(::exchange)))
                 if (i.messagesIn + i.messagesOut > 0) {
                     put("messagesIn", i.messagesIn); put("messagesOut", i.messagesOut)

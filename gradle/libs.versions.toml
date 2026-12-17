@@ -13,6 +13,10 @@ junit = "5.13.4"
 
 nimbus-jose = "10.5"
 jgit = "7.3.0.202506031305-r"
+postgresql = "42.7.15"
+sqlite-jdbc = "3.55.0.0"
+h2 = "2.5.252"
+mssql-jdbc = "13.6.3.jre11"
 
 [libraries]
 jmustache = { module = "com.samskivert:jmustache", version = "1.16" }
@@ -42,5 +46,11 @@ grpc-inprocess = { module = "io.grpc:grpc-inprocess", version.ref = "grpc" }
 protobuf-java = { module = "com.google.protobuf:protobuf-java", version.ref = "protobuf" }
 protobuf-java-util = { module = "com.google.protobuf:protobuf-java-util", version.ref = "protobuf" }
 wire-schema = { module = "com.squareup.wire:wire-schema", version.ref = "wire" }
+
+# Bundled JDBC drivers (permissive licences, see THIRD-PARTY-NOTICES.md)
+jdbc-postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
+jdbc-sqlite = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
+jdbc-h2 = { module = "com.h2database:h2", version.ref = "h2" }
+jdbc-mssql = { module = "com.microsoft.sqlserver:mssql-jdbc", version.ref = "mssql-jdbc" }
 
 [plugins]

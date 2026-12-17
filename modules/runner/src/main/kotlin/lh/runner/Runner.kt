@@ -64,6 +64,8 @@ data class RunOptions(
     val secretGlobals: Set<String> = emptySet(),
     /** Scripts only run for trusted collections (03 §10). */
     val scriptsTrusted: Boolean = false,
+    /** The collection is trusted for SQL features that run code or touch files ([lh.sql.SqlSafety]); also true whenever [scriptsTrusted] is (one trust decision). Desktop: true for scratch requests. */
+    val sqlTrusted: Boolean = false,
     /** Seed for dynamic variables (`$randomInt`, `$guid`, ...), NFR-10. */
     val seed: Long? = null,
     val maxStepsPerIteration: Int = 10_000,
@@ -328,7 +330,7 @@ class Runner(
         var method = ProtocolInheritance.method(eff.request)
         // HTTP: own body, else the folder/collection default when the request opts in (resolved by Inheritance); SSE keeps its own body.
         var body: Body = if (protocol == "sse") eff.request.sse?.body ?: Body.None else eff.body
-        val rawView = ScriptRequestView(method, urlRaw, headers.map { it.key to it.value }, (body as? Body.Text)?.content)
+        val rawView = ScriptRequestView(method, urlRaw, headers.map { it.key to it.value }, if (protocol == "sql") eff.request.sql?.sql else (body as? Body.Text)?.content)
 
         val pre = runScripts(ScriptPhase.PRE_REQUEST, scriptsOf(eff.preScripts), rawView, null) ?: run { emit(ExecEvent.Completed); return ItemControl(nextSet = nextSet, next = next) }
         if (pre.skip) { log("info", "request skipped by script"); emit(ExecEvent.Completed); return ItemControl(skipped = true, nextSet = nextSet, next = next) }
@@ -338,6 +340,7 @@ class Runner(
         pre.url?.let { urlRaw = it }
         pre.method?.let { method = it }
         pre.body?.let { b -> body = (body as? Body.Text)?.copy(content = b) ?: Body.Text("text/plain", b) }
+        val sqlOverride: String? = if (protocol == "sql") pre.body else null   // `lh.request.sql = "..."` in a pre-request script
 
         // ---- interpolate -------------------------------------------------------------------------------------
         // Eager evaluation (FR-ENV-13): every variable is expanded once here, after the pre-request script had its say, and every
@@ -406,10 +409,16 @@ class Runner(
             ))
             else -> {
                 // Every other protocol: interpolate the whole spec, then put the resolved address and headers (with auth) back.
-                val base = SpecPaths.resolve(SpecInterpolation.interpolate(eff.request, ::i), plan.collection.root)
+                val base0 = SpecPaths.resolve(SpecInterpolation.interpolate(eff.request, ::i), plan.collection.root)
+                val base = if (sqlOverride != null) base0.copy(sql = base0.sql?.copy(sql = i(sqlOverride))) else base0
                 val wiredReq = if (wired) ProtocolInheritance.withWire(base, finalUrl, finalHeaders) else base
                 if (protocol == "sse") wiredReq.copy(sse = wiredReq.sse?.copy(method = method, body = resolvedBody)) else wiredReq
             }
+        }
+        if (protocol == "sql") sent.sql?.let { q ->
+            // the resolved password and any secret-looking URL parameter are masked in logs, errors, reports and the "sent" view
+            authSecrets += listOf(q.password) + lh.sql.SqlMasking.secretsInUrl(q.connection) + q.properties.filter { lh.sql.SqlMasking.isSecretName(it.key) }.map { it.value }
+            authSecrets.removeAll { it.isBlank() }
         }
         // TLS trust policy (FR-TLS-02): app settings, collection, folders, request, then command line overrides.
         val tlsPolicy = try { tlsPolicyFor(sent) } catch (e: IllegalArgumentException) { return fail(e.message ?: "invalid TLS settings") }
@@ -420,7 +429,7 @@ class Runner(
             val o = runScripts(ScriptPhase.PRE_REQUEST, toolHookScripts, rawView, null, ScriptToolCall(id, name, argsJson))
             o?.toolResult?.let { lh.exec.ToolCallAnswer(redactor().redact(it), o.toolFailed, o.console.map { c -> redactor().redact(c) }) }
         }
-        var resolved = ResolvedRequest(sent, ctx.snapshot(), tlsPolicy, toolHook)
+        var resolved = ResolvedRequest(sent, ctx.snapshot(), tlsPolicy, toolHook, sqlTrusted = options.sqlTrusted || options.scriptsTrusted, collectionDir = plan.collection.root.toString())
         val wireUrl = finalUrl; val wireMethod = method; var wireHeaders = finalHeaders; val wireBody = resolvedBody
 
         // ---- send --------------------------------------------------------------------------------------------
@@ -437,7 +446,9 @@ class Runner(
                 is ExecEvent.Completed -> completed = true
                 is ExecEvent.Response -> {
                     val shown = e.response.copy(exchanges = maskedExchanges(e.response.exchanges))
-                    response = shown; emit(ExecEvent.Response(shown))
+                    response = shown
+                    // rows may contain a secret that is also a variable: the copy that reaches reports and the desktop is masked, scripts and assertions read the original
+                    emit(ExecEvent.Response(if (protocol == "sql") shown.copy(body = redactor().redact(String(shown.body, StandardCharsets.UTF_8)).toByteArray(Charsets.UTF_8)) else shown))
                 }
                 is ExecEvent.Failed -> { failed = true; emit(ExecEvent.Failed(redactor().redact(e.error), e.cause, e.tls, maskedExchanges(e.exchanges))) }
                 is ExecEvent.Log -> emit(ExecEvent.Log(e.level, redactor().redact(e.text)))
@@ -508,13 +519,18 @@ class Runner(
         // ---- post-response, assertions, tests ------------------------------------------------------------------
         val lastSent = r.exchanges.lastOrNull()?.request
         val sentView = ScriptRequestView(
-            wireMethod, wireUrl, wireHeaders.map { it.key to it.value }, (wireBody as? Body.Text)?.content,
-            sent = lastSent?.let { ScriptSentView(it.method, it.url, it.httpVersion, it.headers) },
+            wireMethod, if (protocol == "sql") lh.sql.SqlMasking.maskUrl(wireUrl) else wireUrl, wireHeaders.map { it.key to it.value },
+            if (protocol == "sql") sent.sql?.sql else (wireBody as? Body.Text)?.content,
+            sent = lastSent?.let { ScriptSentView(it.method, it.url, it.httpVersion, it.headers, if (protocol == "sql") String(it.body, StandardCharsets.UTF_8) else null) },
         )
         // Engines that stream (WebSocket, SSE, subscriptions, ...) return an empty summary body: expose the received frames
         // as a JSON array instead, so `pm.response.json()`, jsonpath/body assertions and `message-count` all see the stream.
         val streamed = if (r.body.isEmpty() && frames.list.isNotEmpty()) frames.list else null
-        val respView = ScriptResponseView(
+        var sqlResult: lh.sql.SqlResult? = null
+        if (protocol == "sql") sqlResult = runCatching { lh.sql.SqlResult.parse(String(r.body, StandardCharsets.UTF_8)) }.getOrNull()
+        val respView = if (sqlResult != null) ScriptResponseView(
+            r.status, r.statusText, r.headers, lh.sql.SqlScriptView.scriptBody(sqlResult), r.timings.totalMs, messages = lh.sql.SqlScriptView.rowTexts(sqlResult),
+        ) else ScriptResponseView(
             r.status, r.statusText, r.headers, streamed?.let(StreamBody::asJsonArray) ?: String(r.body, StandardCharsets.UTF_8), r.timings.totalMs,
             messages = frames.list.map { String(it, StandardCharsets.UTF_8) }, frames = frames.all.toList(),
         )
@@ -524,6 +540,9 @@ class Runner(
         if (post == null) { emit(ExecEvent.Completed); return ItemControl(nextSet = nextSet, next = next) }
         emitTests(post.tests)
         emitTests(assertions.evaluate(eff.request.assertions, respView))
+        // A failing SQL statement fails the request unless the request itself asserts on the outcome (status or sql-state).
+        if (sqlResult != null && !sqlResult.ok && eff.request.assertions.none { it.enabled && (it.type.equals("status", true) || it.type.equals("sql-state", true)) })
+            emit(ExecEvent.TestResult("sql statements succeeded", false, redactor().redact(sqlResult.error?.message ?: "SQL error")))
         val tests = runScripts(ScriptPhase.TESTS, scriptsOf(eff.testScripts), sentView, respView)
         if (tests != null) emitTests(tests.tests)
         emit(ExecEvent.Completed)

@@ -27,6 +27,7 @@ dependencies {
     implementation(projects.protoSocketio)
     implementation(projects.protoSoap)
     implementation(projects.protoMqtt)
+    implementation(projects.protoSql)
     implementation(projects.protoMcp)
     implementation(projects.protoAi)
     implementation(libs.kotlinx.coroutines.core)
@@ -110,7 +111,7 @@ tasks.register<Test>("guiTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     systemProperty("lh.gui.test", "true")
-    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.SentRequestGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest"); includeTestsMatching("lh.app.CollectionTreeGuiTest"); includeTestsMatching("lh.app.EditorMenusGuiTest"); includeTestsMatching("lh.app.FolderBaseUrlGuiTest"); includeTestsMatching("lh.app.EditorFontGuiTest"); includeTestsMatching("lh.app.TitleBarGuiTest"); includeTestsMatching("lh.app.BodyViewerGuiTest"); includeTestsMatching("lh.app.EditorLanguagesGuiTest"); includeTestsMatching("lh.app.VariablesGuiTest"); includeTestsMatching("lh.app.FileDialogsGuiTest"); includeTestsMatching("lh.app.SidebarGuiTest"); includeTestsMatching("lh.app.VariablePopoverGuiTest"); includeTestsMatching("lh.app.CompletionGuiTest") }
+    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.SentRequestGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest"); includeTestsMatching("lh.app.CollectionTreeGuiTest"); includeTestsMatching("lh.app.EditorMenusGuiTest"); includeTestsMatching("lh.app.FolderBaseUrlGuiTest"); includeTestsMatching("lh.app.EditorFontGuiTest"); includeTestsMatching("lh.app.TitleBarGuiTest"); includeTestsMatching("lh.app.BodyViewerGuiTest"); includeTestsMatching("lh.app.EditorLanguagesGuiTest"); includeTestsMatching("lh.app.VariablesGuiTest"); includeTestsMatching("lh.app.FileDialogsGuiTest"); includeTestsMatching("lh.app.SidebarGuiTest"); includeTestsMatching("lh.app.VariablePopoverGuiTest"); includeTestsMatching("lh.app.CompletionGuiTest"); includeTestsMatching("lh.app.proto.sql.SqlGuiTest") }
     useJUnitPlatform()
 }
 
@@ -193,6 +194,17 @@ tasks.register<JavaExec>("sentShots") {
     mainClass.set("lh.app.SentRequestScreenshotKt")
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     args(layout.projectDirectory.file("docs/request-sent.png").asFile.absolutePath)
+}
+
+// Renders the SQL request, the connection helper and a failing statement: docs/sql-request.png, docs/sql-connection.png, docs/sql-error.png
+//   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:sqlShots
+tasks.register<JavaExec>("sqlShots") {
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = testRuntime
+    mainClass.set("lh.app.proto.sql.SqlScreenshotKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    args(layout.projectDirectory.dir("docs").asFile.absolutePath, providers.gradleProperty("shot.theme").orElse("light").get())
 }
 
 // Renders the combined title bar and the switcher row under it, light and dark: docs/title-bar.png, docs/title-bar-dark.png

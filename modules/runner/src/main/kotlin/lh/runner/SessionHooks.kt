@@ -99,7 +99,7 @@ class ScriptSessionHooks(
             name = call.requestName, method = before.method, url = before.url,
             headers = before.headers.map { HeaderEntry(it.first, it.second) },
             body = before.body?.let { BodyView(mode = "raw", raw = it) } ?: BodyView(),
-            sent = before.sent?.let { SentView(it.method, it.url, it.httpVersion, it.headers.map { h -> HeaderEntry(h.first, h.second) }) },
+            sent = before.sent?.let { SentView(it.method, it.url, it.httpVersion, it.headers.map { h -> HeaderEntry(h.first, h.second) }, it.body) },
         )
         var layers = layersOf(call)
         val response = call.response?.let { r ->

@@ -75,6 +75,7 @@
                 "mqtt": null,
                 "mcp": null,
                 "ai": null,
+                "sql": null,
                 "auth": {
                   "type": "inherit"
                 },
@@ -136,6 +137,7 @@
                 "mqtt": null,
                 "mcp": null,
                 "ai": null,
+                "sql": null,
                 "auth": {
                   "type": "apikey",
                   "name": "Authorization",
@@ -207,6 +209,7 @@
                 "mqtt": null,
                 "mcp": null,
                 "ai": null,
+                "sql": null,
                 "auth": {
                   "type": "basic",
                   "username": "{{auth.user}}",
@@ -297,6 +300,7 @@
             "mqtt": null,
             "mcp": null,
             "ai": null,
+            "sql": null,
             "auth": {
               "type": "oauth2",
               "config": {
@@ -358,6 +362,7 @@
             "mqtt": null,
             "mcp": null,
             "ai": null,
+            "sql": null,
             "auth": {
               "type": "hawk",
               "id": "x",

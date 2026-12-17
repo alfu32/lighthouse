@@ -47,7 +47,7 @@ class Run : CliktCommand() {
     private val folder by option("--folder", help = "run only this folder (path or name)")
     private val request by option("--request", help = "run only this request (path or name)")
     private val seed by option("--seed", help = "seed for dynamic variables").long()
-    private val trust by option("--trust", help = "allow scripts to run (or set LH_TRUST=1)").flag()
+    private val trust by option("--trust", help = "trust the collection: scripts run and SQL requests may open files outside it and, with allowCodeExecution, use database features that run code (or set LH_TRUST=1)").flag()
     private val secretsFile by option("--secrets-file", help = "KEY=VALUE file with CI secrets (also LH_SECRET_<NAME> env vars)").path(mustExist = true, canBeDir = false)
     private val oauthCallbackUrl by option("--oauth-callback-url", help = "redirected URL for the authorization code flow without a browser")
     private val openBrowser by option("--open-browser", help = "open the system browser for interactive OAuth").flag()
@@ -63,6 +63,7 @@ class Run : CliktCommand() {
     private val keepassKeyFile by option("--keepass-keyfile", help = "KeePass key file (or LH_KEEPASS_KEYFILE)").path()
     private val keepassPasswordFile by option("--keepass-password-file", help = "file whose first line is the KeePass master password (chmod 600)").path()
     private val keepassPasswordStdin by option("--keepass-password-stdin", help = "read the KeePass master password from the first line of stdin").flag()
+    private val drivers by option("--driver", help = "JDBC driver JAR for sql requests (repeatable; also the LH_JDBC_DRIVERS path list). The JAR runs inside this process with your privileges; drivers are never read from a collection").path(mustExist = true, canBeDir = false).multiple()
     private val withMock by option("--with-mock", help = "start this *.mock.yaml before the run and stop it after (repeatable); its URL is {{mock.<name>.url}}").path(mustExist = true, canBeDir = false).multiple()
 
     private val withIdp by option("--with-idp", help = "start a mock OAuth/OIDC provider from this config before the run and stop it after; endpoints are {{idp.issuer}}, {{idp.token_url}}, {{idp.authorization_url}}, ...").path(mustExist = true, canBeDir = false)
@@ -82,7 +83,7 @@ class Run : CliktCommand() {
                 folder, request, seed, trust, secretsFile, oauthCallbackUrl, openBrowser, insecure, compat, withMock,
                 KeePassOptions(keepass, keepassKeyFile, keepassPasswordFile, keepassPasswordStdin),
                 withIdp = withIdp, parallel = parallel, parallelRequests = parallelRequests,
-                scripts = scripts, cacerts = cacert, noSystemTrustStore = noSystemTrustStore, requireTlsVerify = requireTlsVerify, verbose = verbose, reportBodies = reportBodies, globals = globalsFile,
+                scripts = scripts, cacerts = cacert, noSystemTrustStore = noSystemTrustStore, requireTlsVerify = requireTlsVerify, verbose = verbose, reportBodies = reportBodies, globals = globalsFile, drivers = drivers,
             ),
         )
         if (code != 0) throw ProgramResult(code)
@@ -97,6 +98,7 @@ class Doctor : CliktCommand() {
         }
         echo(report.render())
         TlsService.doctorLines(System.getenv()).forEach { echo(it) }
+        SqlService.doctorLines(System.getenv()).forEach { echo(it) }
         if (!report.ok) throw ProgramResult(ExitCodes.RUNTIME_OR_USAGE)
     }
 }
@@ -200,7 +202,7 @@ class MockLogs : CliktCommand(name = "logs") {
     }
 }
 
-fun rootCommand(): CliktCommand = Lh().subcommands(Run(), Doctor(), Version(), Import(), Export(), Mock().subcommands(MockRun(), MockStart(), MockStop(), MockStatusCommand(), MockLogs(), MockIdpCommand(), MockGenerate()), genCommand(), tlsCommand(), netCommand())
+fun rootCommand(): CliktCommand = Lh().subcommands(Run(), Doctor(), Version(), Import(), Export(), Mock().subcommands(MockRun(), MockStart(), MockStop(), MockStatusCommand(), MockLogs(), MockIdpCommand(), MockGenerate()), genCommand(), tlsCommand(), netCommand(), sqlCommand())
 
 /** Parses [args] and returns the process exit code with the exit-code contract applied. */
 fun runCli(args: Array<String>): Int = try {

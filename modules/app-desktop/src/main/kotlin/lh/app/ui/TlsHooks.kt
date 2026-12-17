@@ -37,6 +37,7 @@ class PreferencesDialog(owner: Frame?, private val controller: AppController) : 
         tabs.addTab("Security", security)
         tabs.addTab("Editor font", EditorFontPanel(controller))
         tabs.addTab("Variables", VariablesPrefsPanel(controller))
+        tabs.addTab("Database drivers", lh.app.proto.sql.DriversPrefsPanel(controller))
         tabs.addTab("Window", WindowPrefsPanel(controller))
         contentPane.add(tabs, BorderLayout.CENTER)
         contentPane.add(JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT)).apply { add(JButton("Close").apply { addActionListener { dispose() } }) }, BorderLayout.SOUTH)

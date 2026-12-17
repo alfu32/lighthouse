@@ -60,6 +60,8 @@ class VariablesTreePanel(private val controller: AppController, private val acti
         view.refreshNow()
     }
 
+    private fun newConnection() { lh.app.proto.sql.JdbcUrlDialog.open(javax.swing.SwingUtilities.getWindowAncestor(this) as? java.awt.Frame, controller, null) }
+
     private fun setActive(n: SNode) { n.root ?: return; controller.workspace.setActive(n.root); controller.workspace.setActiveEnvironment(n.root, n.path); controller.persistSession() }
 
     private fun open(n: SNode) {
@@ -95,15 +97,17 @@ class VariablesTreePanel(private val controller: AppController, private val acti
                 )
                 SKind.ENVS, SKind.COLLECTION, SKind.COLLECTION_VARS -> listOf(
                     MenuEntry("New environment…") { newEnv(root) }, MenuEntry("Import environments…") { import(root) },
+                    MenuEntry("New database connection…") { newConnection() },
                     MenuEntry("Collection variables") { actions.openVariablesScope(root, "collection") },
                 )
                 SKind.GLOBAL -> listOf(
                     MenuEntry("Open global variables") { this@VariablesTreePanel.open(n) },
                     MenuEntry("Import globals…") { import(null) },
+                    MenuEntry("New database connection…") { newConnection() },
                     MenuEntry("Export globals…") { actions.status(EnvTransfer.exportEnvironment(this@VariablesTreePanel, lh.model.Environment("globals", controller.globals.rows()), globals = true) ?: "") },
                 )
                 SKind.FOLDER_VARS -> listOf(MenuEntry("Open folder variables") { this@VariablesTreePanel.open(n) })
-                else -> listOf(MenuEntry("New environment…") { newEnv(controller.workspace.activeRoot.value) }, MenuEntry("Import environments…") { import(controller.workspace.activeRoot.value) })
+                else -> listOf(MenuEntry("New environment…") { newEnv(controller.workspace.activeRoot.value) }, MenuEntry("Import environments…") { import(controller.workspace.activeRoot.value) }, MenuEntry("New database connection…") { newConnection() })
             }
         }
     }

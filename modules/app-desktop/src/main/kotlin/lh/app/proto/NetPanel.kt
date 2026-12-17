@@ -223,7 +223,7 @@ class NetResponsePanel(controller: AppController, tab: RequestTabModel) : ProtoR
 object ProtoPanels {
     class Pair2(val editor: JComponent, val response: JComponent)
 
-    fun supports(protocol: String): Boolean = protocol in setOf("graphql", "grpc", "websocket", "sse", "net", "mcp", "ai", "socketio", "soap", "mqtt", "session")
+    fun supports(protocol: String): Boolean = protocol in setOf("graphql", "grpc", "websocket", "sse", "net", "mcp", "ai", "socketio", "soap", "mqtt", "session", "sql")
 
     fun create(controller: AppController, tab: RequestTabModel, onSave: () -> Unit): Pair2 = when (tab.draft.protocol) {
         "graphql" -> Pair2(GraphQlPanel(controller, tab, onSave), GraphQlResponsePanel(controller, tab))
@@ -237,6 +237,7 @@ object ProtoPanels {
         "socketio" -> Pair2(lh.app.proto.socketio.SocketIoPanel(controller, tab, onSave), lh.app.proto.socketio.SocketIoResponsePanel(controller, tab))
         "soap" -> Pair2(lh.app.proto.soap.SoapPanel(controller, tab, onSave), lh.app.proto.soap.SoapResponsePanel(controller, tab))
         "mqtt" -> Pair2(lh.app.proto.mqtt.MqttPanel(controller, tab, onSave), lh.app.proto.mqtt.MqttResponsePanel(controller, tab))
+        "sql" -> lh.app.proto.sql.SqlPanel(controller, tab, onSave).let { Pair2(it, lh.app.proto.sql.SqlResponsePanel(controller, tab, it)) }
         else -> throw IllegalArgumentException("no editor for protocol '${tab.draft.protocol}'")
     }
 }

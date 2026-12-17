@@ -84,6 +84,8 @@ data class RunConfig(
     val globals: Path? = null,
     /** `--scripts DIR`: global script libraries (`require('x')` falls back to them, `global:x`). Never defaults to the desktop app's folder. */
     val scripts: Path? = null,
+    /** `--driver JAR` (repeatable): extra JDBC driver JARs for `sql` requests, added to the ones in LH_JDBC_DRIVERS. Never read from a collection. */
+    val drivers: List<Path> = emptyList(),
 )
 
 /** `lh run` without Clikt: testable, no AWT/Swing anywhere (FR-RUN-06). Returns the process exit code. */
@@ -149,6 +151,11 @@ object RunService {
             if (off.isNotEmpty()) throw ConfigError(
                 "--require-tls-verify: TLS certificate verification is disabled for ${off.size} request(s), e.g. ${off.first().first} (set by ${off.first().second}); nothing was run",
             )
+        }
+        val driverJars = cfg.drivers + lh.sql.SqlDrivers.parsePathList(environment["LH_JDBC_DRIVERS"])
+        if (driverJars.isNotEmpty()) {
+            lh.sql.SqlDrivers.setUserJars(driverJars)
+            lh.sql.SqlDrivers.lastErrors().takeIf { it.isNotEmpty() }?.let { bad -> throw ConfigError("cannot load JDBC driver JAR(s): " + bad.entries.joinToString("; ") { "${it.key}: ${it.value}" }) }
         }
         val engines = Engines.default(HttpEngineConfig(trust = basePolicy, cookieStore = lh.http.InMemoryCookieStore()))
         var scriptEngine: QuickJsScriptEngine? = null
@@ -228,6 +235,7 @@ object RunService {
             runCatching { idp?.close() }
             keepass?.close()
             scriptEngine?.close()
+            if (driverJars.isNotEmpty()) lh.sql.SqlDrivers.clearUserJars()
             engines.values.forEach { (it as? AutoCloseable)?.close() }
         }
     }

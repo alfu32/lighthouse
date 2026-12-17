@@ -11,6 +11,10 @@ data class ResolvedRequest(
     val tls: lh.model.TlsPolicy? = null,
     /** `ai` conversation mode: computes tool results when no canned result matches (the runner backs it with `lh.ai.onToolCall` scripts). */
     val toolCalls: ToolCallHandler? = null,
+    /** The collection is trusted for features that run code or touch files (SQL requests: `SqlSafety`); true for requests without a collection. Default: not trusted. */
+    val sqlTrusted: Boolean = false,
+    /** Folder of the collection the request belongs to (null: none). */
+    val collectionDir: String? = null,
 )
 
 /** Answers a tool call of an `ai` conversation: null = no answer. [console] lines of the script are forwarded to the log. */

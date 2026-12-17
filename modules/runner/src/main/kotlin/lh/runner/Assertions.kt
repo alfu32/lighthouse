@@ -17,6 +17,7 @@ object EngineAssertions : AssertionEvaluator {
             val label = listOfNotNull(a.type, a.path, a.op, a.value?.let { v -> if (v.length > 60) v.take(57) + "..." else v }).joinToString(" ")
             if (a.type.equals("message-count", true)) return@map messageCount(a, label, response.messages.size)
             if (a.type.equals("xpath", true)) return@map XPathAssertion.evaluate(a, label, response.body)
+            if (SqlAssertions.handles(a)) return@map SqlAssertions.evaluate(a, label, response.body)
             if (AiAssertions.handles(a)) return@map AiAssertions.evaluate(a, label, response)
             // The importers emit `time`; the engine's name for it is `response-time`.
             val r = AssertionEngine.evaluate(if (a.type.equals("time", true)) a.copy(type = "response-time") else a, target)

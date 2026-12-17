@@ -14,7 +14,7 @@ data class ScriptRequestView(
     val sent: ScriptSentView? = null,
 )
 
-data class ScriptSentView(val method: String, val url: String, val httpVersion: String, val headers: List<Pair<String, String>>)
+data class ScriptSentView(val method: String, val url: String, val httpVersion: String, val headers: List<Pair<String, String>>, val body: String? = null)
 
 data class ScriptResponseView(
     val status: Int,

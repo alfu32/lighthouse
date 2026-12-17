@@ -2,7 +2,7 @@
 
 Every example below is taken from a fixture in `modules/e2e` that runs through the real `lh run` command against a local
 server, so the shapes are known to work. A request file is `*.req.yaml`. Its `protocol` field picks the engine; the matching
-block (`graphql`, `grpc`, `websocket`, `sse`, `net`, `socketio`, `soap`, `mqtt` ...) holds the protocol's settings. `http` is the default and needs no
+block (`graphql`, `grpc`, `websocket`, `sse`, `net`, `socketio`, `soap`, `mqtt`, `sql` ...) holds the protocol's settings. `http` is the default and needs no
 `protocol` line.
 
 ```
@@ -527,6 +527,12 @@ assertions:
   The will is published by the broker only when the connection drops; a normal run ends with DISCONNECT.
 - TLS (`mqtts://`, `wss://`) follows the same trust settings as every other protocol. Collection headers and auth apply
   only to the WebSocket upgrade of `ws://` and `wss://` brokers.
+
+## SQL (JDBC)
+
+`protocol: sql` runs statements over JDBC and answers with a JSON document of result sets (`resultSets`, `statements`, `error` with `sqlState`). The `sql` block holds `connection` (a JDBC URL, usually a
+`{{variable}}`), `user`, `password`, `sql`, `params`, `maxRows`, `timeoutSeconds`, `readOnly`, `transaction` and `stopOnError`. PostgreSQL, SQLite, H2 and SQL Server drivers are bundled; others are added as JARs
+(`--driver`, `LH_JDBC_DRIVERS`, Preferences > Database drivers). Full description, the desktop grid and the connection helper: [sql.md](sql.md).
 
 ## Viewing a response body: text, hex, image
 

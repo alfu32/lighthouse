@@ -59,6 +59,8 @@ starting language, and `lh.editor.Languages` for everything that depends on cont
 | `FRAME_DETAIL` | Protocol panels > frame list | selected frame | plain text area (no colours) | `plain` | JSON while the frame parses as JSON, else plain |
 | `SESSION_YAML` | Session designer | session file | yaml | `yaml` | - |
 | `OAUTH_TRACE` | OAuth > Flow trace | redacted flow trace | plain | `http` | request lines, headers and bodies |
+| `SQL_QUERY` | SQL | statements (with schema completion after Refresh schema) | sql | `sql` | - |
+| `SQL_CELL` | SQL > result grid | a cell opened in the viewer | plain | `plain` | JSON cells as JSON, other values plain |
 | `GIT_DIFF` | Git | text diff of the selected file | text pane with hand-made line colours | `diff` | - |
 
 ### Text areas that stay plain on purpose

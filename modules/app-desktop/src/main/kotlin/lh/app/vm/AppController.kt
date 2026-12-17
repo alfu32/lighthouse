@@ -371,6 +371,7 @@ class AppController(
      */
     fun send(tab: RequestTabModel): kotlinx.coroutines.Job {
         tab.cancel()
+        val transform = tab.takeSendTransform()
         val root = tab.collectionRoot
         val prepared = try { prepare(tab) } catch (e: Exception) {
             tab.setResponse(ResponseState.Failed(e.message ?: e.toString(), null))
@@ -401,13 +402,17 @@ class AppController(
                     val ok = trustPrompt?.invoke(root, workspace.collection(root)?.loaded?.config?.name.orEmpty()) ?: false
                     if (ok) { trust(root); trusted = true }
                 }
+                if (!trusted && root != null && tab.draft.protocol == "sql" && sqlNeedsTrust(tab, root)) {
+                    val ok = trustPrompt?.invoke(root, workspace.collection(root)?.loaded?.config?.name.orEmpty()) ?: false
+                    if (ok) { trust(root); trusted = true }
+                }
                 if (hasScripts && !trusted) notes += "Scripts were not run: this collection is not trusted."
                 if (hasScripts && trusted && !scripts.available) notes += scripts.unavailableReason ?: "Scripts were not run: no script engine."
-                val (collection, item) = draftCollection(tab)
+                val (collection, item) = draftCollection(tab, transform)
                 val environment = sessionVars.overlay(activeEnvironment(tab), rootKey, envName)
                 val options = RunOptions(
                     environmentName = envName, vars = sessionVars.runtime(), globals = sessionVars.globals(), secretGlobals = sessionVars.secretGlobalNames(),
-                    scriptsTrusted = trusted && scripts.available, secretProviders = secrets.providers(root),
+                    scriptsTrusted = trusted && scripts.available, sqlTrusted = trusted || root == null, secretProviders = secrets.providers(root),
                     tlsApp = tls.appLayer(), keepUnmaskedExchanges = true,
                 )
                 val runner = Runner(engines, scripts.hooks { call, outcome -> sessionVars.record(rootKey, envName, call, outcome) }, AuthApplier(oauth.runtime(oauthKey(root))))
@@ -445,13 +450,25 @@ class AppController(
         return job
     }
 
+    /** True when the SQL request (resolved the way a send resolves it) uses something [lh.sql.SqlSafety] only allows in a trusted collection: the user is asked first. */
+    internal fun sqlNeedsTrust(tab: RequestTabModel, root: Path): Boolean = runCatching {
+        val spec = tab.draft.sql ?: return false
+        val vars = frozenVariables(tab)
+        fun i(t: String) = vars.interpolate(t).text
+        val url = i(spec.connection).ifBlank { vars["sql.url"]?.value.orEmpty() }.trim()
+        val flavor = lh.sql.SqlFlavor.ofUrl(url)
+        val statements = runCatching { lh.sql.SqlScript.split(i(spec.sql), flavor) }.getOrDefault(emptyList())
+        val findings = lh.sql.SqlSafety.findings(url, spec.properties.filter { it.enabled }.associate { it.key to i(it.value) }, statements, root)
+        lh.sql.SqlSafety.needsTrust(findings, lh.sql.SqlSafety.Context(false, spec.allowCodeExecution, root))
+    }.getOrDefault(false)
+
     /** The tab's collection with the unsaved draft substituted for (or added next to) its file, so inheritance and scripts see what the user sees. */
-    internal fun draftCollection(tab: RequestTabModel): Pair<LoadedCollection, RequestItem> {
+    internal fun draftCollection(tab: RequestTabModel, transform: ((Request) -> Request)? = null): Pair<LoadedCollection, RequestItem> {
         val root = tab.collectionRoot
         val loaded = root?.let(workspace::collection)?.loaded ?: LoadedCollection(root ?: Path.of("."), CollectionConfig(name = ""), emptyList())
         val config = sessionVars.overlay(loaded.config, root?.toString().orEmpty())
         val path = tab.path
-        val item = RequestItem(path ?: "__draft__.req.yaml", tab.draft)
+        val item = RequestItem(path ?: "__draft__.req.yaml", transform?.invoke(tab.draft) ?: tab.draft)
         fun replace(list: List<Item>): List<Item> = list.map { i ->
             when {
                 i is RequestItem && i.path == item.path -> item

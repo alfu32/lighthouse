@@ -39,6 +39,10 @@ Exit codes: `0` success, `1` failed assertions or request errors, `2` usage or r
   - [`lh net show`](#lh-net-show)
   - [`lh net new`](#lh-net-new)
   - [`lh net record`](#lh-net-record)
+- [`lh sql`](#lh-sql)
+  - [`lh sql dialects`](#lh-sql-dialects)
+  - [`lh sql url`](#lh-sql-url)
+  - [`lh sql test`](#lh-sql-test)
 
 ## `lh`
 
@@ -62,6 +66,8 @@ Commands:
   gen      Generate code: request snippets, the OAuth definition, client and server projects
   tls      Inspect server certificates and manage the certificates Lighthouse trusts
   net      Negotiation sessions over TCP/TLS/UDP: the well-known protocol library.
+  sql      SQL over JDBC: build a connection URL, test a connection, list databases and drivers (requests run
+           with `lh run`).
 ```
 
 ## `lh run`
@@ -88,7 +94,9 @@ Options:
   --folder=<text>                 run only this folder (path or name)
   --request=<text>                run only this request (path or name)
   --seed=<int>                    seed for dynamic variables
-  --trust                         allow scripts to run (or set LH_TRUST=1)
+  --trust                         trust the collection: scripts run and SQL requests may open files outside it
+                                  and, with allowCodeExecution, use database features that run code (or set
+                                  LH_TRUST=1)
   --secrets-file=<path>           KEY=VALUE file with CI secrets (also LH_SECRET_<NAME> env vars)
   --oauth-callback-url=<text>     redirected URL for the authorization code flow without a browser
   --open-browser                  open the system browser for interactive OAuth
@@ -113,6 +121,9 @@ Options:
   --keepass-keyfile=<path>        KeePass key file (or LH_KEEPASS_KEYFILE)
   --keepass-password-file=<path>  file whose first line is the KeePass master password (chmod 600)
   --keepass-password-stdin        read the KeePass master password from the first line of stdin
+  --driver=<path>                 JDBC driver JAR for sql requests (repeatable; also the LH_JDBC_DRIVERS path
+                                  list). The JAR runs inside this process with your privileges; drivers are
+                                  never read from a collection
   --with-mock=<path>              start this *.mock.yaml before the run and stop it after (repeatable); its
                                   URL is {{mock.<name>.url}}
   --with-idp=<path>               start a mock OAuth/OIDC provider from this config before the run and stop it
@@ -711,4 +722,72 @@ Options:
   --max-connections=<int>  Stop after this many connections have closed (only the first is recorded).
   --force                  Overwrite an existing file.
   -h, --help               Show this message and exit
+```
+
+## `lh sql`
+
+```text
+Usage: lh sql [<options>] <command> [<args>]...
+
+  SQL over JDBC: build a connection URL, test a connection, list databases and drivers (requests run with `lh
+  run`).
+
+Options:
+  -h, --help  Show this message and exit
+
+Commands:
+  dialects  List the known databases with their default port, driver status and URL template.
+  url       Print the JDBC URL for a database (non-interactive builder). Credentials do not belong in the URL:
+            use the user and password fields.
+  test      Connect to a JDBC URL and print the product, driver and latency. The password comes from an
+            environment variable or stdin, never from the command line.
+```
+
+## `lh sql dialects`
+
+```text
+Usage: lh sql dialects [<options>]
+
+  List the known databases with their default port, driver status and URL template.
+
+Options:
+  -h, --help  Show this message and exit
+```
+
+## `lh sql url`
+
+```text
+Usage: lh sql url [<options>] <database>
+
+  Print the JDBC URL for a database (non-interactive builder). Credentials do not belong in the URL: use the
+  user and password fields.
+
+Options:
+  --form=<text>  URL form of the database, e.g. service or sid (Oracle), mem, file or tcp (H2)
+  --host=<text>  host name
+  --port=<text>  port (default: the database's own)
+  --db=<text>    database, service name, SID, file or in-memory name
+  --opt=<text>   URL option name=value (repeatable), e.g. --opt sslmode=require
+  -h, --help     Show this message and exit
+
+Arguments:
+  <database>  database id from `lh sql dialects` (postgresql, mysql, sqlserver, oracle, sqlite, h2, ...)
+```
+
+## `lh sql test`
+
+```text
+Usage: lh sql test [<options>] <jdbc-url>
+
+  Connect to a JDBC URL and print the product, driver and latency. The password comes from an environment
+  variable or stdin, never from the command line.
+
+Options:
+  -u, --user=<text>      user name
+  --password-env=<text>  name of the environment variable holding the password
+  --password-stdin       read the password from the first line of stdin
+  --driver=<path>        JDBC driver JAR (repeatable; also LH_JDBC_DRIVERS)
+  --allow-sql-code       allow URL parameters that load or run code (H2 INIT, driver class-name properties,
+                         SQLite load_extension); refused by default
+  -h, --help             Show this message and exit
 ```

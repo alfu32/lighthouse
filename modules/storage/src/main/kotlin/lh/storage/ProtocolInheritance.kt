@@ -6,7 +6,7 @@ import lh.model.Request
 /**
  * Where each protocol keeps the URL and the headers that collection/folder settings and auth apply to (FR-WS-05).
  * HTTP, GraphQL, WebSocket and SSE carry `headers`; gRPC carries `metadata` (the same inheritance, different name);
- * raw TCP/UDP ([lh.model.NetSpec]) has neither, so inherited headers and auth do not apply to it.
+ * SQL ([lh.model.SqlSpec]) carries the JDBC URL as its address and has no headers; raw TCP/UDP ([lh.model.NetSpec]) has neither, so inherited headers and auth do not apply to it.
  */
 object ProtocolInheritance {
     fun hasSpec(r: Request): Boolean = when (r.protocol) {
@@ -22,6 +22,7 @@ object ProtocolInheritance {
         "mqtt" -> r.mqtt != null
         "mcp" -> r.mcp != null
         "ai" -> r.ai != null
+        "sql" -> r.sql != null
         else -> false
     }
 
@@ -33,6 +34,7 @@ object ProtocolInheritance {
         "websocket" -> r.websocket?.url
         "sse" -> r.sse?.url
         "net" -> r.net?.let { "${it.host}:${it.port}" }
+        "sql" -> r.sql?.connection
         "session" -> r.session?.let { "${it.host}:${it.port}" }
         "socketio" -> r.socketio?.url
         "soap" -> r.soap?.url
@@ -47,7 +49,7 @@ object ProtocolInheritance {
     fun usesBaseUrl(protocol: String): Boolean = protocol == "http" || protocol == "graphql" || protocol == "sse" || protocol == "soap" || protocol == "mcp"
 
     /** True when inherited headers/auth can be applied (everything but raw sockets). */
-    fun supportsHeaders(protocol: String): Boolean = protocol != "net" && protocol != "session"
+    fun supportsHeaders(protocol: String): Boolean = protocol != "net" && protocol != "session" && protocol != "sql"
 
     /** The request's own headers (gRPC: metadata) in the protocol's spec. */
     fun ownHeaders(r: Request): List<KeyValue> = when (r.protocol) {

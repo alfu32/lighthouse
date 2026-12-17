@@ -53,6 +53,8 @@ class JarContentTest {
     private val thirdPartyNatives = listOf(
         Regex("com/formdev/flatlaf/natives/(lib)?flatlaf-[a-z0-9_-]+\\.(so|dll|dylib)"),
         Regex("com/sun/jna/[a-z0-9-]+/(lib)?jnidispatch\\.(so|dll|jnilib|a)"),
+        // sqlite-jdbc (SQL requests): its engine as an in-process shared library per platform, extracted to a temp dir and loaded; never an executable.
+        Regex("org/sqlite/native/[A-Za-z-]+/[a-z0-9_]+/(lib)?sqlitejdbc\\.(so|dll|dylib)"),
     )
 
     /** The core rule: our natives are only `native/<os>-<arch>/libqjs.<ext>` (+ sidecars/manifest); third-party natives only on the allowlist; every native file is a shared object. */
@@ -159,6 +161,22 @@ class JarContentTest {
         }
     }
 
+    /** sqlite-jdbc's libraries: the universal jar carries every platform, a per-platform jar only its own. */
+    @Test fun sqliteNativesFollowTheFlavor() {
+        for (jar in jars) {
+            val e = entries(jar)
+            val flavor = ZipFile(jar.toFile()).use { it.manifestAttribute("Lighthouse-Flavor") }
+            val libs = e.keys.filter { it.startsWith("org/sqlite/native/") && Regex(".*sqlitejdbc\\.(so|dll|dylib)").matches(it) }
+            assertTrue(libs.isNotEmpty(), "no sqlite natives in ${jar.fileName}")
+            val dirs = libs.map { it.removePrefix("org/sqlite/native/").substringBeforeLast('/') }.toSet()
+            if (flavor == "all") assertTrue(setOf("Linux/x86_64", "Linux/aarch64", "Mac/x86_64", "Mac/aarch64", "Windows/x86_64", "Windows/aarch64").all { it in dirs }, "universal jar lacks sqlite natives: $dirs")
+            else {
+                val own = mapOf("linux-x86_64" to "Linux/x86_64", "linux-aarch64" to "Linux/aarch64", "macos-x86_64" to "Mac/x86_64", "macos-aarch64" to "Mac/aarch64", "windows-x86_64" to "Windows/x86_64", "windows-aarch64" to "Windows/aarch64").getValue(flavor!!)
+                assertTrue(own in dirs && dirs.all { it == own || it == own.replace("Linux/", "Linux-Musl/") }, "per-platform jar '$flavor' carries sqlite natives for $dirs")
+            }
+        }
+    }
+
     @Test fun theApplicationIconShipsInEveryJar() {
         for (jar in jars) {
             val e = entries(jar)
@@ -182,6 +200,11 @@ class JarContentTest {
             fun lines(service: String) = (e["META-INF/services/$service"] ?: error("$service missing in ${jar.fileName}")).toString(Charsets.UTF_8).lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
             val engines = lines("lh.exec.ProtocolEngine")
             for (c in listOf("lh.graphql.GraphQlEngine", "lh.grpc.GrpcEngine", "lh.ws.WebSocketEngine", "lh.sse.SseEngine", "lh.net.NetEngine", "lh.http.HttpEngine")) assertTrue(c in engines, "$c missing from merged lh.exec.ProtocolEngine: $engines")
+            // JDBC drivers (SQL requests): every bundled driver's registration must survive the merge, and the engine registration too.
+            assertTrue("lh.sql.SqlEngine" in engines, "lh.sql.SqlEngine missing from merged lh.exec.ProtocolEngine: $engines")
+            val drivers = lines("java.sql.Driver")
+            for (d in listOf("org.postgresql.Driver", "org.sqlite.JDBC", "org.h2.Driver", "com.microsoft.sqlserver.jdbc.SQLServerDriver")) assertTrue(d in drivers, "$d missing from merged java.sql.Driver: $drivers")
+            assertTrue(drivers.none { it.contains("mariadb", true) || it.contains("mysql", true) || it.contains("oracle", true) }, "only permissively licensed drivers are bundled: $drivers")
             assertTrue("io.grpc.okhttp.OkHttpChannelProvider" in lines("io.grpc.ManagedChannelProvider"))
             assertTrue("io.grpc.internal.DnsNameResolverProvider" in lines("io.grpc.NameResolverProvider"))
             assertTrue("io.grpc.internal.PickFirstLoadBalancerProvider" in lines("io.grpc.LoadBalancerProvider"))

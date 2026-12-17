@@ -38,6 +38,9 @@ enum class FilePurpose(val key: String) {
     WSDL("wsdl"),
     GRAPHQL_SCHEMA("graphql-schema"),
     AI_IMAGE("ai-image"),
+    DATABASE_FILE("database-file"),
+    JDBC_DRIVER("jdbc-driver"),
+    SQL_EXPORT("sql-export"),
 }
 
 /** A file-type filter: [extensions] without dots (e.g. `yaml`, `yml`). */

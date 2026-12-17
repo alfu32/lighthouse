@@ -93,6 +93,7 @@ object ProtoBadge {
         "socketio" -> Color(0x1b7c83)
         "soap" -> Color(0x953800)
         "mqtt" -> Color(0x116329)
+        "sql" -> Color(0x0550ae)
         else -> Color(0x1a7f37)
     }
 
@@ -224,7 +225,7 @@ abstract class ProtoPanel(
     // ---- assembly ---------------------------------------------------------------------------------------------------------
 
     /** Adds Headers (when the protocol has them), Auth, Scripts, Assertions and Variables after the protocol's own tabs. */
-    protected fun addCommonTabs(auth: Boolean = true) {
+    protected fun addCommonTabs(auth: Boolean = true, tls: Boolean = true) {
         if (headers(tab.draft) != null) {
             headersEditor.onChange = { rows -> edit { withHeaders(it, rows) } }
             kvEditors += headersEditor
@@ -248,7 +249,7 @@ abstract class ProtoPanel(
         varsTable.onChange = { rows -> edit { it.copy(vars = rows) } }
         kvEditors += varsTable
         tabs.addTab("Variables", JSplitPane(JSplitPane.VERTICAL_SPLIT, varsTable, inheritedVars).apply { resizeWeight = 0.55; border = null })
-        tabs.addTab("TLS", lh.app.ui.TlsRequestPanel(controller, tab))
+        if (tls) tabs.addTab("TLS", lh.app.ui.TlsRequestPanel(controller, tab))
     }
 
     /** Call last in the subclass constructor: lays the panel out and starts following the draft. */

@@ -69,6 +69,7 @@
                 "mqtt": null,
                 "mcp": null,
                 "ai": null,
+                "sql": null,
                 "auth": {
                   "type": "inherit"
                 },
@@ -151,6 +152,7 @@
                 "mqtt": null,
                 "mcp": null,
                 "ai": null,
+                "sql": null,
                 "auth": {
                   "type": "oauth2",
                   "config": {
@@ -260,6 +262,7 @@
                 "mqtt": null,
                 "mcp": null,
                 "ai": null,
+                "sql": null,
                 "auth": {
                   "type": "inherit"
                 },
@@ -348,6 +351,7 @@
                 "mqtt": null,
                 "mcp": null,
                 "ai": null,
+                "sql": null,
                 "auth": {
                   "type": "none"
                 },
@@ -438,6 +442,7 @@
                 "mqtt": null,
                 "mcp": null,
                 "ai": null,
+                "sql": null,
                 "auth": {
                   "type": "inherit"
                 },
@@ -532,6 +537,7 @@
                 "mqtt": null,
                 "mcp": null,
                 "ai": null,
+                "sql": null,
                 "auth": {
                   "type": "basic",
                   "username": "{{username}}",
@@ -615,6 +621,7 @@
             "mqtt": null,
             "mcp": null,
             "ai": null,
+            "sql": null,
             "auth": {
               "type": "apikey",
               "name": "X-API-Key",

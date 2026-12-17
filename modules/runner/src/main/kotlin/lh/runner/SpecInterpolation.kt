@@ -32,6 +32,7 @@ internal object SpecInterpolation {
         "soap" -> r.soap?.let { r.copy(soap = map(lh.model.SoapSpec.serializer(), it, i)) }
         "mqtt" -> r.mqtt?.let { r.copy(mqtt = map(lh.model.MqttSpec.serializer(), it, i)) }
         "mcp" -> r.mcp?.let { r.copy(mcp = map(lh.model.McpSpec.serializer(), it, i)) }
+        "sql" -> r.sql?.let { r.copy(sql = map(lh.model.SqlSpec.serializer(), it, i)) }
         "ai" -> r.ai?.let { r.copy(ai = map(lh.model.AiSpec.serializer(), it, i)) }
         else -> null
     } ?: r

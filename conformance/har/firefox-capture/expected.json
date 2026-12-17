@@ -75,6 +75,7 @@
                 "mqtt": null,
                 "mcp": null,
                 "ai": null,
+                "sql": null,
                 "auth": {
                   "type": "basic",
                   "username": "ann",
@@ -146,6 +147,7 @@
                 "mqtt": null,
                 "mcp": null,
                 "ai": null,
+                "sql": null,
                 "auth": {
                   "type": "inherit"
                 },
@@ -233,6 +235,7 @@
                 "mqtt": null,
                 "mcp": null,
                 "ai": null,
+                "sql": null,
                 "auth": {
                   "type": "basic",
                   "username": "ann",

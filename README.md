@@ -5,7 +5,7 @@
 
 An API client IDE in Kotlin: collections as local files in Git, scripts on QuickJS, headless runs, mock servers, OAuth/OIDC. **Preview software, not production ready.**
 
-- **Protocols:** HTTP, GraphQL, gRPC, WebSocket, Socket.IO, SSE, SOAP, MQTT, MCP, AI/LLM, raw TCP/UDP and multistep negotiations.
+- **Protocols:** HTTP, GraphQL, gRPC, WebSocket, Socket.IO, SSE, SOAP, MQTT, MCP, AI/LLM, SQL over JDBC (PostgreSQL, SQLite, H2 and SQL Server drivers bundled, any other JDBC driver by adding its JAR), raw TCP/UDP and multistep negotiations.
 - **One file to run:** `java -jar lighthouse-<version>-all.jar` opens the desktop app; with arguments it is the `lh` command line (`java -jar lighthouse-<version>-all.jar run ./collection`). Needs Java 24 or newer.
 - **Response viewers:** Pretty, Raw, Hex (selection, copy as hex/text/base64/C array, go to offset, find, number inspector) and Image (PNG, JPEG, GIF, BMP, TIFF, ICO, SVG) picked from the content type and the bytes, for HTTP bodies and for binary frames of WebSocket, MQTT and raw sockets. ![hex viewer](modules/app-desktop/docs/response-hex.png)
 - **Desktop layout:** one title bar (icon, menus, open / import / export / save / undo / redo / settings buttons, the open collection, the version and the command palette) above a row that switches between Requests, Runner, Mocks, Git and KeePass. Preferences > Window turns the combined title bar off for a native one. Open/save dialogs are the operating system's own (Windows, macOS, GTK on Linux; from FlatLaf's bundled library, no external program); Preferences > Window > Use system file dialogs switches back to Swing's. ![title bar](modules/app-desktop/docs/title-bar.png)
@@ -13,7 +13,7 @@ An API client IDE in Kotlin: collections as local files in Git, scripts on Quick
 - **Script libraries:** shared `*.js` modules in `_scripts/` of any folder or collection and a global `scripts/` folder, found by `require('lib/x')` (innermost first; `global:`, `collection:`, `folder:` prefixes), with `require` completion, go to file and diagnostics in every script editor and `lh run --scripts DIR` for headless runs. See [docs/scripts.md](docs/scripts.md).
 - **Downloads and release notes:** see [Releases](../../releases).
 
-Documentation is under [`docs/`](docs): [CLI](docs/cli.md), [protocols](docs/protocols.md), [TLS trust](docs/tls.md), [auth](docs/auth.md), [variables, scopes and precedence](docs/variables.md), [script libraries](docs/scripts.md), [mocks](docs/mock.md), [code generation](docs/codegen.md), [editor keyboard shortcuts](docs/editor-keys.md), [editor languages and folding](docs/editor-languages.md), [negotiation sessions](docs/negotiation.md), [AI and MCP](docs/ai-mcp.md), [packaging](docs/packaging.md).
+Documentation is under [`docs/`](docs): [CLI](docs/cli.md), [protocols](docs/protocols.md), [TLS trust](docs/tls.md), [auth](docs/auth.md), [variables, scopes and precedence](docs/variables.md), [script libraries](docs/scripts.md), [SQL requests](docs/sql.md), [mocks](docs/mock.md), [code generation](docs/codegen.md), [editor keyboard shortcuts](docs/editor-keys.md), [editor languages and folding](docs/editor-languages.md), [negotiation sessions](docs/negotiation.md), [AI and MCP](docs/ai-mcp.md), [packaging](docs/packaging.md).
 
 ## Icon
 

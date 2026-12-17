@@ -43,6 +43,10 @@ class RequestTabModel(
 
     @Volatile var job: Job? = null
 
+    /** One-shot rewrite of the draft for the NEXT send only (SQL "run selection"): applied by the controller, never saved or shown. */
+    @Volatile var sendTransform: ((Request) -> Request)? = null
+    fun takeSendTransform(): ((Request) -> Request)? { val t = sendTransform; sendTransform = null; return t }
+
     val path: String? get() = _state.value.path
     val draft: Request get() = _state.value.draft
 

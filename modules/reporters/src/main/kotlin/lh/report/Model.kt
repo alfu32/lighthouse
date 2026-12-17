@@ -50,9 +50,12 @@ data class ItemResult(
     val tlsVerifyDisabled: Boolean = false,
     /** What went on the wire (every hop and challenge round), secrets masked; empty for protocols without an HTTP exchange. Never carries the unmasked twins. */
     val exchanges: List<lh.exec.Exchange> = emptyList(),
+    /** SQL requests: the masked result document (rows), capped at [RESULT_BODY_CAP] bytes; only the JSON reporter with `--report-bodies` prints it. */
+    val resultBody: String? = null,
 ) {
     val passed: Boolean get() = error == null && tests.all { it.passed }
     val failedTests: Int get() = tests.count { !it.passed }
+    companion object { const val RESULT_BODY_CAP = 256 * 1024 }
 }
 
 data class RunReport(
@@ -83,9 +86,11 @@ object ReportCollector {
         val messages = mutableListOf<StreamMessage>(); var messagesIn = 0; var messagesOut = 0
         var tlsOff = false
         var exchanges: List<lh.exec.Exchange> = emptyList()
+        var resultBody: String? = null
         events.catch { error = error ?: (it.message ?: it::class.simpleName) }.collect { e ->
             when (e) {
-                is ExecEvent.Response -> { status = e.response.status; statusText = e.response.statusText; dur = e.response.timings.totalMs; size = e.response.sizeBytes; exchanges = e.response.exchanges.map { it.copy(unmasked = null) } }
+                is ExecEvent.Response -> { status = e.response.status; statusText = e.response.statusText; dur = e.response.timings.totalMs; size = e.response.sizeBytes; exchanges = e.response.exchanges.map { it.copy(unmasked = null) }
+                    if (e.response.headers.any { it.first.equals("lh-sql", true) }) resultBody = String(e.response.body, 0, minOf(e.response.body.size, ItemResult.RESULT_BODY_CAP), Charsets.UTF_8) }
                 is ExecEvent.TestResult -> tests += TestCase(e.name, e.passed, e.message)
                 is ExecEvent.Log -> { logs += "[${e.level}] ${e.text}"; if (e.text == lh.model.TlsPolicy.VERIFY_DISABLED_WARNING) tlsOff = true }
                 is ExecEvent.Failed -> { error = e.error; if (e.exchanges.isNotEmpty()) exchanges = e.exchanges.map { it.copy(unmasked = null) } }
@@ -96,7 +101,7 @@ object ReportCollector {
                 else -> {}
             }
         }
-        return ItemResult(name, folder, iteration, status, statusText, dur, size, tests, error, logs, messages, messagesIn, messagesOut, tlsOff, exchanges)
+        return ItemResult(name, folder, iteration, status, statusText, dur, size, tests, error, logs, messages, messagesIn, messagesOut, tlsOff, exchanges, resultBody)
     }
 
     private fun streamMessage(e: ExecEvent.Message): StreamMessage {

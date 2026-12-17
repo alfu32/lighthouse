@@ -8,6 +8,7 @@ dependencies {
     api(projects.reporters)
     api(projects.scriptQuickjs)
     implementation(projects.protoMcp)
+    implementation(projects.protoSql)   // result document for scripts and assertions; the engine itself is found through ServiceLoader
     api(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(projects.mockIdp)

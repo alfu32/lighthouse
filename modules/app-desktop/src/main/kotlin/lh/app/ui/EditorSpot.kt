@@ -48,6 +48,8 @@ enum class EditorSpot(val where: String, val shows: String, val language: String
     FRAME_DETAIL("Protocol panels > frame list", "selected frame", Languages.PLAIN, "JSON while the frame parses as JSON, else plain"),
     SESSION_YAML("Session designer", "session file", Languages.YAML),
     OAUTH_TRACE("OAuth > Flow trace", "redacted flow trace", Languages.HTTP, "request lines, headers and bodies"),
+    SQL_QUERY("SQL", "statements (with schema completion after Refresh schema)", Languages.SQL),
+    SQL_CELL("SQL > result grid", "a cell opened in the viewer", Languages.PLAIN, "JSON cells as JSON, other values plain"),
     GIT_DIFF("Git", "text diff of the selected file", Languages.DIFF),
 ;
 }

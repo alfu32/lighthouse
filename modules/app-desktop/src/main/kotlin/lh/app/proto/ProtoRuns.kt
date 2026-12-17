@@ -48,6 +48,7 @@ object Protocols {
         Info("socketio", "Socket.IO", "SIO"),
         Info("soap", "SOAP", "SOAP"),
         Info("mqtt", "MQTT", "MQTT"),
+        Info("sql", "SQL (JDBC)", "SQL"),
     )
 
     fun info(id: String): Info = all.firstOrNull { it.id == id } ?: Info(id, id, id.uppercase().take(5))
@@ -72,6 +73,7 @@ object Protocols {
         "socketio" -> Request(name = name, protocol = "socketio", socketio = lh.model.SocketIoSpec(url = ""))
         "soap" -> Request(name = name, protocol = "soap", soap = lh.model.SoapSpec(url = ""))
         "mqtt" -> Request(name = name, protocol = "mqtt", mqtt = lh.model.MqttSpec(url = ""))
+        "sql" -> Request(name = name, protocol = "sql", sql = lh.model.SqlSpec())
         else -> Request(name = name, http = HttpSpec(method = "GET", url = ""))
     }
 
@@ -88,6 +90,7 @@ object Protocols {
         "socketio" -> r.socketio?.url.orEmpty()
         "soap" -> r.soap?.url.orEmpty()
         "mqtt" -> r.mqtt?.url.orEmpty()
+        "sql" -> r.sql?.connection.orEmpty()
         else -> r.http?.url.orEmpty()
     }
 

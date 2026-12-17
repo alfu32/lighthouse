@@ -280,7 +280,9 @@ class Body {
   toJSON() { return { mode: this.mode, raw: this.raw, urlencoded: this.urlencoded, formdata: this.formdata, file: this.file, contentType: this.contentType }; }
 }
 const rq = ctx.request;
-const request = rq ? { name: rq.name || (ctx.info && ctx.info.requestName) || '', method: rq.method || 'GET', url: rq.url || '', headers: new HeaderList(rq.headers), body: new Body(rq.body), timeoutMs: rq.timeoutMs, maxRedirects: rq.maxRedirects, auth: rq.auth, sent: rq.sent ? { method: rq.sent.method, url: rq.sent.url, httpVersion: rq.sent.httpVersion, headers: new HeaderList(rq.sent.headers) } : undefined } : undefined;
+const request = rq ? { name: rq.name || (ctx.info && ctx.info.requestName) || '', method: rq.method || 'GET', url: rq.url || '', headers: new HeaderList(rq.headers), body: new Body(rq.body), timeoutMs: rq.timeoutMs, maxRedirects: rq.maxRedirects, auth: rq.auth, sent: rq.sent ? { method: rq.sent.method, url: rq.sent.url, httpVersion: rq.sent.httpVersion, headers: new HeaderList(rq.sent.headers), body: rq.sent.body ?? undefined } : undefined } : undefined;
+// `sql` requests: the script text is the request body; `lh.request.sql` reads and (in pre-request scripts) rewrites it.
+if (request) Object.defineProperty(request, 'sql', { get() { return request.body.raw ?? ''; }, set(v) { request.body.mode = 'raw'; request.body.raw = String(v); }, enumerable: false });
 // One frame of a streamed exchange (WebSocket, SSE, MQTT, Socket.IO, ...): response.frames[i].
 class LhFrame {
   constructor(f) { this.index = f.index; this.direction = f.direction; this.time = f.timeMs; this.type = f.type; this.size = f.size; this.event = f.event ?? undefined; this.id = f.id ?? undefined; this.meta = f.meta || {}; this.binary = f.data === undefined || f.data === null; this._text = f.data ?? undefined; this._b64 = f.dataBase64 ?? undefined; }
@@ -289,12 +291,21 @@ class LhFrame {
   json() { return JSON.parse(this.text()); }
   bytes() { return this._b64 !== undefined ? I.b64dec(this._b64) : I.utf8enc(this._text ?? ''); }
 }
+// `sql` requests: the response body is JSON (rows as objects); the engine marks it with the `lh-sql` header.
 class LhResponse {
   constructor(r) { this.code = r.code; this.status = r.status || ''; this.headers = new HeaderList(r.headers); this.responseTime = r.responseTime || 0; this.size = r.size ?? 0; this._text = r.body; this._b64 = r.bodyBase64; this._json = undefined; this._parsed = false; this.cookies = r.cookies || []; this.frames = (r.frames || []).map(f => new LhFrame(f)); }
   text() { if (this._text === undefined && this._b64 !== undefined) this._text = I.utf8dec(I.b64dec(this._b64)); return this._text ?? ''; }
   json(reviver) { if (!this._parsed) { const t = this.text(); this._json = JSON.parse(String(t).replace(/^﻿/, ''), reviver); this._parsed = true; } return this._json; }
   get contentType() { return this.headers.get('content-type'); }
   get ok() { return this.code >= 200 && this.code < 300; }
+  get _sql() { if (this.__sql === undefined) { this.__sql = this.headers.get('lh-sql') ? this.json() : null; } return this.__sql; }
+  // SQL requests (docs/sql.md): rows/columns of the first result set, every result set, the update count and the error of a failed statement.
+  get rows() { const d = this._sql; return d ? d.rows : undefined; }
+  get columns() { const d = this._sql; return d ? d.columns : undefined; }
+  get resultSets() { const d = this._sql; return d ? d.resultSets : undefined; }
+  get updateCount() { const d = this._sql; return d ? d.updateCount : undefined; }
+  get error() { const d = this._sql; return d ? (d.error || undefined) : undefined; }
+  get time() { return this.responseTime; }
   stream() { return I.b64dec(this._b64 !== undefined ? this._b64 : I.b64enc(I.utf8enc(this.text()))); }
 }
 const response = ctx.response ? new LhResponse(ctx.response) : undefined;

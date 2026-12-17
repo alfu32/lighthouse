@@ -26,7 +26,7 @@ class SearchIndex {
             (http?.url ?: ProtocolInheritance.url(item.request)).orEmpty().lowercase(),
             item.path.lowercase(),
             (http?.method ?: item.request.protocol.takeIf { it != "http" }).orEmpty().lowercase(),
-            bodyText(http?.body).lowercase(),
+            (http?.let { bodyText(it.body) } ?: item.request.sql?.sql.orEmpty()).lowercase(),
             item.request.docs.orEmpty().lowercase(),
         )
     }

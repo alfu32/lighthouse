@@ -91,7 +91,7 @@ class ProtoVmTest {
                 assertFalse(tab.state.value.dirty)
                 assertEquals(tab.draft, f.controller.workspace.request(f.root, tab.path!!)!!.request)
             }
-            assertEquals(listOf("GET", "GQL", "gRPC", "WS", "SSE", "TCP", "NEG", "MCP", "AI", "SIO", "SOAP", "MQTT"), Protocols.all.map { Protocols.badge(Protocols.blank(it.id)) })
+            assertEquals(listOf("GET", "GQL", "gRPC", "WS", "SSE", "TCP", "NEG", "MCP", "AI", "SIO", "SOAP", "MQTT", "SQL"), Protocols.all.map { Protocols.badge(Protocols.blank(it.id)) })
             assertEquals("UDP", Protocols.badge(Protocols.blank("net").let { it.copy(net = it.net!!.copy(transport = "udp")) }))
             // an unsaved tab of any protocol
             val t = f.controller.newRequest(request = Protocols.blank("grpc"))

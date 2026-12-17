@@ -81,6 +81,8 @@ data class AppSettings(
     val scriptTabs: List<SessionScriptTab> = emptyList(),
     /** Dialog purpose key -> the folder last used for it. */
     val lastDirs: Map<String, String> = emptyMap(),
+    /** JDBC driver JARs the user added (Preferences > Database drivers). Paths only; loaded at start-up, never from a collection. */
+    val driverJars: List<String> = emptyList(),
 )
 
 class SettingsStore(

@@ -38,7 +38,7 @@ data class RequestView(
 
 /** The request of the final network exchange as sent: engine-added headers and cookies included, secrets masked. */
 @Serializable
-data class SentView(val method: String, val url: String, val httpVersion: String = "", val headers: List<HeaderEntry> = emptyList())
+data class SentView(val method: String, val url: String, val httpVersion: String = "", val headers: List<HeaderEntry> = emptyList(), /** Text of the sent body when the protocol has one (SQL: the prepared statements with their bound values). */ val body: String? = null)
 
 /** Response handed to post-response/test scripts. Supply [body] (text) or [bodyBase64] (binary). */
 @Serializable

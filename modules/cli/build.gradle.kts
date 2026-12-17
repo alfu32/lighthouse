@@ -23,6 +23,7 @@ dependencies {
     runtimeOnly(projects.protoMqtt)
     runtimeOnly(projects.protoMcp)
     runtimeOnly(projects.protoAi)
+    implementation(projects.protoSql)     // JDBC drivers (bundled + --driver / LH_JDBC_DRIVERS), `lh sql ...`; no AWT anywhere in it
     implementation(libs.clikt)
     implementation(libs.kotlinx.serialization.json)
 }

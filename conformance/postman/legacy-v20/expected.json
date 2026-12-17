@@ -57,6 +57,7 @@
             "mqtt": null,
             "mcp": null,
             "ai": null,
+            "sql": null,
             "auth": {
               "type": "bearer",
               "token": "abc123"
@@ -110,6 +111,7 @@
             "mqtt": null,
             "mcp": null,
             "ai": null,
+            "sql": null,
             "auth": {
               "type": "inherit"
             },

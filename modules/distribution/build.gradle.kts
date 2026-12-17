@@ -30,6 +30,12 @@ val hasQuickJsZip = providers.gradleProperty("lh.quickjs.zip").map { it.isNotBla
 
 // Where :script-quickjs:extractQuickJsNatives writes native/<os>-<arch>/libqjs.<ext> (+ .sha256).
 val nativesRoot = rootProject.layout.projectDirectory.dir("modules/script-quickjs/build/generated/natives/native")
+/** Directories of sqlite-jdbc's bundled libraries (org/sqlite/native/<dir>/) that belong to each of our platform keys. */
+val sqliteNativeDirs = mapOf(
+    "linux-x86_64" to listOf("Linux/x86_64", "Linux-Musl/x86_64"), "linux-aarch64" to listOf("Linux/aarch64", "Linux-Musl/aarch64"),
+    "macos-x86_64" to listOf("Mac/x86_64"), "macos-aarch64" to listOf("Mac/aarch64"),
+    "windows-x86_64" to listOf("Windows/x86_64"), "windows-aarch64" to listOf("Windows/aarch64"),
+)
 val platformKeys = listOf("linux-x86_64", "linux-aarch64", "macos-x86_64", "macos-aarch64", "windows-x86_64", "windows-aarch64")
 
 // Same mapping as lh.nativebridge.PlatformKey.current(); -Plh.dist.platform overrides (cross-building a flavor on another OS).
@@ -104,6 +110,12 @@ fun ShadowJar.configureFatJar(classifier: String, key: String?, manifestTask: Ta
         exclude { el ->
             val p = el.relativePath.pathString
             p.startsWith("native/") && p != "native/manifest.json" && !p.startsWith("native/$key/")
+        }
+        // sqlite-jdbc carries ~25 platforms' libraries under org/sqlite/native/<OS>/<arch>/: a per-platform jar keeps only its own (glibc and musl on Linux).
+        val sqliteDirs = sqliteNativeDirs.getValue(key)
+        exclude { el ->
+            val p = el.relativePath.pathString
+            p.startsWith("org/sqlite/native/") && !el.isDirectory && sqliteDirs.none { d -> p.startsWith("org/sqlite/native/$d/") }
         }
     }
 

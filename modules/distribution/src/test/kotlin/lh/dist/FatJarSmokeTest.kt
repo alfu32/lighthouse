@@ -5,6 +5,8 @@ import lh.model.Assertion
 import lh.model.HttpSpec
 import lh.model.Request
 import lh.model.Scripts
+import lh.model.SqlParam
+import lh.model.SqlSpec
 import lh.storage.CollectionConfig
 import lh.storage.CollectionRepository
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -50,7 +52,7 @@ class FatJarSmokeTest {
             val sc = runJar(jar, tempDir("lh-smoke-cache"), SelfCheck.FLAG)
             assertEquals(0, sc.code, sc.text)
             val kv = sc.output.lines().filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
-            assertEquals(setOf("ai", "graphql", "grpc", "http", "mcp", "mqtt", "net", "session", "soap", "socketio", "sse", "websocket"), kv.getValue("engines").split(',').toSet(), sc.text)
+            assertEquals(setOf("ai", "graphql", "grpc", "http", "mcp", "mqtt", "net", "session", "soap", "socketio", "sql", "sse", "websocket"), kv.getValue("engines").split(',').toSet(), sc.text)
             assertTrue("io.grpc.okhttp.OkHttpChannelProvider" in kv.getValue("service.io.grpc.ManagedChannelProvider"), sc.text)
             assertTrue("io.grpc.internal.DnsNameResolverProvider" in kv.getValue("service.io.grpc.NameResolverProvider"), sc.text)
             assertTrue(kv.getValue("service.io.grpc.LoadBalancerProvider").split(',').size >= 3, sc.text)
@@ -109,6 +111,28 @@ class FatJarSmokeTest {
                 assertEquals(listOf("/ping"), seen.toList(), "the request must have reached the server exactly once")
                 assertTrue(Files.readString(reports.resolve("lh-report.json")).contains("01 ping"))
             } finally { server.stop(0); tmp.toFile().deleteRecursively() }
+        }
+    }
+
+    /** SQL requests against the bundled SQLite (in-process native library) and H2 drivers, found through the merged java.sql.Driver registrations. */
+    @Test fun runsSqlRequestsAgainstSqliteAndH2FromTheJar() {
+        for (jar in jars) {
+            val tmp = tempDir("lh-smoke-sql")
+            try {
+                val root = tmp.resolve("col")
+                val repo = CollectionRepository()
+                repo.create(root, "sqlsmoke")
+                val db = root.resolve("smoke.db").toString().replace('\\', '/')
+                repo.saveConfig(root, CollectionConfig(name = "sqlsmoke"))
+                repo.createRequest(root, "", Request(name = "01 sqlite", protocol = "sql", sql = SqlSpec(connection = "jdbc:sqlite:$db", sql = "create table t(a integer); insert into t values (1), (2); select count(*) as n from t"),
+                    assertions = listOf(Assertion("row-count", op = "eq", value = "1"))))
+                repo.createRequest(root, "", Request(name = "02 h2", protocol = "sql", sql = SqlSpec(connection = "jdbc:h2:mem:smoke", sql = "select :x as x", params = listOf(SqlParam("x", "int", "5"))),
+                    assertions = listOf(Assertion("row-count", op = "eq", value = "1"))))
+                val r = runJar(jar, tempDir("lh-smoke-cache"), "run", root.toString())
+                assertEquals(0, r.code, r.text)
+                assertTrue("01 sqlite" in r.output && "02 h2" in r.output, r.text)
+                if (TestJars.hasHostNative(jar)) assertTrue("sql: bundled JDBC drivers" in runJar(jar, tempDir("lh-smoke-cache"), "doctor").output)
+            } finally { tmp.toFile().deleteRecursively() }
         }
     }
 
