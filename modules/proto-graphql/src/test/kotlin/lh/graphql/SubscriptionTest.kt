@@ -65,6 +65,8 @@ class SubscriptionTest {
         assertEquals(sub, payload["query"]!!.jsonPrimitive.content)
         assertEquals("1", payload["variables"]!!.jsonObject["a"]!!.jsonPrimitive.content)
         // the ping was answered
+        // the pong is written by the client while the run ends: the server may read it a moment after the run returned
+        run { val end = System.nanoTime() + 5_000_000_000L; while (srv.received.none { it.contains("\"pong\"") } && System.nanoTime() < end) Thread.sleep(10) }
         assertTrue(srv.received.any { it.contains("\"pong\"") }, "received=${srv.received}")
         // OUT messages recorded
         assertEquals(2, ev.messagesOut.size)

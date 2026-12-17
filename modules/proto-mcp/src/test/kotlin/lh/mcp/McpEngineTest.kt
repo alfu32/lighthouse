@@ -60,8 +60,9 @@ class McpEngineTest {
         assertEquals("2025-06-18", init["protocolVersion"]!!.jsonPrimitive.content)
         assertEquals("lighthouse", init["clientInfo"]!!.jsonObject["name"]!!.jsonPrimitive.content)
         assertTrue("roots" in init["capabilities"]!!.jsonObject)
-        assertEquals(1, server.requests("notifications/initialized").size)
+        // the notification and the DELETE are sent without waiting for an answer: the server may record them after the run returned
         assertTrue(server.deleted.await(5, TimeUnit.SECONDS), "the session must be terminated with DELETE")
+        awaitTrue("the initialized notification reached the server") { server.requests("notifications/initialized").size == 1 }
         assertEquals("sess-1", server.seen.single { it.method == "DELETE" }.headers["mcp-session-id"])
     }
 
@@ -292,5 +293,10 @@ class JsonSchemaLiteTest {
         assertEquals(JsonPrimitive(false), all["opt"]); assertEquals("2025-01-01T00:00:00Z", all["when"]!!.jsonPrimitive.content)
         assertEquals(emptyList(), JsonSchemaLite.validate(s, all))
         assertIs<JsonArray>(JsonSchemaLite.sample(Json.parseToJsonElement("""{"type":"array"}""")))
+    }
+
+    private fun awaitTrue(what: String, cond: () -> Boolean) {
+        val end = System.nanoTime() + 5_000_000_000L
+        while (!cond()) { if (System.nanoTime() > end) throw AssertionError("timed out: $what"); Thread.sleep(10) }
     }
 }
