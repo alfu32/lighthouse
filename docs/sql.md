@@ -87,15 +87,50 @@ Credentials stay out of the URL unless you tick "Put user and password in the UR
 | SQLite | sqlite-jdbc 3.55 | yes (native library for each platform inside the JAR) | Apache-2.0 |
 | H2 | H2 2.5 | yes | MPL-2.0 or EPL-1.0 |
 | SQL Server | Microsoft mssql-jdbc 13.6 | yes (no integrated Windows authentication) | MIT |
-| MySQL, MariaDB, Oracle, Db2, Snowflake, ClickHouse, Trino, BigQuery, Firebird, Derby, HSQLDB, jTDS ... | the vendor's JAR | no | the vendor's |
+| MySQL, MariaDB, Oracle, Db2, Snowflake, ClickHouse, Trino, Presto, Redshift, Firebird, Derby, HSQLDB, jTDS | the vendor's JAR | no | the vendor's (see the table below) |
+| BigQuery and others not on Maven Central | the vendor's JAR | no | the vendor's |
 
 MariaDB Connector/J (LGPL-2.1) is not bundled because the fat jar merges classes instead of keeping each library in its own file; MySQL Connector/J (GPL with exceptions) and the Oracle, Db2 and Snowflake
-drivers have licences that do not allow redistribution this way. Add their JARs yourself:
+drivers have licences that do not allow redistribution this way. You can add their JARs yourself, or let Lighthouse fetch them for you:
 
-- **Desktop:** Preferences > Database drivers > Add JAR... (or "Add driver JAR..." in the helper). Lighthouse warns once that the JAR runs inside the app with your privileges.
-- **CLI:** `--driver FILE` (repeatable) or `LH_JDBC_DRIVERS` (a path list using the platform's separator).
+- **Download (desktop):** in the connection helper, when the driver is missing, **Download driver...** (next to the driver status), or Preferences > Database drivers > **Download...** (a list of the drivers below with installed / not installed; **Remove** deletes a downloaded one again).
+  A confirmation shows the name and version, the size, the licence (with a link), the exact source address, the SHA-256 and the sentence "The driver is code from its publisher and runs inside Lighthouse with your privileges."; nothing is fetched until you click **Download**. A progress bar with Cancel follows, then the status reads "added (downloaded)" and the driver works without a restart.
+  For a driver that is not on Maven Central (BigQuery) the helper offers **Get the driver...** (the vendor's page to copy) and **Add driver JAR...**.
+- **Download (CLI):** `lh sql driver list`, `lh sql driver install <database> [--dir <folder>] [--yes]`, `lh sql driver remove <database>`. `install` prints the name, version, licence, source address and hash and asks on a terminal; without a terminal it refuses unless `--yes` is given.
+- **By hand:** Preferences > Database drivers > Add JAR... (or "Add driver JAR..." in the helper); CLI `--driver FILE` (repeatable) or `LH_JDBC_DRIVERS` (a path list using the platform's separator). Lighthouse warns once that the JAR runs inside the app with your privileges.
 
-Lighthouse never downloads drivers. A collection cannot load a driver JAR: the JAR list lives in your settings, not in the request file. User drivers are loaded in their own class loader and take priority over a bundled
+### Downloaded drivers
+
+| Database | Artifact (Maven Central) | Version | Size | Licence |
+|---|---|---|---|---|
+| MySQL | `com.mysql:mysql-connector-j` | 26.10.0 | 2.5 MiB | GPL-2.0 with the Universal FOSS Exception |
+| MariaDB | `org.mariadb.jdbc:mariadb-java-client` | 4.0.0 | 0.8 MiB | LGPL-2.1-or-later |
+| Oracle | `com.oracle.database.jdbc:ojdbc11` | 23.26.4.0.0 | 8.4 MiB | Oracle Free Use Terms and Conditions |
+| Db2 | `com.ibm.db2:jcc` | 12.1.5.0 | 6.3 MiB | IBM International Program License Agreement |
+| Snowflake | `net.snowflake:snowflake-jdbc (self-contained)` | 4.4.2 | 94.8 MiB | Apache-2.0 |
+| ClickHouse | `com.clickhouse:clickhouse-jdbc:all` | 0.11.3 | 13.1 MiB | Apache-2.0 |
+| Trino | `io.trino:trino-jdbc` | 484 | 10.1 MiB | Apache-2.0 |
+| Presto | `com.facebook.presto:presto-jdbc` | 0.300 | 14.8 MiB | Apache-2.0 |
+| Redshift | `com.amazon.redshift:redshift-jdbc42` | 2.3.0 | 1.1 MiB | Apache-2.0 (password authentication; IAM needs the AWS SDK, not included) |
+| Firebird | `org.firebirdsql.jdbc:jaybird` | 6.0.7 | 1.5 MiB | LGPL-2.1 or modified BSD |
+| Derby (embedded and in-memory) | `org.apache.derby:derby + derbyshared` | 10.17.1.0 | 3.4 MiB + 87 KiB | Apache-2.0 |
+| HSQLDB | `org.hsqldb:hsqldb` | 2.7.4 | 1.6 MiB | HSQLDB License (BSD) |
+| jTDS (SQL Server, Sybase) | `net.sourceforge.jtds:jtds` | 1.3.1 | 310 KiB | LGPL-2.1 |
+
+The versions, sizes and SHA-256 hashes are pinned in Lighthouse (`DriverCatalog`) and were checked against Maven Central's published checksums; a newer driver release is not picked up until Lighthouse itself is updated. CockroachDB uses the bundled PostgreSQL driver. A Derby network server needs `derbyclient`: add it yourself.
+
+**How a download is protected.** The address is built only from the catalog's coordinates (`https://repo1.maven.org/maven2/<group>/<artifact>/<version>/<file>`); nothing from a collection, an environment, a variable, a request or a JDBC URL can change the host, path, version or hash, and there is no setting for another repository.
+Only HTTPS is used and a redirect is followed only to HTTPS (at most three). The file is streamed to a temporary file next to its destination, must have exactly the expected size (a longer or shorter download is aborted), and its SHA-256 must equal the pinned one; otherwise the temporary file is deleted and nothing is installed ("checksum mismatch: expected ..., got ... - nothing was installed").
+It is then opened as a JAR (nothing is loaded or run) and must contain the driver class, and only then moved into place atomically. The same proxy (the system's) and certificate trust (Preferences > Security, `tls.yaml`) as for requests apply, so a company proxy or a private CA works the same way.
+A driver that cannot work alone (Derby) is installed with its companion JAR, which is checked the same way; if one file fails, none is installed.
+
+**Where files go.** `<config>/drivers/<file name>` where `<config>` is the app's per-user folder (`~/.lighthouse`; `LH_HOME` or `-Dlh.home` move it). The desktop adds the JAR to the driver list in your settings (`driverJars`) and loads it right away; Remove closes it, deletes the file and drops the entry. Installing a driver that is already there with the right hash does nothing ("already installed").
+`lh run` and `lh sql test` also load drivers from `<config>/drivers` automatically, but only files that are exactly a catalog download (same file name, size and SHA-256, with their companions): a stray JAR dropped in that folder is ignored. With `--dir` the JAR goes to another folder and is not picked up automatically: pass it with `--driver`.
+
+**What never starts a download.** Sending a request, Test connection, Refresh schema, opening a collection, a variable or a URL, starting the app: none of them fetches a driver. A missing driver fails with "no driver for jdbc:mysql: ... or download it from the connection helper." and the only ways to download are the explicit Download clicks above and `lh sql driver install`.
+Licences: a downloaded driver keeps its own licence (shown before the download); Lighthouse does not bundle or redistribute it.
+
+A collection cannot load a driver JAR: the JAR list lives in your settings, not in the request file. User drivers are loaded in their own class loader and take priority over a bundled
 driver for the same URL.
 
 ## Command line
@@ -104,7 +139,9 @@ driver for the same URL.
 lh run ./collection                                   # sql requests run like any other
 lh run ./collection --driver ~/jdbc/ojdbc11.jar       # an extra driver
 lh sql dialects                                       # known databases, ports, driver status
-lh sql url postgresql --host db.internal --db shop --opt sslmode=require
+lh sql driver list                                    # bundled and downloadable drivers, installed or not
+lh sql driver install mysql                           # download, verify and install (asks first; --yes in scripts)
+lh sql url postgres --host db.internal --db shop --opt sslmode=require
 PGPASS=... lh sql test "jdbc:postgresql://db.internal/shop" -u app --password-env PGPASS
 ```
 

@@ -531,7 +531,7 @@ assertions:
 ## SQL (JDBC)
 
 `protocol: sql` runs statements over JDBC and answers with a JSON document of result sets (`resultSets`, `statements`, `error` with `sqlState`). The `sql` block holds `connection` (a JDBC URL, usually a
-`{{variable}}`), `user`, `password`, `sql`, `params`, `maxRows`, `timeoutSeconds`, `readOnly`, `transaction` and `stopOnError`. PostgreSQL, SQLite, H2 and SQL Server drivers are bundled; others are added as JARs
+`{{variable}}`), `user`, `password`, `sql`, `params`, `maxRows`, `timeoutSeconds`, `readOnly`, `transaction` and `stopOnError`. PostgreSQL, SQLite, H2 and SQL Server drivers are bundled; others are downloaded on request (connection helper, `lh sql driver install`) or added as JARs
 (`--driver`, `LH_JDBC_DRIVERS`, Preferences > Database drivers). Full description, the desktop grid and the connection helper: [sql.md](sql.md).
 
 ## Viewing a response body: text, hex, image

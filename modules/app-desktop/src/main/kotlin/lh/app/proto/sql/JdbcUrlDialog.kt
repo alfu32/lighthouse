@@ -10,6 +10,7 @@ import lh.app.vm.VarSite
 import lh.app.vm.VarTarget
 import lh.app.vm.VarWrite
 import lh.app.vm.VariableInspector
+import lh.sql.DriverCatalog
 import lh.sql.JdbcParts
 import lh.sql.SqlConnectionTest
 import lh.sql.SqlControl
@@ -37,6 +38,7 @@ import javax.swing.JScrollPane
 import javax.swing.JTable
 import javax.swing.JTextField
 import javax.swing.SwingUtilities
+import javax.swing.UIManager
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 import javax.swing.table.DefaultTableModel
@@ -53,6 +55,10 @@ class JdbcUrlDialog(owner: Frame?, private val controller: AppController, privat
     val formBox = JComboBox<String>().apply { name = "jdbc-form" }
     val driverStatus = JLabel(" ").apply { name = "jdbc-driver-status" }
     val addDriver = JButton("Add driver JAR…").apply { name = "jdbc-add-driver"; isVisible = false }
+    /** Only for a missing driver the catalog can fetch: opens the confirmation, never downloads by itself. */
+    val downloadDriver = JButton("Download driver…").apply { name = "jdbc-download-driver"; isVisible = false; toolTipText = "Shows what would be downloaded and asks before anything is fetched" }
+    /** Only for a missing driver that is not on Maven Central (vendor page). */
+    val getDriver = JButton("Get the driver…").apply { name = "jdbc-get-driver"; isVisible = false }
     val host = JTextField(24).apply { name = "jdbc-host" }
     val port = JTextField(6).apply { name = "jdbc-port" }
     val database = JTextField(24).apply { name = "jdbc-database" }
@@ -70,7 +76,11 @@ class JdbcUrlDialog(owner: Frame?, private val controller: AppController, privat
     }.apply { name = "jdbc-options" }
     val optionBox = JComboBox<String>().apply { name = "jdbc-option-suggest" }
     val urlField = JTextField(60).apply { name = "jdbc-url"; font = Themes.monospace(12) }
-    val note = JLabel(" ").apply { name = "jdbc-note"; foreground = Themes.muted() }
+    /** Wraps at the width of the dialog (a fixed-width HTML label was cut off at the right edge). */
+    val note = javax.swing.JTextArea(1, 40).apply {
+        name = "jdbc-note"; isEditable = false; isOpaque = false; lineWrap = true; wrapStyleWord = true; border = null
+        foreground = Themes.muted(); font = UIManager.getFont("Label.font") ?: font; isFocusable = false
+    }
     val testButton = JButton("Test connection").apply { name = "jdbc-test" }
     val testResult = JLabel(" ").apply { name = "jdbc-test-result" }
     val connName = JTextField("db", 10).apply { name = "jdbc-name" }
@@ -94,7 +104,7 @@ class JdbcUrlDialog(owner: Frame?, private val controller: AppController, privat
             y++
         }
         add("Database", JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { add(dbBox); add(JLabel("Form")); add(formBox) })
-        add("Driver", JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { add(driverStatus); add(addDriver) })
+        add("Driver", JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { add(driverStatus); add(downloadDriver); add(getDriver); add(addDriver) })
         add("Host / port", JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { add(host); add(JLabel(":")); add(port) })
         add("Database", JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { add(database); add(browse) })
         add("User", user)
@@ -130,6 +140,8 @@ class JdbcUrlDialog(owner: Frame?, private val controller: AppController, privat
         urlField.document.addDocumentListener(listener { if (!syncing) fromUrl(urlField.text); urlField.toolTipText = urlField.text.takeIf { it.length > 60 } })
         browse.addActionListener { pickFile() }
         addDriver.addActionListener { addDriverJar() }
+        downloadDriver.addActionListener { DriverCatalog.forDialect(dialect().id)?.takeIf { it.downloadable }?.let { e -> DriverDownloadDialog.show(this, controller, e) { fillForms() } } }
+        getDriver.addActionListener { DriverCatalog.forDialect(dialect().id)?.let { e -> ManualDriverDialog(this, e) { addDriverJar() }.isVisible = true } }
         testButton.addActionListener { if (testCtl != null) cancelTest() else runTest() }
         saveButton.addActionListener { save() }
 
@@ -155,17 +167,24 @@ class JdbcUrlDialog(owner: Frame?, private val controller: AppController, privat
             port.text = d.defaultPort?.toString().orEmpty()
         } finally { syncing = prev }
         adaptForm()
-        driverStatus.text = SqlDrivers.statusFor(d).let { s -> if (d.driverClass.isEmpty()) s else "${d.driverClass}: $s" }
-        driverStatus.foreground = if (SqlDrivers.statusFor(d) == "missing") java.awt.Color(0xcf222e) else Themes.muted()
-        addDriver.isVisible = SqlDrivers.statusFor(d) == "missing"
+        val status = SqlDrivers.statusFor(d)
+        val entry = DriverCatalog.forDialect(d.id)
+        val shown = if (status.startsWith("added (") && entry?.main?.fileName?.let { status == "added ($it)" } == true) "added (downloaded)" else status
+        driverStatus.text = if (d.driverClass.isEmpty()) shown else "${d.driverClass}: $shown"
+        driverStatus.foreground = if (status == "missing") java.awt.Color(0xcf222e) else Themes.muted()
+        addDriver.isVisible = status == "missing"
+        downloadDriver.isVisible = status == "missing" && entry?.downloadable == true
+        getDriver.isVisible = status == "missing" && entry != null && !entry.downloadable
         setNote(d.notes)
     }
 
-    /** Notes can be long: wrapped in the label, full text in the tooltip. */
+    /** Notes can be long: wrapped at the dialog's width (the text area grows by lines; the dialog grows with it). */
     private fun setNote(text: String) {
-        val esc = text.replace("&", "&amp;").replace("<", "&lt;")
-        note.text = if (text.isBlank()) " " else "<html><body style='width:500px'>$esc</body></html>"
-        note.toolTipText = if (text.isBlank()) null else "<html><body style='width:420px'>$esc</body></html>"
+        note.text = text
+        note.rows = if (text.isBlank()) 1 else ((text.length + 74) / 75).coerceIn(1, 6)
+        note.toolTipText = null
+        note.revalidate()
+        SwingUtilities.invokeLater { val need = preferredSize.height; if (isShowing && height < need) setSize(width, need) }
     }
 
     private fun adaptForm() {

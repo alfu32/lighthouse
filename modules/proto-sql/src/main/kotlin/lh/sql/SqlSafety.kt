@@ -18,7 +18,9 @@ object SqlSafety {
     enum class Kind { CODE, FILE }
     data class Finding(val kind: Kind, val reason: String)
     /** [trusted]: the collection is trusted (or there is none). [allowCode]: the request's `allowCodeExecution`. [collectionDir]: null for scratch requests. */
-    data class Context(val trusted: Boolean, val allowCode: Boolean, val collectionDir: Path? = null)
+    data class Context(val trusted: Boolean, val allowCode: Boolean, val collectionDir: Path? = null,
+        /** True for `lh sql test`: the refusal names the command-line flag instead of the request option. */
+        val commandLine: Boolean = false)
 
     class Denied(message: String) : RuntimeException(message)
 
@@ -170,6 +172,7 @@ object SqlSafety {
         val code = findings.firstOrNull { it.kind == Kind.CODE && !(ctx.trusted && ctx.allowCode) }
         if (code != null) return "refused: ${code.reason}. " + when {
             !ctx.trusted -> "This collection is not trusted: trust it (desktop prompt, or lh run --trust) and set allowCodeExecution: true in the request's Options to allow database features that can run code."
+            ctx.commandLine -> "Pass --allow-sql-code to allow database features that can run code."
             else -> "Set allowCodeExecution: true in the request's Options to allow database features that can run code."
         }
         val file = findings.firstOrNull { it.kind == Kind.FILE && !ctx.trusted }

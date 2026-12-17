@@ -44,7 +44,9 @@ object SqlDrivers {
         if (!Files.isRegularFile(abs)) throw IllegalArgumentException("driver JAR not found: $abs")
         removeUserJar(abs)
         val names = detect(abs)
-        val loader = URLClassLoader(arrayOf(abs.toUri().toURL()), ClassLoader.getPlatformClassLoader())
+        // A catalog driver that cannot work alone (Derby) has companion JARs next to it: they share its class loader.
+        val companions = DriverCatalog.byMainFile(abs.fileName.toString())?.companions.orEmpty().map { abs.resolveSibling(it.fileName) }.filter { Files.isRegularFile(it) }
+        val loader = URLClassLoader((listOf(abs) + companions).map { it.toUri().toURL() }.toTypedArray(), ClassLoader.getPlatformClassLoader())
         try {
             val drivers = ArrayList<Driver>()
             if (names.isEmpty()) {
@@ -102,7 +104,8 @@ object SqlDrivers {
     fun statusFor(dialect: SqlDialect): String {
         if (dialect.driverClass.isEmpty()) return "any driver for the URL"
         if (bundledCache.any { it.type().name == dialect.driverClass }) return "bundled"
-        user.firstOrNull { j -> dialect.driverClass in j.classNames }?.let { return "added (${it.path.fileName})" }
+        val wanted = setOf(dialect.driverClass) + DriverCatalog.forDialect(dialect.id)?.driverClasses.orEmpty()
+        user.firstOrNull { j -> j.classNames.any { it in wanted } }?.let { return "added (${it.path.fileName})" }
         return "missing"
     }
 
@@ -113,7 +116,8 @@ object SqlDrivers {
         val p = prefixOf(url)
         val d = SqlDialects.forUrl(url)
         val where = d?.driverSource?.takeIf { it.isNotBlank() }?.let { " Get it from $it." }.orEmpty()
-        return "no driver for $p: add the driver JAR in Preferences > Database drivers (desktop), or pass lh run --driver <jar> / set LH_JDBC_DRIVERS (CLI).$where"
+        val download = d?.let { DriverCatalog.forDialect(it.id) }?.takeIf { it.downloadable }?.let { " Or run lh sql driver install ${it.dialect} (CLI), or download it from the connection helper." }.orEmpty()
+        return "no driver for $p: add the driver JAR in Preferences > Database drivers (desktop), or pass lh run --driver <jar> / set LH_JDBC_DRIVERS (CLI).$where$download"
     }
 
     /** Opens a connection: the matching driver's own `connect` (never DriverManager). Throws [java.sql.SQLException] or [SqlNoDriverException]. */

@@ -93,6 +93,18 @@ fun main(args: Array<String>) {
     shot("sql-connection.png", Rectangle(dlg.x, dlg.y, dlg.width, dlg.height))
     onEdt { dlg.dispose() }
 
+    // the confirmation of "Download driver…" for MySQL (nothing is downloaded: the dialog is only shown)
+    lateinit var dlg2: JdbcUrlDialog
+    onEdt { dlg2 = JdbcUrlDialog(frame, controller, tab); dlg2.isVisible = true }
+    onEdt { dlg2.dbBox.selectedItem = "MySQL" }
+    until("download button") { dlg2.downloadDriver.isVisible }
+    shot("sql-connection-missing-driver.png", Rectangle(dlg2.x, dlg2.y, dlg2.width, dlg2.height))
+    SwingUtilities.invokeLater { dlg2.downloadDriver.doClick() }
+    until("confirmation") { allWindows().any { it.name == "driver-download-dialog" } }
+    val confirm = java.awt.Window.getWindows().first { it.name == "driver-download-dialog" && it.isShowing }
+    shot("sql-driver-download.png", Rectangle(confirm.x, confirm.y, confirm.width, confirm.height))
+    onEdt { confirm.dispose(); dlg2.dispose() }
+
     // an error: a column that does not exist, in the third statement
     onEdt { tab.update { r -> r.copy(sql = r.sql!!.copy(sql = "select count(*) as customers from customers;\nselect id, total from orders limit 3;\nselect id, totl, status\nfrom orders\nwhere status = 'paid'", params = emptyList())) } }
     Thread.sleep(400)

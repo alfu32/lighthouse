@@ -95,7 +95,6 @@ class FakeMqttBroker(private val server: ServerSocket = ServerSocket(0, 50, Inet
             if (first.type != MqttCodec.CONNECT) return
             packets += "CONNECT"
             if (!session.onConnect(first)) return
-            sessions += session
             while (true) {
                 val p = MqttCodec.read(input) ?: break
                 packets += MqttCodec.name(p.type)
@@ -157,7 +156,10 @@ class FakeMqttBroker(private val server: ServerSocket = ServerSocket(0, 50, Inet
                 if (clientId.isEmpty()) { clientId = "auto-${counter.incrementAndGet()}"; b.add(MqttCodec.P_ASSIGNED_CLIENT_ID, clientId) }
                 w.props(b.build())
             }
-            send(w.packet(MqttCodec.CONNACK))
+            // Registered BEFORE the CONNACK goes out: a client's connect() returns on the CONNACK, and a test that then calls
+            // dropClients() / disconnectClients() must find this session in the list (it used to be added after the reply was sent).
+            sessions += this
+            try { send(w.packet(MqttCodec.CONNACK)) } catch (e: Exception) { sessions -= this; throw e }
             return true
         }
 

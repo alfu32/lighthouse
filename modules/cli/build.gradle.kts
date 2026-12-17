@@ -36,7 +36,11 @@ application {
 // `lh version` reads Implementation-Version; the release workflow passes -Plh.version=<tag without the leading v>.
 val lhVersion = providers.gradleProperty("lh.version").orElse("0.1.0-dev")
 tasks.jar { manifest { attributes("Main-Class" to "lh.cli.MainKt", "Enable-Native-Access" to "ALL-UNNAMED", "Implementation-Version" to lhVersion.get()) } }
-tasks.withType<Test> { jvmArgs("--enable-native-access=ALL-UNNAMED") }
+tasks.withType<Test> {
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // Tests never read or write the real ~/.lighthouse (downloaded drivers, TLS settings): an empty per-build home.
+    systemProperty("lh.home", layout.buildDirectory.dir("test-home").get().asFile.absolutePath)
+}
 
 // docs/cli.md is generated from the command definitions; CliDocsTest fails when the committed file is stale.
 val cliDocFile = rootProject.layout.projectDirectory.file("docs/cli.md")

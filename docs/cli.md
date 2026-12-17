@@ -43,6 +43,10 @@ Exit codes: `0` success, `1` failed assertions or request errors, `2` usage or r
   - [`lh sql dialects`](#lh-sql-dialects)
   - [`lh sql url`](#lh-sql-url)
   - [`lh sql test`](#lh-sql-test)
+  - [`lh sql driver`](#lh-sql-driver)
+    - [`lh sql driver list`](#lh-sql-driver-list)
+    - [`lh sql driver install`](#lh-sql-driver-install)
+    - [`lh sql driver remove`](#lh-sql-driver-remove)
 
 ## `lh`
 
@@ -741,6 +745,10 @@ Commands:
             use the user and password fields.
   test      Connect to a JDBC URL and print the product, driver and latency. The password comes from an
             environment variable or stdin, never from the command line.
+  driver    Download, list and remove JDBC drivers that are not bundled (MySQL, MariaDB, Oracle, Db2, ...).
+            Drivers go to <config>/drivers (the per-user folder, LH_HOME or ~/.lighthouse); `lh run` and `lh
+            sql test` load the ones that are exactly a catalog download. Nothing is downloaded unless you run
+            `install`.
 ```
 
 ## `lh sql dialects`
@@ -790,4 +798,67 @@ Options:
   --allow-sql-code       allow URL parameters that load or run code (H2 INIT, driver class-name properties,
                          SQLite load_extension); refused by default
   -h, --help             Show this message and exit
+```
+
+## `lh sql driver`
+
+```text
+Usage: lh sql driver [<options>] <command> [<args>]...
+
+  Download, list and remove JDBC drivers that are not bundled (MySQL, MariaDB, Oracle, Db2, ...). Drivers go
+  to <config>/drivers (the per-user folder, LH_HOME or ~/.lighthouse); `lh run` and `lh sql test` load the
+  ones that are exactly a catalog download. Nothing is downloaded unless you run `install`.
+
+Options:
+  -h, --help  Show this message and exit
+
+Commands:
+  list     List the bundled drivers and the catalog of downloadable ones with their installed state.
+  install  Download a JDBC driver from Maven Central, verify its SHA-256 and install it. Asks for confirmation
+           on a terminal; elsewhere --yes is required.
+  remove   Delete a downloaded driver from the drivers folder.
+```
+
+## `lh sql driver list`
+
+```text
+Usage: lh sql driver list [<options>]
+
+  List the bundled drivers and the catalog of downloadable ones with their installed state.
+
+Options:
+  --dir=<path>  drivers folder to inspect (default: <config>/drivers)
+  -h, --help    Show this message and exit
+```
+
+## `lh sql driver install`
+
+```text
+Usage: lh sql driver install [<options>] <database>
+
+  Download a JDBC driver from Maven Central, verify its SHA-256 and install it. Asks for confirmation on a
+  terminal; elsewhere --yes is required.
+
+Options:
+  --dir=<path>  install into this folder instead of <config>/drivers (then pass the JAR with --driver)
+  -y, --yes     do not ask for confirmation
+  -h, --help    Show this message and exit
+
+Arguments:
+  <database>  database id or alias from `lh sql driver list` (mysql, mariadb, oracle, db2, ...)
+```
+
+## `lh sql driver remove`
+
+```text
+Usage: lh sql driver remove [<options>] <database>
+
+  Delete a downloaded driver from the drivers folder.
+
+Options:
+  --dir=<path>  drivers folder (default: <config>/drivers)
+  -h, --help    Show this message and exit
+
+Arguments:
+  <database>  database id or alias
 ```

@@ -241,14 +241,15 @@ class MqttSessionTest {
             Client(spec(b, "3.1.1")).use { c ->
                 c.session.connect(); b.dropClients()
                 val d = c.awaitDisconnected()
-                assertTrue(d.reason.contains("closed the connection") || d.reason.contains("connection lost"), d.reason)
-                assertFalse(c.session.connected)
-                assertFailsWith<MqttException> { c.session.subscribe("a") }
+                assertTrue(d.reason.contains("closed the connection") || d.reason.contains("connection lost"), "3.1.1 drop: the reason names the lost connection, got '${d.reason}'")
+                assertFalse(c.session.connected, "3.1.1 drop: the session is no longer connected after the Disconnected event (reason '${d.reason}')")
+                assertFailsWith<MqttException>("3.1.1 drop: subscribe on an ended session must fail") { c.session.subscribe("a") }
             }
             Client(spec(b, "5")).use { c ->
                 c.session.connect(); b.disconnectClients(0x8B)
                 val d = c.awaitDisconnected()
-                assertTrue(d.reason.contains("server shutting down"), d.reason); assertNotNull(d.error)
+                assertTrue(d.reason.contains("server shutting down"), "5 disconnect 0x8B: the reason is the DISCONNECT's reason code (a 'connection lost' here means the packet was not read before the close), got '${d.reason}'")
+                assertNotNull(d.error, "5 disconnect 0x8B: a reason code >= 0x80 is reported as an error (reason '${d.reason}')")
             }
         }
     }

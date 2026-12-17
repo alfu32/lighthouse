@@ -177,7 +177,22 @@ object SqlDialects {
             notes = "Any JDBC URL: add the vendor's driver JAR (Preferences > Database drivers, or lh run --driver)."),
     )
 
-    fun byId(id: String): SqlDialect? = all.firstOrNull { it.id == id }
+    /** Alternative names people type (`postgres`, `mssql`, `ora`, ...) for the dialect ids. */
+    val aliases: Map<String, String> = mapOf(
+        "postgres" to "postgresql", "pg" to "postgresql", "psql" to "postgresql", "pgsql" to "postgresql", "postgre" to "postgresql",
+        "mssql" to "sqlserver", "ms-sql" to "sqlserver", "sql-server" to "sqlserver", "sqlsrv" to "sqlserver", "tsql" to "sqlserver",
+        "maria" to "mariadb", "sqlite3" to "sqlite", "ora" to "oracle", "oracledb" to "oracle",
+        "crdb" to "cockroachdb", "cockroach" to "cockroachdb", "aws-redshift" to "redshift",
+        "ibmdb2" to "db2", "ibm-db2" to "db2", "sf" to "snowflake", "ch" to "clickhouse",
+        "fb" to "firebird", "firebirdsql" to "firebird", "hsql" to "hsqldb", "hypersql" to "hsqldb", "bq" to "bigquery", "mysql8" to "mysql",
+    )
+
+    /** The dialect with this id or alias (case-insensitive, surrounding blanks ignored), or null. */
+    fun byId(id: String): SqlDialect? {
+        val k = id.trim().lowercase()
+        val canonical = aliases[k] ?: k
+        return all.firstOrNull { it.id == canonical }
+    }
 
     /** Dialect whose prefix starts [url] (the most specific prefix wins; PostgreSQL before CockroachDB for the shared prefix). */
     fun forUrl(url: String): SqlDialect? {

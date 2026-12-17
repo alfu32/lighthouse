@@ -152,10 +152,12 @@ object RunService {
                 "--require-tls-verify: TLS certificate verification is disabled for ${off.size} request(s), e.g. ${off.first().first} (set by ${off.first().second}); nothing was run",
             )
         }
-        val driverJars = cfg.drivers + lh.sql.SqlDrivers.parsePathList(environment["LH_JDBC_DRIVERS"])
+        val explicitDrivers = cfg.drivers + lh.sql.SqlDrivers.parsePathList(environment["LH_JDBC_DRIVERS"])
+        // Drivers installed with `lh sql driver install` (exact catalog downloads in <config>/drivers) are loaded without a flag.
+        val driverJars = explicitDrivers + SqlService.installedDrivers(environment)
         if (driverJars.isNotEmpty()) {
             lh.sql.SqlDrivers.setUserJars(driverJars)
-            lh.sql.SqlDrivers.lastErrors().takeIf { it.isNotEmpty() }?.let { bad -> throw ConfigError("cannot load JDBC driver JAR(s): " + bad.entries.joinToString("; ") { "${it.key}: ${it.value}" }) }
+            lh.sql.SqlDrivers.lastErrors().filterKeys { k -> explicitDrivers.any { it.toString() == k } }.takeIf { it.isNotEmpty() }?.let { bad -> throw ConfigError("cannot load JDBC driver JAR(s): " + bad.entries.joinToString("; ") { "${it.key}: ${it.value}" }) }
         }
         val engines = Engines.default(HttpEngineConfig(trust = basePolicy, cookieStore = lh.http.InMemoryCookieStore()))
         var scriptEngine: QuickJsScriptEngine? = null
