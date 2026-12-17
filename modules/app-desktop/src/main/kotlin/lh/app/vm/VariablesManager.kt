@@ -233,10 +233,20 @@ class VariablesManager(private val controller: AppController) {
         else -> null
     }
 
-    /** Names the request of the context uses that nothing defines. Empty for a collection or folder context. */
+    /**
+     * Names the request of the context uses that nothing defines (for a SQL request that includes its inherited connection). For a collection or folder
+     * context: the names its Database settings use, seen from that level.
+     */
     fun unresolvedUsed(): Set<String> {
-        val t = context.tab ?: return emptySet()
-        return runCatching { controller.prepare(t).unresolved }.getOrDefault(emptySet())
+        val t = context.tab
+        if (t != null) return runCatching { controller.prepare(t).unresolved }.getOrDefault(emptySet())
+        val r = root ?: return emptySet()
+        return runCatching {
+            val d = controller.scopeTabs.find(r, context.folderPath.orEmpty())?.draft?.sql
+                ?: controller.workspace.collection(r)?.loaded?.let { c -> if (context.folderPath.isNullOrEmpty()) c.config.sql else (c.find(context.folderPath!!) as? lh.storage.FolderItem)?.meta?.sql }
+            val text = lh.storage.SqlInheritance.referencedText(d).filter { "{{" in it }.joinToString("\n")
+            if (text.isBlank()) emptySet() else controller.frozenScopeVariables(r, context.folderPath?.ifEmpty { null }).interpolate(text).let { (it.unresolved + it.cyclic).toSet() }
+        }.getOrDefault(emptySet())
     }
 
     // ---- runtime ------------------------------------------------------------------------------------------

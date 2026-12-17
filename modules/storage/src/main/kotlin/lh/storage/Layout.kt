@@ -67,6 +67,10 @@ data class CollectionConfig(
     val query: List<KeyValue> = emptyList(),
     /** Collection-level TLS trust settings (FR-TLS): certificate handling and trusted certificates (paths relative to the collection). */
     val tls: lh.model.TlsConfig? = null,
+    /** Connection and option defaults for the SQL requests of this collection (see [lh.model.SqlDefaults]). */
+    val sql: lh.model.SqlDefaults? = null,
+    /** Proxy override for this collection (FR-PROXY-07); only honoured for a trusted collection. No credentials, only `{{variables}}`. */
+    val proxy: lh.net.ProxyOverride? = null,
 )
 
 /**
@@ -97,6 +101,8 @@ data class FolderMeta(
     val baseUrl: String? = null,
     /** Folder-level TLS trust settings (FR-TLS); certificate paths are relative to the collection root. */
     val tls: lh.model.TlsConfig? = null,
+    /** Connection and option defaults for the SQL requests in this folder; they override the collection's and the outer folders' (see [lh.model.SqlDefaults]). */
+    val sql: lh.model.SqlDefaults? = null,
 )
 
 /** A saved response used by mocks and docs (FR-WS-06). */

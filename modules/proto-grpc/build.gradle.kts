@@ -22,3 +22,4 @@ dependencies {
     testImplementation(libs.grpc.netty.shaded)
     testImplementation(libs.okhttp.tls)
 }
+kotlin.sourceSets["test"].kotlin.srcDir("../core-model/src/testFixtures/kotlin") // fake proxies

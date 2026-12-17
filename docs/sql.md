@@ -19,7 +19,7 @@ sql:
     where c.country = :country and o.status <> 'paid'
   params:
     - { name: country, type: string, value: "{{country}}" }
-  maxRows: 1000                       # 0 = no limit
+  maxRows: 1000                       # 0 = no limit; leave it out to inherit it from the folder or collection (see below)
   timeoutSeconds: 30                  # 0 = none
   readOnly: false                     # true: refuse statements that change data
   allowCodeExecution: false           # true: allow H2 INIT / CREATE ALIAS, driver class-name properties ... (trusted collections only, see Safety)
@@ -29,6 +29,78 @@ sql:
 assertions:
   - { type: row-count, op: gt, value: "0" }
 ```
+
+## Connection per collection or folder
+
+Typing the connection into every request is too much. A collection (`lighthouse.yaml`) and a folder (`_folder.yaml`) can carry a `sql:` block with the connection and the option defaults; every SQL request below it uses them unless it sets its own.
+
+```yaml
+# lighthouse.yaml
+name: Shop
+vars:
+  - { key: shop.url, value: "jdbc:postgresql://db.internal:5432/shop" }
+  - { key: shop.user, value: app }
+  - { key: shop.password, value: "", secret: true }
+sql:
+  connection: "{{shop.url}}"
+  user: "{{shop.user}}"
+  password: "{{shop.password}}"      # a literal here is saved in the file (the settings tab warns)
+  maxRows: 500
+  timeoutSeconds: 20
+```
+
+```yaml
+# Reports/_folder.yaml: only what differs for this folder
+name: Reports
+sql:
+  user: "{{shop.report_user}}"        # the connection and password still come from the collection
+  readOnly: true
+  properties:
+    - { key: ApplicationName, value: lighthouse-reports }
+```
+
+```yaml
+# Reports/revenue.req.yaml: only the SQL
+format: 1
+name: Revenue by month
+protocol: sql
+sql:
+  sql: select date_trunc('month', placed_at) m, sum(total) from orders group by 1
+```
+
+![Database tab of a folder's settings](../modules/app-desktop/docs/sql-folder-connection.png)
+
+**Resolution** (the same code runs in the desktop, `lh run` and the connection test), walking request, innermost folder, ..., collection:
+
+- `connection`, `user` and `password` each take the nearest non-blank value, independently: a folder can change only the user, a request only the URL.
+- Options (`maxRows`, `timeoutSeconds`, `readOnly`, `transaction`, `fetchSize`, `stopOnError`, `schema`, `catalog`) take the nearest value that is set. On a request an option that is not in the file is "inherit"; a value written there is a choice, even when it equals the built-in default (1000 rows, 30 s, autocommit, stop on error), so a request can override a folder's `maxRows: 200` with `maxRows: 1000`. Request files written before this feature keep their explicit values.
+- `properties` are merged by key; the nearer entry wins and a disabled entry removes a key.
+- Never inherited: `sql`, `params` and `allowCodeExecution`. Safety is checked on the resulting values: a folder default that points to a database file outside the collection still needs a trusted collection, and nothing is created when it is declined.
+- `{{variables}}` in inherited values are expanded in the REQUEST's variable scope, so a variable defined in a folder or on the request can change `{{shop.url}}` for the requests below it. A request without a connection anywhere fails with "no connection: set the connection field ..., the Database tab of the folder or collection, or the variable sql.url" (the older `sql.url`, `sql.user` and `sql.password` variables still work as the last fallback).
+- Nothing is written to a file when nothing is set (no `sql:` key).
+
+**Desktop.** Collection and folder settings have a **Database** tab (marked "Database ●" when it holds something): connection with `{{ }}` list, the helper and a status dot, user, password (a literal password is flagged), the options as "set / inherit" rows, driver properties, an **Effective here:** line that lists what a request at this level resolves to and where each part comes from ("from the collection", "set here"), and **Test connection** (same trust rules as a send; never `allowCodeExecution`).
+In a SQL request, a blank connection shows the inherited one greyed with its origin (`{{shop.url}} - from folder Reports`, tooltip with the resolved, masked URL), the row below the address says "Inherited from folder Reports" or "Overridden here (inherited: ..., from the collection)" with **Use inherited** (clears the request's value) and **Open Reports settings**. User and password (Auth tab) and the options (Options tab) show the same. The status dot, Test, Refresh schema, completion and the history use the effective connection. New SQL requests start with a blank connection, user and password.
+
+![A request that inherits its connection](../modules/app-desktop/docs/sql-inherited.png)
+
+The connection helper's **Default for** list writes the saved variables (`<name>.url`, `.user`, `.password`; the password as a secret variable) to the scope you pick under "Save as" and points the collection's or the folder's Database block at them, so the secrets stay in secret variables and not in the collection file.
+The Variables tab counts the variables a Database block uses ("Used by the Database settings here but defined nowhere"). `lh run` resolves the same way for whole runs, `--folder`, `--request` and data-driven runs; the reports show the effective connection with the password masked. Exporters still skip SQL requests.
+
+## Export
+
+SQL requests have no form in Postman, Insomnia, Bruno, cURL or HAR, so those exports leave them out and say how many: "3 SQL requests were left out: Postman has no SQL request; use the SQL script export (.sql) for them". Nothing is written for them, so no connection or password can leak through those formats.
+
+To take the SQL out of a collection, use **Export > SQL script (.sql)** in the desktop, or on the command line:
+
+```
+lh export ./shop --format sql --out shop.sql
+lh export ./shop --format sql --folder Reports/Nested
+```
+
+The result is one UTF-8 file for the collection (or the folder given with `--folder`). It starts with the collection name, "Generated by Lighthouse" and a line saying that connections and credentials are not included; there is no date, so exporting twice gives identical files. Each SQL request follows in tree order as a `--` comment block (folder path and name, docs, the effective connection as a `{{variable}}` reference, the parameters such as `-- :country (string) = {{country}}`) and then its SQL exactly as stored, ended with the statement terminator when it lacks one. Scripts with `DELIMITER` or `-- delimiter:` end with their own delimiter and reset it afterwards.
+
+Limits: the export is one-way (there is no import of a `.sql` file as a collection), it works on the stored text so no `{{variable}}` is resolved, a literal connection URL, user and password are never written, and requests of other protocols are left out and counted in a warning.
 
 ## Statements and parameters
 

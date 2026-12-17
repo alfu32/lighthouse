@@ -29,8 +29,8 @@ class InspectResult(
 object TlsInspector {
     fun inspect(host: String, port: Int = 443, policy: TlsPolicy = TlsPolicy.DEFAULT, timeoutMs: Int = 10_000, systemStores: SystemStoreProbe = SystemStores): InspectResult {
         val ctx = SSLContext.getInstance("TLS").also { it.init(null, arrayOf<TrustManager>(TrustAll), null) }
-        Socket().use { raw ->
-            raw.connect(InetSocketAddress(host, port), timeoutMs)
+        // through the app-wide proxy settings (HTTP CONNECT / SOCKS), like every other connection
+        lh.net.ProxyTunnel.connect(lh.net.ProxyContext.resolver, "https", host, port, timeoutMs).socket.use { raw ->
             raw.soTimeout = timeoutMs
             (ctx.socketFactory.createSocket(raw, host, port, true) as SSLSocket).use { ssl ->
                 if (!CertUtil.isIpLiteral(host)) {

@@ -206,7 +206,7 @@ object RunService {
             val options = RunOptions(
                 environmentName = environmentModel?.name, iterations = cfg.iterations, data = data, delayMs = cfg.delayMs, bail = cfg.bail,
                 timeoutMs = cfg.timeoutMs, vars = mockVars + cfg.vars, globals = globals, secretGlobals = secretGlobals, secrets = secrets, scriptsTrusted = trusted, seed = cfg.seed, secretProviders = keepass?.providers,
-                tlsApp = tlsApp, tlsOverride = tlsOverride,
+                tlsApp = tlsApp, tlsOverride = tlsOverride, proxyOverrides = ProxyService.overrides,
             )
             val bailed = java.util.concurrent.atomic.AtomicBoolean(false)
             val groupOptions = if (workers > 1 && cfg.bail) options.copy(shouldStop = { bailed.get() }) else options

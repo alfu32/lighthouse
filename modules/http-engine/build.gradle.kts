@@ -11,3 +11,4 @@ dependencies {
     testImplementation(libs.okhttp.mockwebserver3)
     testImplementation(libs.okhttp.tls)
 }
+kotlin.sourceSets["test"].kotlin.srcDir("../core-model/src/testFixtures/kotlin") // fake proxies

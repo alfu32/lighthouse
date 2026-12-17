@@ -182,7 +182,7 @@ class RunnerModel(private val controller: AppController) {
                     environmentName = cfg.environment, iterations = cfg.iterations, data = data, delayMs = cfg.delayMs, bail = cfg.bail,
                     timeoutMs = cfg.timeoutMs, vars = controller.sessionVars.runtime(), globals = controller.sessionVars.globals(), secretGlobals = controller.sessionVars.secretGlobalNames(),
                     scriptsTrusted = trusted && controller.scripts.available, sqlTrusted = trusted, secretProviders = controller.secrets.providers(root),
-                    tlsApp = controller.tls.appLayer(),
+                    tlsApp = controller.tls.appLayer(), proxyOverrides = controller.proxy.overrides,
                 )
                 val hooks = controller.scripts.hooks { call, outcome -> controller.sessionVars.record(rootKey, cfg.environment, call, outcome) }
                 val runner = Runner(controller.engines, hooks, AuthApplier(controller.oauth.runtime(controller.oauthKey(root))))

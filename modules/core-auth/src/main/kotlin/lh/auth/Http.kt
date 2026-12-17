@@ -26,7 +26,7 @@ fun interface TokenHttp {
 
 /** Default [TokenHttp] on the JDK client. Redirects are not followed (tokens must not leak to other hosts). */
 class JdkTokenHttp(
-    private val client: HttpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build(),
+    private val client: HttpClient = lh.net.ProxyContext.configure(HttpClient.newBuilder()).followRedirects(HttpClient.Redirect.NEVER).build(),
     private val timeout: Duration = Duration.ofSeconds(30),
 ) : TokenHttp {
     companion object {
@@ -35,10 +35,11 @@ class JdkTokenHttp(
          * discovery, token, JWKS, device and revocation calls. Redirects are not followed.
          */
         fun withPolicy(policy: lh.model.TlsPolicy, timeout: Duration = Duration.ofSeconds(30)): JdkTokenHttp =
-            JdkTokenHttp(HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).sslContext(lh.tls.TlsTrust.cached(policy).sslContext).build(), timeout)
+            JdkTokenHttp(lh.net.ProxyContext.configure(HttpClient.newBuilder()).followRedirects(HttpClient.Redirect.NEVER).sslContext(lh.tls.TlsTrust.cached(policy).sslContext).build(), timeout)
     }
 
     override suspend fun send(request: TokenHttpRequest): TokenHttpResponse = withContext(Dispatchers.IO) {
+        lh.net.ProxyContext.requireHttpProxySupport(request.url)
         val builder = HttpRequest.newBuilder(URI.create(request.url)).timeout(timeout)
         request.headers.forEach { (k, v) -> builder.header(k, v) }
         val publisher = request.body?.let { HttpRequest.BodyPublishers.ofString(it) } ?: HttpRequest.BodyPublishers.noBody()
@@ -46,6 +47,8 @@ class JdkTokenHttp(
         val resp = try {
             client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
         } catch (e: java.io.IOException) {
+            // With a proxy login installed the JDK client rejects an origin 401 that has no WWW-Authenticate header; a 401 is an answer, not a failure.
+            if (e.message?.startsWith("WWW-Authenticate header missing") == true) return@withContext TokenHttpResponse(401, emptyList(), "")
             val uri = runCatching { URI.create(request.url) }.getOrNull()
             val port = uri?.let { if (it.port > 0) it.port else 443 } ?: -1
             val f = lh.tls.TlsErrors.failureOf(e, uri?.host, port) ?: throw e

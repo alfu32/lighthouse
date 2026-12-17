@@ -25,6 +25,8 @@ class SentRequestPanel : JPanel(BorderLayout()) {
     private val copy = JButton("Copy").apply { name = "sent-copy" }
     private val curl = JButton("Copy as curl").apply { name = "sent-curl"; toolTipText = "A curl command with the values that were sent" }
     private val note = JLabel(" ")
+    /** "Connection: direct" / "via HTTP proxy host:port" of the shown exchange (FR-PROXY). */
+    private val connection = JLabel(" ").apply { name = "sent-via" }
     private var updating = false
     /** Binary and image request bodies (uploads) open in the shared viewer below the wire text, which only shows `<N bytes of binary data>`. */
     val bodyViewer = BodyViewer().apply { name = "sent-body-viewer"; preferredSize = java.awt.Dimension(200, 230) }
@@ -36,7 +38,7 @@ class SentRequestPanel : JPanel(BorderLayout()) {
     init {
         name = "sent-request"
         editor.name = "sent-request-editor"
-        val bar = JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply { add(hops); add(copy); add(curl); add(reveal); add(note) }
+        val bar = JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply { add(hops); add(copy); add(curl); add(reveal); add(connection); add(note) }
         add(bar, BorderLayout.NORTH)
         add(pane, BorderLayout.CENTER)
         add(bodyBox, BorderLayout.SOUTH)
@@ -49,8 +51,9 @@ class SentRequestPanel : JPanel(BorderLayout()) {
     private fun clip(s: String) = Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(s), null)
 
     /** Shows [exchanges] of a new response (secrets masked again); [failure] explains an unsent request. */
-    fun show(exchanges: List<Exchange>, failure: String? = null) {
+    fun show(exchanges: List<Exchange>, failure: String? = null, via: String? = null) {
         view = SentRequestView(exchanges, failure)
+        connection.text = if (view.sent && via != null) "Connection: $via" else " "
         updating = true
         hops.removeAllItems()
         view.hopLabels().forEach { hops.addItem(it) }

@@ -49,7 +49,7 @@ import javax.swing.table.DefaultTableModel
  * variables `<name>.url`, `<name>.user`, `<name>.password` (secret) to the chosen scope; "Use in this request" points the request at them.
  * TLS: the driver's own URL/properties decide (see each database's notes); the app's TLS trust settings are not applied to JDBC connections.
  */
-class JdbcUrlDialog(owner: Frame?, private val controller: AppController, private val tab: RequestTabModel?, initialUrl: String = "", initialUser: String = "") : JDialog(owner, "Database connection", false) {
+class JdbcUrlDialog(owner: Frame?, private val controller: AppController, private val tab: RequestTabModel?, initialUrl: String = "", initialUser: String = "", private val scope: lh.app.vm.ScopeSettingsModel? = null) : JDialog(owner, "Database connection", false) {
     private val dialects = SqlDialects.all
     val dbBox = JComboBox(dialects.map { it.name }.toTypedArray()).apply { name = "jdbc-db" }
     val formBox = JComboBox<String>().apply { name = "jdbc-form" }
@@ -88,11 +88,13 @@ class JdbcUrlDialog(owner: Frame?, private val controller: AppController, privat
     val saveButton = JButton("Save").apply { name = "jdbc-save" }
     val useBox = JCheckBox("Use in this request", tab != null).apply { name = "jdbc-use"; isEnabled = tab != null }
     val saveResult = JLabel(" ").apply { name = "jdbc-save-result" }
+    /** Where the saved variables are also written as the DEFAULT connection (FR-SQL-07): the collection's or a folder's Database settings. Null item = nowhere. */
+    val defaultBox = JComboBox<lh.app.vm.SqlScopeTarget?>().apply { name = "jdbc-default-for"; toolTipText = "Also point the Database settings at the saved variables, so every SQL request there inherits this connection" }
 
     private var syncing = false
     private var currentParts: JdbcParts? = null
     private var testCtl: SqlControl? = null
-    private val inspector: VariableInspector = VariableInspector(controller, tab?.let { VarSite.OfRequest(it) } ?: VarSite.OfScope(controller.workspace.activeRoot.value ?: Path.of("."), null))
+    private val inspector: VariableInspector = VariableInspector(controller, tab?.let { VarSite.OfRequest(it) } ?: scope?.let { VarSite.OfScope(it.root, it.folderPath.ifEmpty { null }, it) } ?: VarSite.OfScope(controller.workspace.activeRoot.value ?: Path.of("."), null))
 
     init {
         name = "jdbc-dialog"
@@ -120,6 +122,7 @@ class JdbcUrlDialog(owner: Frame?, private val controller: AppController, privat
         add("", note)
         add("", JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply { add(testButton); add(testResult) })
         add("Save as", JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { add(connName); add(JLabel("in")); add(scopeBox); add(saveButton); add(useBox) })
+        add("Default for", JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { add(defaultBox); add(JLabel("(connection, user and password become the Database defaults there)").apply { foreground = Themes.muted() }) })
         add("", saveResult)
         contentPane.add(body, BorderLayout.CENTER)
         contentPane.add(JPanel(FlowLayout(FlowLayout.RIGHT)).apply { add(JButton("Close").apply { name = "jdbc-close"; addActionListener { cancelTest(); dispose() } }) }, BorderLayout.SOUTH)
@@ -129,6 +132,16 @@ class JdbcUrlDialog(owner: Frame?, private val controller: AppController, privat
         runCatching { inspector.targets() }.getOrDefault(emptyList()).filter { it.origin.writable }.forEach { scopeBox.addItem(it) }
         scopeBox.renderer = javax.swing.DefaultListCellRenderer().let { r -> javax.swing.ListCellRenderer<VarTarget?> { l, v, i, s, f -> r.getListCellRendererComponent(l, v?.label.orEmpty(), i, s, f) } }
         (0 until scopeBox.itemCount).firstOrNull { scopeBox.getItemAt(it).origin == lh.app.vm.VarOrigin.ENVIRONMENT }?.let { scopeBox.selectedIndex = it }
+        defaultBox.addItem(null)
+        lh.app.vm.SqlScopes.targetsFor(controller, tab, scope).forEach { defaultBox.addItem(it) }
+        defaultBox.renderer = javax.swing.DefaultListCellRenderer().let { r -> javax.swing.ListCellRenderer<lh.app.vm.SqlScopeTarget?> { l, v, i, s, f -> r.getListCellRendererComponent(l, v?.label ?: "no one (only the variables)", i, s, f) } }
+        if (scope != null && defaultBox.itemCount > 1) defaultBox.selectedIndex = 1   // opened from a settings tab: it is that tab's connection
+        // the variables are saved where the default lives (collection or folder scope), so the connection travels with the collection
+        defaultBox.addActionListener {
+            val t = defaultBox.selectedItem as? lh.app.vm.SqlScopeTarget ?: return@addActionListener
+            (0 until scopeBox.itemCount).firstOrNull { val v = scopeBox.getItemAt(it); if (t.isCollection) v.origin == lh.app.vm.VarOrigin.COLLECTION else v.origin == lh.app.vm.VarOrigin.FOLDER && v.folderPath == t.folderPath }?.let { scopeBox.selectedIndex = it }
+        }
+        if (scope != null) defaultBox.selectedItem = defaultBox.selectedItem   // fires the listener: preselect the variable scope
 
         dbBox.addActionListener { if (!syncing) { fillForms(); rebuild() } }
         formBox.addActionListener { if (!syncing) { adaptForm(); rebuild() } }
@@ -292,7 +305,7 @@ class JdbcUrlDialog(owner: Frame?, private val controller: AppController, privat
 
     /** Same policy as a send: the request's collection trust (scratch = the user's own) and its allowCodeExecution option. */
     private fun safety(): lh.sql.SqlSafety.Context {
-        val root = tab?.collectionRoot
+        val root = tab?.collectionRoot ?: scope?.root
         return lh.sql.SqlSafety.Context(root == null || controller.isTrusted(root), tab?.draft?.sql?.allowCodeExecution == true, root)
     }
 
@@ -311,7 +324,9 @@ class JdbcUrlDialog(owner: Frame?, private val controller: AppController, privat
         if (pw.isNotEmpty()) w("password", pw, secret = !pw.startsWith("{{"))
         if (err != null) { saveResult.text = err!!; saveResult.foreground = java.awt.Color(0xcf222e); return }
         if (useBox.isSelected && tab != null) tab.update { r -> r.copy(sql = (r.sql ?: lh.model.SqlSpec()).copy(connection = "{{$base.url}}", user = if (user.text.isNotBlank()) "{{$base.user}}" else "", password = if (pw.isNotEmpty()) "{{$base.password}}" else "")) }
-        saveResult.text = "Saved ${listOfNotNull("$base.url", user.text.takeIf { it.isNotBlank() }?.let { "$base.user" }, pw.takeIf { it.isNotEmpty() }?.let { "$base.password" }).joinToString(", ")} to ${target.label}" + if (useBox.isSelected && tab != null) "; request updated" else ""
+        val userRef = if (user.text.isNotBlank()) "{{$base.user}}" else ""; val pwRef = if (pw.isNotEmpty()) "{{$base.password}}" else ""
+        val dflt = (defaultBox.selectedItem as? lh.app.vm.SqlScopeTarget)?.let { t -> "; " + t.label + ": " + lh.app.vm.SqlScopes.setDefaults(controller, t, "{{$base.url}}", userRef, pwRef) }.orEmpty()
+        saveResult.text = "Saved ${listOfNotNull("$base.url", user.text.takeIf { it.isNotBlank() }?.let { "$base.user" }, pw.takeIf { it.isNotEmpty() }?.let { "$base.password" }).joinToString(", ")} to ${target.label}" + (if (useBox.isSelected && tab != null) "; request updated" else "") + dflt
         saveResult.foreground = java.awt.Color(0x1a7f37)
     }
 
@@ -321,6 +336,6 @@ class JdbcUrlDialog(owner: Frame?, private val controller: AppController, privat
             "<html>This JAR runs inside Lighthouse with your privileges.<br>Only add driver JARs you trust.<br><br><code>$jar</code></html>",
             "Add JDBC driver", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION
 
-        fun open(owner: Frame?, controller: AppController, tab: RequestTabModel?, url: String = "", user: String = ""): JdbcUrlDialog = JdbcUrlDialog(owner, controller, tab, url, user).also { it.isVisible = true }
+        fun open(owner: Frame?, controller: AppController, tab: RequestTabModel?, url: String = "", user: String = "", scope: lh.app.vm.ScopeSettingsModel? = null): JdbcUrlDialog = JdbcUrlDialog(owner, controller, tab, url, user, scope).also { it.isVisible = true }
     }
 }

@@ -69,7 +69,7 @@ object GenService {
         val frozen = eff.variableContext(env).freeze()
         val secretNames = frozen.variables.values.filter { it.secret }.map { it.name }.toSet()
         // gRPC, WebSocket and MQTT requests have their own targets (grpcurl, websocat, mosquitto); GraphQL renders with the HTTP ones
-        val request = if (http == null) item.request.copy(auth = eff.auth) else item.request.copy(
+        val request = if (http == null) eff.request.copy(auth = eff.auth) else item.request.copy(
             http = http.copy(url = eff.url, headers = eff.headers, query = eff.query, body = if (eff.body != Body.None) eff.body else http.body),
             auth = eff.auth,
         )

@@ -62,12 +62,15 @@ object Connections {
     /** Opens the transport described by [spec] ("tcp", "tls" or "udp"), performing the TLS handshake for "tls" under [policy] (null = the spec's own). */
     fun open(spec: NetSpec, policy: lh.model.TlsPolicy? = null): Opened {
         val t0 = System.nanoTime()
-        val addrs = resolve(spec.host, spec.ipVersion, spec.proxy != null)
+        val isTcp = spec.transport.lowercase().let { it == "tcp" || it == "tls" }
+        val routes = if (isTcp) routesFor(spec) else listOf(lh.net.ProxyRoute.Direct) // UDP is never proxied
+        val viaProxy = routes.any { it is lh.net.ProxyRoute.Via }
+        val addrs = resolve(spec.host, spec.ipVersion, viaProxy)
         val dnsMs = ms(t0)
         return when (spec.transport.lowercase()) {
             "tcp", "tls" -> {
                 val t1 = System.nanoTime()
-                val conn = TcpConnection.connect(spec, addrs)
+                val conn = TcpConnection.connect(spec, addrs, routes)
                 val connectMs = ms(t1)
                 var tlsMs = 0L
                 if (spec.transport.equals("tls", true)) {
@@ -80,6 +83,16 @@ object Connections {
             "udp" -> Opened(UdpConnection.open(spec, addrs.first()), dnsMs, 0, 0)
             else -> throw IllegalArgumentException("unknown transport '${spec.transport}' (tcp, tls, udp)")
         }
+    }
+
+    /** The per-request proxy URL wins; otherwise the app-wide proxy settings decide (FR-PROXY-05). */
+    internal fun routesFor(spec: NetSpec): List<lh.net.ProxyRoute> {
+        spec.proxy?.takeIf { it.isNotBlank() }?.let { u ->
+            val ep = try { lh.net.ProxyResolver.parseProxyUrl(u) } catch (e: IllegalArgumentException) { throw IllegalArgumentException("proxy must look like socks5://host:port or http://host:port (${e.message})") }
+            return listOf(lh.net.ProxyRoute.Via(ep))
+        }
+        return try { lh.net.ProxyContext.resolver.resolve(lh.net.ProxyTarget("tcp", spec.host, spec.portNumber)).routes }
+        catch (e: lh.net.ProxyResolutionException) { throw NetException("Proxy error: ${e.message}", e) }
     }
 
     internal fun resolve(host: String, ipVersion: String, viaProxy: Boolean): List<InetAddress> {
@@ -134,63 +147,37 @@ internal class TcpConnection private constructor(private var socket: Socket, ove
     override fun close() { runCatching { socket.close() } }
 
     companion object {
-        fun connect(spec: NetSpec, addrs: List<InetAddress>): TcpConnection {
+        fun connect(spec: NetSpec, addrs: List<InetAddress>, routes: List<lh.net.ProxyRoute> = listOf(lh.net.ProxyRoute.Direct)): TcpConnection {
             var last: Exception? = null
-            val proxy = spec.proxy?.let { parseProxy(it) }
-            for (addr in addrs) {
-                val s = if (proxy?.type() == Proxy.Type.SOCKS) Socket(proxy) else Socket()
-                try {
-                    s.tcpNoDelay = spec.tcpNoDelay
-                    s.keepAlive = spec.keepAlive
-                    spec.receiveBufferSize?.let { s.receiveBufferSize = it }
-                    spec.sendBufferSize?.let { s.sendBufferSize = it }
-                    if (spec.localHost != null || spec.localPort != 0) {
-                        s.bind(InetSocketAddress(spec.localHost?.let { InetAddress.getByName(it) }, spec.localPort))
-                    }
-                    when {
-                        proxy == null -> s.connect(InetSocketAddress(addr, spec.portNumber), spec.connectTimeoutMs.toInt())
-                        proxy.type() == Proxy.Type.SOCKS -> s.connect(InetSocketAddress.createUnresolved(spec.host, spec.portNumber), spec.connectTimeoutMs.toInt())
-                        else -> {
-                            s.connect(proxy.address(), spec.connectTimeoutMs.toInt())
-                            httpConnect(s, spec.host, spec.portNumber, spec.connectTimeoutMs.toInt())
+            for (route in routes.take(4)) {
+                if (route is lh.net.ProxyRoute.Via) {
+                    try {
+                        val s = lh.net.ProxyTunnel.connectVia(route, spec.host, spec.portNumber, spec.connectTimeoutMs.toInt())
+                        s.tcpNoDelay = spec.tcpNoDelay; s.keepAlive = spec.keepAlive
+                        return TcpConnection(s, "${spec.host}:${spec.portNumber} via ${route.label}")
+                    } catch (e: IOException) { lh.net.BadProxies.mark(route.proxy.display); last = e }
+                    continue
+                }
+                val direct = if (routes.any { it is lh.net.ProxyRoute.Via }) Connections.resolve(spec.host, spec.ipVersion, false) else addrs
+                for (addr in direct) {
+                    val s = Socket()
+                    try {
+                        s.tcpNoDelay = spec.tcpNoDelay
+                        s.keepAlive = spec.keepAlive
+                        spec.receiveBufferSize?.let { s.receiveBufferSize = it }
+                        spec.sendBufferSize?.let { s.sendBufferSize = it }
+                        if (spec.localHost != null || spec.localPort != 0) {
+                            s.bind(InetSocketAddress(spec.localHost?.let { InetAddress.getByName(it) }, spec.localPort))
                         }
+                        s.connect(InetSocketAddress(addr, spec.portNumber), spec.connectTimeoutMs.toInt())
+                        return TcpConnection(s, "${addr.hostAddress}:${spec.portNumber}")
+                    } catch (e: IOException) {
+                        runCatching { s.close() }
+                        last = e
                     }
-                    val remote = if (proxy == null) "${addr.hostAddress}:${spec.portNumber}" else "${spec.host}:${spec.portNumber} via ${spec.proxy}"
-                    return TcpConnection(s, remote)
-                } catch (e: IOException) {
-                    runCatching { s.close() }
-                    last = e
                 }
             }
             throw NetException("connect to ${spec.host}:${spec.portNumber} failed: ${last?.message}", last)
-        }
-
-        private fun parseProxy(p: String): Proxy {
-            val u = java.net.URI(p)
-            require(u.host != null && u.port > 0) { "proxy must look like socks5://host:port or http://host:port" }
-            val type = when (u.scheme?.lowercase()) {
-                "socks5", "socks" -> Proxy.Type.SOCKS
-                "http" -> Proxy.Type.HTTP
-                else -> throw IllegalArgumentException("proxy scheme must be socks5 or http")
-            }
-            return Proxy(type, InetSocketAddress(u.host, u.port))
-        }
-
-        private fun httpConnect(s: Socket, host: String, port: Int, timeoutMs: Int) {
-            s.soTimeout = timeoutMs
-            val target = if (':' in host) "[$host]:$port" else "$host:$port"
-            s.getOutputStream().write("CONNECT $target HTTP/1.1\r\nHost: $target\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
-            s.getOutputStream().flush()
-            val head = StringBuilder()
-            val ins = s.getInputStream()
-            while (!head.endsWith("\r\n\r\n")) {
-                val b = ins.read()
-                if (b < 0) throw IOException("proxy closed the connection during CONNECT")
-                head.append(b.toChar())
-                if (head.length > 16_384) throw IOException("proxy CONNECT response too large")
-            }
-            val status = head.lineSequence().first()
-            if (!Regex("HTTP/1\\.[01] 2\\d\\d.*").matches(status)) throw IOException("proxy refused CONNECT: $status")
         }
     }
 }

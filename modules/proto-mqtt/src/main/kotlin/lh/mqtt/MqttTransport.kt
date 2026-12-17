@@ -70,10 +70,10 @@ internal class SocketTransport(private val socket: Socket) : MqttTransport {
     companion object {
         fun open(ep: MqttEndpoint, policy: TlsPolicy, connectTimeoutMs: Long): SocketTransport {
             val timeout = connectTimeoutMs.coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
-            val plain = Socket()
+            // direct or through the configured proxy (HTTP CONNECT / SOCKS); TLS to the broker is done on top of the tunnel
+            val plain = lh.net.ProxyTunnel.connect(lh.net.ProxyContext.resolver, if (ep.tls) "mqtts" else "mqtt", ep.host, ep.port, timeout).socket
             try {
                 plain.tcpNoDelay = true
-                plain.connect(InetSocketAddress(ep.host, ep.port), timeout)
                 if (!ep.tls) return SocketTransport(plain)
                 val ctx = TlsTrust.cached(policy)
                 val ssl = ctx.socketFactory.createSocket(plain, ep.host, ep.port, true) as SSLSocket
@@ -143,7 +143,7 @@ internal class WsTransport private constructor(private val client: OkHttpClient)
 
     companion object {
         fun open(ep: MqttEndpoint, policy: TlsPolicy, connectTimeoutMs: Long, headers: List<KeyValue>): WsTransport {
-            val client = OkHttpTls.apply(OkHttpClient.Builder(), policy)
+            val client = OkHttpTls.apply(OkHttpClient.Builder().also { lh.http.applyResolver(it, lh.net.ProxyContext.resolver) }, policy)
                 .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS).readTimeout(0, TimeUnit.MILLISECONDS)
                 .protocols(listOf(Protocol.HTTP_1_1)).retryOnConnectionFailure(false).build()
             val t = WsTransport(client)

@@ -62,6 +62,11 @@ data class EffectiveRequest(
     val sourcedVars: List<Sourced<KeyValue>> = emptyList(),
     /** Enabled effective [query] entries with origin. */
     val sourcedQuery: List<Sourced<KeyValue>> = emptyList(),
+    /**
+     * SQL requests only: the connection and options with the collection and folder defaults applied, and where each value came from
+     * (null for other protocols). [request] already carries this merged spec, so everything that sends the request uses it.
+     */
+    val sql: EffectiveSql? = null,
 ) {
     /** URL with [baseUrl] prepended when the request URL is relative. Variables are left for the interpolator. */
     val url: String
@@ -154,9 +159,11 @@ object Inheritance {
             pick(request.scripts)?.let { add(ScriptSource("request", it)) }
         }
 
+        val sqlEffective = if (request.protocol == "sql" && request.sql != null) SqlInheritance.effective(request, config, folders) else null
+
         return EffectiveRequest(
             path = path,
-            request = request,
+            request = if (sqlEffective != null) request.copy(sql = sqlEffective.spec) else request,
             baseUrl = BaseUrls.compose(listOf(config.baseUrl) + folders.map { it.second.baseUrl }),
             auth = auth,
             authOrigin = origin,
@@ -177,6 +184,7 @@ object Inheritance {
             sourcedHeaders = sourcedHeaders,
             sourcedVars = sourcedVars.values.toList(),
             sourcedQuery = sourcedQuery,
+            sql = sqlEffective,
         )
     }
 

@@ -47,7 +47,7 @@ class GraphQlEngine(
     private val ownsHttp = config.http == null
     private val http: HttpEngine by lazy { config.http ?: HttpEngine() }
     private val subClient: OkHttpClient by lazy {
-        config.subscriptionClient ?: OkHttpClient.Builder()
+        config.subscriptionClient ?: OkHttpClient.Builder().also { lh.http.applyResolver(it, lh.net.ProxyContext.resolver) }
             .also { lh.tls.OkHttpTls.apply(it, lh.model.TlsPolicy.DEFAULT) }
             .connectTimeout(config.connectTimeoutMs, TimeUnit.MILLISECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)

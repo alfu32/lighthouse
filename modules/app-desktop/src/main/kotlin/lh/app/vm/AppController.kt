@@ -81,6 +81,9 @@ class AppController(
     /** Certificate handling (FR-TLS): layers, trusted-certificate lists and the trust card of failed requests. */
     val tls = TlsService(tlsBackend ?: CoreTlsBackend(workspace.repo), workspace)
 
+    /** Proxy settings (Preferences > Proxy); installed process-wide so every engine uses them (FR-PROXY). */
+    val proxy = ProxyPrefs(cipher)
+
     /** Collection/folder settings open as editor tabs next to the request tabs. */
     val scopeTabs = ScopeTabs(workspace)
 
@@ -413,7 +416,7 @@ class AppController(
                 val options = RunOptions(
                     environmentName = envName, vars = sessionVars.runtime(), globals = sessionVars.globals(), secretGlobals = sessionVars.secretGlobalNames(),
                     scriptsTrusted = trusted && scripts.available, sqlTrusted = trusted || root == null, secretProviders = secrets.providers(root),
-                    tlsApp = tls.appLayer(), keepUnmaskedExchanges = true,
+                    tlsApp = tls.appLayer(), keepUnmaskedExchanges = true, proxyOverrides = proxy.overrides,
                 )
                 val runner = Runner(engines, scripts.hooks { call, outcome -> sessionVars.record(rootKey, envName, call, outcome) }, AuthApplier(oauth.runtime(oauthKey(root))))
                 runner.run(Plan(collection, listOf(item)), environment, options) { ev ->
@@ -439,20 +442,27 @@ class AppController(
             val tests = itemTests
             if (r != null) {
                 val shownTests = if (failure != null) tests + TestCase("Script or assertion error", false, failure) else tests
-                tab.setResponse(ResponseState.Done(ResponseViews.from(r, notes + itemLogs + SentRequestView(r.exchanges).consoleLines()), prepared, shownTests, r.exchanges))
-                history.record(tab.draft, r.status, r.timings.totalMs, tab.collectionRoot?.toString())
+                val via = r.exchanges.lastOrNull()?.request?.url?.let { proxy.routeLabel(it) }
+                val viaNote = via?.let { listOf("Connection: $it") }.orEmpty()
+                tab.setResponse(ResponseState.Done(ResponseViews.from(r, notes + viaNote + itemLogs + SentRequestView(r.exchanges).consoleLines()), prepared, shownTests, r.exchanges, via))
+                history.record(tab.draft, r.status, r.timings.totalMs, tab.collectionRoot?.toString(), historyAddress(tab))
             } else {
-                tab.setResponse(ResponseState.Failed(failure ?: "No response", prepared, tlsFailure, failedExchanges))
-                history.record(tab.draft, null, null, tab.collectionRoot?.toString())
+                val via = failedExchanges.lastOrNull()?.request?.url?.let { proxy.routeLabel(it) }
+                tab.setResponse(ResponseState.Failed(failure ?: "No response", prepared, tlsFailure, failedExchanges, via))
+                history.record(tab.draft, null, null, tab.collectionRoot?.toString(), historyAddress(tab))
             }
         }
         tab.job = job
         return job
     }
 
+    /** The address history shows: for a SQL request without a connection of its own, the inherited one (variables unexpanded). */
+    private fun historyAddress(tab: RequestTabModel): String? =
+        if (tab.draft.protocol == "sql" && tab.draft.sql?.connection.isNullOrBlank()) runCatching { effective(tab).request.sql?.connection?.takeIf { it.isNotBlank() } }.getOrNull() else null
+
     /** True when the SQL request (resolved the way a send resolves it) uses something [lh.sql.SqlSafety] only allows in a trusted collection: the user is asked first. */
     internal fun sqlNeedsTrust(tab: RequestTabModel, root: Path): Boolean = runCatching {
-        val spec = tab.draft.sql ?: return false
+        val spec = effective(tab).request.sql ?: return false   // inherited connection and properties count: trust is judged on what would be sent
         val vars = frozenVariables(tab)
         fun i(t: String) = vars.interpolate(t).text
         val url = i(spec.connection).ifBlank { vars["sql.url"]?.value.orEmpty() }.trim()
@@ -504,7 +514,7 @@ class AppController(
         val (collection, item) = draftCollection(tab)
         val options = RunOptions(
             environmentName = envName, vars = sessionVars.runtime(), globals = sessionVars.globals(), secretGlobals = sessionVars.secretGlobalNames(), scriptsTrusted = allowed && scripts.available,
-            secretProviders = secrets.providers(root), tlsApp = tls.appLayer(),
+            secretProviders = secrets.providers(root), tlsApp = tls.appLayer(), proxyOverrides = proxy.overrides,
         )
         val runner = Runner(emptyMap(), scripts.hooks { call, outcome -> sessionVars.record(rootKey, envName, call, outcome) }, AuthApplier(oauth.runtime(oauthKey(root))))
         return runner.sessionScripts(Plan(collection, listOf(item)), item, sessionVars.overlay(activeEnvironment(tab), rootKey, envName), options)

@@ -2,6 +2,7 @@ plugins { id("lighthouse.kotlin-library") }
 
 dependencies {
     api(projects.coreModel)
+    implementation(projects.httpEngine) // proxy adapter (lh.http.applyResolver)
     api(projects.coreVars)
     // Trust policy shared by every engine (trust everything / store + listed certificates).
     api(projects.coreTls)

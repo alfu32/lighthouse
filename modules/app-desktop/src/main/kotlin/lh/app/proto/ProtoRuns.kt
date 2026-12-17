@@ -122,7 +122,8 @@ class ResolveException(message: String, /** Set when resolving failed on certifi
 object ProtoRuns {
     /** Preview for the notice line: which `{{variables}}` of the protocol block are not defined. Nothing is sent. */
     fun preview(controller: AppController, tab: RequestTabModel): Prepared {
-        val draft = tab.draft
+        // a SQL request also uses the variables of its inherited connection (collection / folder Database settings)
+        val draft = if (tab.draft.protocol == "sql") runCatching { controller.effective(tab).request }.getOrDefault(tab.draft) else tab.draft
         val vars = controller.frozenVariables(tab)
         val text = runCatching { LhYaml.encode(Request.serializer(), draft.copy(scripts = Scripts(), docs = null)) }.getOrDefault("")
         val r = vars.interpolate(text)
@@ -157,7 +158,7 @@ object ProtoRuns {
         val options = RunOptions(
             environmentName = envName, vars = controller.sessionVars.runtime(), globals = controller.sessionVars.globals(), secretGlobals = controller.sessionVars.secretGlobalNames(),
             scriptsTrusted = preScripts, secretProviders = controller.secrets.providers(root),
-            tlsApp = controller.tls.appLayer(),   // app-level TLS settings must reach protocol sessions too
+            tlsApp = controller.tls.appLayer(), proxyOverrides = controller.proxy.overrides,   // app-level TLS settings must reach protocol sessions too
         )
         try {
             Runner(mapOf(protocol to capture), if (preScripts) PreRequestOnly(controller.scripts.hooks { call, outcome -> controller.sessionVars.record(rootKey, envName, call, outcome) }) else NoScriptHooks, AuthApplier(controller.oauth.runtime(controller.oauthKey(root))))

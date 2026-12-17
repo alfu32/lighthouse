@@ -39,3 +39,4 @@ kotlin.sourceSets["test"].kotlin.srcDir("../proto-ai/src/testFixtures/kotlin")
 // Fake MQTT broker and fake Socket.IO server, shared with the proto-mqtt / proto-socketio unit tests.
 kotlin.sourceSets["test"].kotlin.srcDir("../proto-mqtt/src/testFixtures/kotlin")
 kotlin.sourceSets["test"].kotlin.srcDir("../proto-socketio/src/testFixtures/kotlin")
+kotlin.sourceSets["test"].kotlin.srcDir("../core-model/src/testFixtures/kotlin") // fake HTTP/SOCKS proxies

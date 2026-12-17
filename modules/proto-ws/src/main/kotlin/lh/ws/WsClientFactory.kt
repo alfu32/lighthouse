@@ -39,7 +39,7 @@ data class WsEngineConfig(
     val tls: TlsOptions = TlsOptions(),
     /** Base trust policy (FR-TLS) for connections that carry none of their own; null = default policy plus [TlsOptions.caCertPem]. */
     val trust: lh.model.TlsPolicy? = null,
-    val proxy: ProxyOptions = ProxyOptions.System,
+    val proxy: ProxyOptions = ProxyOptions.Resolved(lh.net.ProxyContext.resolver),
     val userAgent: String = "Lighthouse/0.1",
 )
 
@@ -90,6 +90,7 @@ internal fun hostMatches(pattern: String?, host: String): Boolean {
 private fun applyProxy(b: OkHttpClient.Builder, proxy: ProxyOptions) {
     when (proxy) {
         ProxyOptions.None -> b.proxy(Proxy.NO_PROXY)
+        is ProxyOptions.Resolved -> lh.http.applyResolver(b, proxy.resolver)
         ProxyOptions.System -> b.proxySelector(ProxySelector.getDefault() ?: NoProxySelector)
         is ProxyOptions.Manual -> {
             b.proxySelector(ManualProxySelector(proxy))

@@ -10,8 +10,8 @@ import java.nio.file.Path
 sealed interface ResponseState {
     data object Idle : ResponseState
     data class Sending(val sinceMs: Long) : ResponseState
-    data class Done(val view: ResponseView, val prepared: Prepared, val tests: List<lh.report.TestCase> = emptyList(), /** What went on the wire (masked, with the unmasked twins when the runner kept them). */ val exchanges: List<lh.exec.Exchange> = emptyList()) : ResponseState
-    data class Failed(val message: String, val prepared: Prepared?, /** Set when the request failed on certificate trust: the response panel shows the trust card. */ val tls: lh.exec.TlsFailure? = null, /** Exchanges that went out before the failure; empty = the request was not sent. */ val exchanges: List<lh.exec.Exchange> = emptyList()) : ResponseState
+    data class Done(val view: ResponseView, val prepared: Prepared, val tests: List<lh.report.TestCase> = emptyList(), /** What went on the wire (masked, with the unmasked twins when the runner kept them). */ val exchanges: List<lh.exec.Exchange> = emptyList(), /** "direct" or "via HTTP proxy host:port" (no credentials). */ val via: String? = null) : ResponseState
+    data class Failed(val message: String, val prepared: Prepared?, /** Set when the request failed on certificate trust: the response panel shows the trust card. */ val tls: lh.exec.TlsFailure? = null, /** Exchanges that went out before the failure; empty = the request was not sent. */ val exchanges: List<lh.exec.Exchange> = emptyList(), val via: String? = null) : ResponseState
 }
 
 /**

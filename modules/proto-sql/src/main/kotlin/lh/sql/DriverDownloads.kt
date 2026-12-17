@@ -57,7 +57,8 @@ object DriverHttp {
             .followRedirects(false).followSslRedirects(false)
             .connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)
             .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
-        // No explicit proxy: OkHttp asks ProxySelector.getDefault(), the same as the HTTP engine's default ("system") proxy mode.
+        // Proxy: the app-wide proxy settings (Preferences > Proxy / CLI flags), including proxy authentication.
+        lh.http.applyResolver(b, lh.net.ProxyContext.resolver)
         lh.tls.OkHttpTls.apply(b, trust)
         return b.build()
     }

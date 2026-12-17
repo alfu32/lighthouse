@@ -86,6 +86,8 @@ data class RunOptions(
      * the exchanges of reports, scripts and the CLI are masked and never carry the originals.
      */
     val keepUnmaskedExchanges: Boolean = false,
+    /** Applies a collection's `proxy` block (trust and path rules). Null: collections cannot change the proxy (embedded and test runs). */
+    val proxyOverrides: lh.net.ProxyOverrideProvider? = null,
 )
 
 /** A `{{prefix:reference}}` handled by a secret provider could not be resolved (locked, ambiguous or missing). The message never contains secret values. */
@@ -429,7 +431,9 @@ class Runner(
             val o = runScripts(ScriptPhase.PRE_REQUEST, toolHookScripts, rawView, null, ScriptToolCall(id, name, argsJson))
             o?.toolResult?.let { lh.exec.ToolCallAnswer(redactor().redact(it), o.toolFailed, o.console.map { c -> redactor().redact(c) }) }
         }
-        var resolved = ResolvedRequest(sent, ctx.snapshot(), tlsPolicy, toolHook, sqlTrusted = options.sqlTrusted || options.scriptsTrusted, collectionDir = plan.collection.root.toString())
+        val proxyOutcome = plan.collection.config.proxy?.takeIf { !it.inherits }?.let { po -> options.proxyOverrides?.resolve(po, plan.collection.root, options.sqlTrusted || options.scriptsTrusted, ::i) }
+        proxyOutcome?.note?.let { log("warn", it) }
+        var resolved = ResolvedRequest(sent, ctx.snapshot(), tlsPolicy, toolHook, sqlTrusted = options.sqlTrusted || options.scriptsTrusted, collectionDir = plan.collection.root.toString(), proxy = proxyOutcome?.resolver)
         val wireUrl = finalUrl; val wireMethod = method; var wireHeaders = finalHeaders; val wireBody = resolvedBody
 
         // ---- send --------------------------------------------------------------------------------------------

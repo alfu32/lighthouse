@@ -2,6 +2,7 @@ package lh.http
 
 import okhttp3.Authenticator
 import okhttp3.Credentials
+import okhttp3.OkHttpClient
 import java.io.IOException
 import java.net.Authenticator as JavaAuthenticator
 import java.net.InetAddress
@@ -104,3 +105,28 @@ internal object SocksAuth {
         installed = true
     }
 }
+
+/**
+ * Adapts a [lh.net.ProxyResolver] to OkHttp: route selection per request, the next route on connect failure, and proxy
+ * credentials that are only ever offered to the proxy they were configured for.
+ */
+fun applyResolver(b: OkHttpClient.Builder, resolver: lh.net.ProxyResolver) {
+    val selector = lh.net.JavaProxySelector(resolver) { h, p, u, pw -> SocksAuth.register(h, p, u, pw) }
+    b.proxySelector(selector)
+    // Resolve up front so a PAC/proxy failure is a clean, readable error (an exception from ProxySelector.select makes OkHttp retry).
+    b.addInterceptor { chain ->
+        val u = chain.request().url
+        try { resolver.resolve(lh.net.ProxyTarget(u.scheme, u.host, u.port)) } catch (e: lh.net.ProxyResolutionException) {
+            throw IOException("Proxy error: ${e.message}", e)
+        }
+        chain.proceed(chain.request())
+    }
+    b.proxyAuthenticator { route, response ->
+        val addr = route?.proxy?.address() as? InetSocketAddress ?: return@proxyAuthenticator null
+        val c = selector.credentialsFor(addr.hostString, addr.port)
+        if (c == null) null else httpProxyAuthenticator(c.first, c.second).authenticate(route, response)
+    }
+}
+
+/** Routes this client through the process-wide proxy settings ([lh.net.ProxyContext]); call it on every OkHttp client we build. */
+fun OkHttpClient.Builder.viaProxyContext(): OkHttpClient.Builder = apply { applyResolver(this, lh.net.ProxyContext.resolver) }

@@ -77,17 +77,17 @@ object SqlExecutor {
                 timings = (partial?.timings ?: SqlTimings()).copy(totalMs = ms(t0)))
 
         val url = r.url.trim()
-        if (url.isEmpty()) return fail("script", "no connection: set the connection field (a JDBC URL or a {{variable}} holding one) or the variable sql.url")
+        if (url.isEmpty()) return fail("script", "no connection: set the connection field (a JDBC URL or a {{variable}} holding one), the Database tab of the folder or collection, or the variable sql.url")
         if (!url.startsWith("jdbc:", ignoreCase = true)) return fail("script", "the connection is not a JDBC URL (it must start with jdbc:): ${SqlMasking.maskUrl(url).take(80)}")
         val flavor = SqlFlavor.ofUrl(url)
         val statements = try { SqlScript.split(spec.sql, flavor) } catch (e: SqlScriptException) { return fail("script", e.message ?: "cannot split the SQL") }
         if (statements.isEmpty()) return fail("script", "the SQL is empty")
-        val max = spec.maxRows.coerceAtLeast(0)
+        val max = spec.rowLimit.coerceAtLeast(0)
 
         val values = spec.params.filter { it.enabled }.associateBy { it.name.trim().removePrefix(":").removePrefix("?") }
         for (s in statements) for (b in s.bindings) if (b !in values) return fail("script", if (b.first().isDigit()) "no value for positional parameter ?$b (add row '$b' in Parameters)" else "no value for parameter :$b (add it in Parameters)", s.index, s.line)
-        if (spec.readOnly) for (s in statements) readOnlyViolation(s)?.let { return fail("guard", it, s.index, s.line) }
-        val mode = spec.transaction.lowercase().let { if (it in setOf("commit", "rollback")) it else "autocommit" }
+        if (spec.isReadOnly) for (s in statements) readOnlyViolation(s)?.let { return fail("guard", it, s.index, s.line) }
+        val mode = spec.txMode.lowercase().let { if (it in setOf("commit", "rollback")) it else "autocommit" }
 
         if (sent != null) statements.forEach { s -> sent.append(describeSent(s, values, secrets)) }
 
@@ -106,7 +106,7 @@ object SqlExecutor {
         } catch (e: SQLException) { return fail(classifyConnect(e), connectMessage(e, url)); 
         } catch (e: Throwable) { return fail("connect", "cannot connect: ${e.message ?: e::class.simpleName}") }
         val connectMs = ms(tc0)
-        if (ctl.cancelled) { runCatching { conn.close() }; return fail(if (ctl.timedOut) "timeout" else "cancelled", if (ctl.timedOut) "timed out after ${spec.timeoutSeconds} s" else "cancelled") }
+        if (ctl.cancelled) { runCatching { conn.close() }; return fail(if (ctl.timedOut) "timeout" else "cancelled", if (ctl.timedOut) "timed out after ${spec.timeout} s" else "cancelled") }
 
         val info = try {
             val md = conn.metaData
@@ -123,7 +123,7 @@ object SqlExecutor {
         try {
             spec.catalog?.takeIf { it.isNotBlank() }?.let { runCatching { conn.catalog = it } }
             spec.schema?.takeIf { it.isNotBlank() }?.let { runCatching { conn.schema = it } }
-            if (spec.readOnly) runCatching { conn.isReadOnly = true }
+            if (spec.isReadOnly) runCatching { conn.isReadOnly = true }
             if (mode != "autocommit") conn.autoCommit = false
 
             loop@ for (s in statements) {
@@ -132,11 +132,11 @@ object SqlExecutor {
                 val warnings = ArrayList<String>()
                 var stUpdate: Long? = null; var rsCount = 0; var keys: SqlResultSet? = null
                 try {
-                    val wantKeys = s.firstKeyword == "INSERT" && !spec.readOnly
+                    val wantKeys = s.firstKeyword == "INSERT" && !spec.isReadOnly
                     val ps: PreparedStatement = if (wantKeys) try { conn.prepareStatement(s.prepared, Statement.RETURN_GENERATED_KEYS) } catch (e: SQLException) { conn.prepareStatement(s.prepared) } else conn.prepareStatement(s.prepared)
                     ctl.statement = ps
                     ps.use { st ->
-                        if (spec.timeoutSeconds > 0) runCatching { st.queryTimeout = spec.timeoutSeconds }
+                        if (spec.timeout > 0) runCatching { st.queryTimeout = spec.timeout }
                         runCatching { st.maxRows = if (max > 0) max + 1 else 0 }
                         spec.fetchSize?.takeIf { it > 0 }?.let { fs -> runCatching { st.fetchSize = fs } }
                         s.bindings.forEachIndexed { i, key -> bind(st, i + 1, values.getValue(key), flavor) }
@@ -166,7 +166,7 @@ object SqlExecutor {
                     val err = describe(e, s, ctl, spec, secrets)
                     if (firstError == null) firstError = err
                     results += SqlStatementResult(s.index, kindOf(s, rsCount, stUpdate), s.text, s.line, false, stUpdate, rsCount, ms(started), warnings.map(::mask), null, err)
-                    if (spec.stopOnError || ctl.cancelled) {
+                    if (spec.stopsOnError || ctl.cancelled) {
                         statements.drop(s.index + 1).forEach { n -> results += SqlStatementResult(n.index, kindOf(n, 0, null), n.text, n.line, ok = false, skipped = true) }
                         break@loop
                     }
@@ -188,7 +188,7 @@ object SqlExecutor {
             runCatching { conn.close() }
             ctl.connection = null
         }
-        if (ctl.cancelled && firstError == null) firstError = SqlError(if (ctl.timedOut) "timed out after ${spec.timeoutSeconds} s" else "cancelled", category = if (ctl.timedOut) "timeout" else "cancelled")
+        if (ctl.cancelled && firstError == null) firstError = SqlError(if (ctl.timedOut) "timed out after ${spec.timeout} s" else "cancelled", category = if (ctl.timedOut) "timeout" else "cancelled")
         return SqlResult(
             ok = firstError == null, connection = info.copy(url = info.url),
             timings = SqlTimings(connectMs, executeNs / 1_000_000, fetchNs / 1_000_000, ms(t0)),
@@ -307,7 +307,7 @@ object SqlExecutor {
             if (p != null && p - 1 <= s.prepared.length) line = s.line + s.prepared.take((p - 1).coerceAtLeast(0)).count { it == '\n' }
             else mysqlLine.find(msg)?.let { line = s.line + it.groupValues[1].toInt() - 1 }
         }
-        val text = when (cat) { "timeout" -> "timed out after ${spec?.timeoutSeconds ?: 0} s: $msg"; "cancelled" -> "cancelled"; else -> msg }
+        val text = when (cat) { "timeout" -> "timed out after ${spec?.timeout ?: 0} s: $msg"; "cancelled" -> "cancelled"; else -> msg }
         return SqlError(text, e.sqlState, e.errorCode.takeIf { it != 0 || e.sqlState == null }, s?.index ?: -1, line, pos, cat)
     }
 

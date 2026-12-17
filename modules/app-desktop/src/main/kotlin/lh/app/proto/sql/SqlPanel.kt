@@ -19,6 +19,9 @@ import lh.sql.SqlDrivers
 import lh.sql.SqlFlavor
 import lh.sql.SqlMasking
 import lh.sql.SqlScript
+import lh.app.vm.SqlScopes
+import lh.storage.SqlField
+import lh.storage.SqlOrigin
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Dimension
@@ -73,7 +76,7 @@ class SqlPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
     val status = JLabel("●").apply { name = "sql-status"; foreground = Themes.muted() }
     private val varsButton = JButton("{{ }}").apply { name = "sql-vars"; toolTipText = "Pick a variable that holds a JDBC URL" }
     private val helper = JButton("…").apply { name = "sql-helper"; toolTipText = "Build the JDBC URL with the connection helper" }
-    val queryEditor = editor(EditorSpot.SQL_QUERY, "sql-query", { it.sqlSpec().sql }) { r, v -> r.withSql { it.copy(sql = v, params = SqlParamSync.sync(v, it.params, SqlFlavor.ofUrl(interpolate(it.connection)))) } }
+    val queryEditor = editor(EditorSpot.SQL_QUERY, "sql-query", { it.sqlSpec().sql }) { r, v -> r.withSql { it.copy(sql = v, params = SqlParamSync.sync(v, it.params, SqlFlavor.ofUrl(interpolate(spec().connection)))) } }
     private val runSelection = JButton("Run selection").apply { name = "sql-run-selection"; toolTipText = "Run the selected text, or the statement under the caret (Ctrl+Shift+Enter)" }
     private val refreshSchema = JButton("Refresh schema").apply { name = "sql-refresh-schema"; toolTipText = "Read tables and columns from the database to complete names (connects once)" }
     val schemaLabel = JLabel(" ").apply { name = "sql-schema-status"; foreground = Themes.muted() }
@@ -82,19 +85,102 @@ class SqlPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
     private val showPassword = JCheckBox("show").apply { name = "sql-show-password" }
     private val docsEditor = editor(lh.editor.Languages.MARKDOWN, "sql-docs", { it.docs.orEmpty() }) { r, t -> r.copy(docs = t.ifBlank { null }) }
     private val renderExtras = mutableListOf<(Request) -> Unit>()
-    private val maxRows = spinner("sql-max-rows", 1000, 0, 1_000_000) { r, v -> r.withSql { it.copy(maxRows = v) } }.also { s -> render { s.value = it.sqlSpec().maxRows } }
-    private val timeout = spinner("sql-timeout", 30, 0, 86_400) { r, v -> r.withSql { it.copy(timeoutSeconds = v) } }.also { s -> render { s.value = it.sqlSpec().timeoutSeconds } }
-    private val fetchSize = spinner("sql-fetch-size", 0, 0, 1_000_000) { r, v -> r.withSql { it.copy(fetchSize = v.takeIf { n -> n > 0 }) } }.also { s -> render { s.value = it.sqlSpec().fetchSize ?: 0 } }
-    private val readOnly = check("Read-only (refuse statements that change data)", "sql-readonly", { it.sqlSpec().readOnly }) { r, v -> r.withSql { it.copy(readOnly = v) } }
-    private val stopOnError = check("Stop at the first failing statement", "sql-stop-on-error", { it.sqlSpec().stopOnError }) { r, v -> r.withSql { it.copy(stopOnError = v) } }
+    private val maxRows = spinner("sql-max-rows", 1000, 0, 1_000_000) { r, v -> r.withSql { it.copy(maxRows = v) } }.also { s -> render { s.value = spec().rowLimit } }
+    private val timeout = spinner("sql-timeout", 30, 0, 86_400) { r, v -> r.withSql { it.copy(timeoutSeconds = v) } }.also { s -> render { s.value = spec().timeout } }
+    private val fetchSize = spinner("sql-fetch-size", 0, 0, 1_000_000) { r, v -> r.withSql { it.copy(fetchSize = v) } }   // 0 is a choice too: "driver default" overrides an inherited fetch size.also { s -> render { s.value = spec().fetchSize ?: 0 } }
+    private val readOnly = check("Read-only (refuse statements that change data)", "sql-readonly", { spec().isReadOnly }) { r, v -> r.withSql { it.copy(readOnly = v) } }
+    private val stopOnError = check("Stop at the first failing statement", "sql-stop-on-error", { spec().stopsOnError }) { r, v -> r.withSql { it.copy(stopOnError = v) } }
     private val allowCode = check("Allow database features that can run code (allowCodeExecution)", "sql-allow-code", { it.sqlSpec().allowCodeExecution }) { r, v -> r.withSql { it.copy(allowCodeExecution = v) } }
-    private val transaction = combo(listOf("autocommit", "commit", "rollback"), "sql-transaction", { it.sqlSpec().transaction }, { r, v -> r.withSql { it.copy(transaction = v) } })
+    private val transaction = combo(listOf("autocommit", "commit", "rollback"), "sql-transaction", { spec().txMode }, { r, v -> r.withSql { it.copy(transaction = v) } })
     private val schemaField = text("default schema", "sql-schema", { it.sqlSpec().schema.orEmpty() }) { r, v -> r.withSql { it.copy(schema = v.ifBlank { null }) } }
     private val catalogField = text("default catalog / database", "sql-catalog", { it.sqlSpec().catalog.orEmpty() }) { r, v -> r.withSql { it.copy(catalog = v.ifBlank { null }) } }
     private val properties = keyValues(KvKind.VARIABLES, "Driver property", { it.sqlSpec().properties }) { r, rows -> r.withSql { it.copy(properties = rows) } }
 
+    /** What this request sees: its own values over the collection's and folders' Database defaults, with where each came from (null before it has a SQL block). */
+    private fun view(): SqlScopes.TabView? = SqlScopes.viewFor(controller, tab)
+    /** The request's effective spec (inherited values filled in): the status dot, Test, schema completion and the helper all use this one. */
+    private fun spec(): SqlSpec = view()?.effective?.spec ?: tab.draft.sqlSpec()
+
     private val paramModel = SqlParamTableModel({ tab.draft.sqlSpec().params }, { SqlParamSync.unused(tab.draft.sqlSpec().sql, tab.draft.sqlSpec().params, flavor()) }) { f -> edit { r -> r.withSql { it.copy(params = f(it.params)) } } }
     val paramTable = JTable(paramModel).apply { name = "sql-params"; fillsViewportHeight = true; rowHeight = 22 }
+
+    /**
+     * Inherit state of one field (FR-SQL-07): where the value comes from when the request leaves it unset, or "set here (inherited: X, from folder Orders)"
+     * when it overrides one, and a "Use inherited" button that clears the request's own value.
+     */
+    private inner class FieldState(val field: SqlField, val key: String, val own: (SqlSpec) -> Boolean, val clear: (SqlSpec) -> SqlSpec, val show: (SqlSpec) -> String) {
+        val label = JLabel(" ").apply { name = "sql-$key-origin"; foreground = Themes.muted() }
+        val button = JButton("Use inherited").apply {
+            name = "sql-$key-inherit"; isVisible = false; toolTipText = "Clear this request's value so the inherited one applies"
+            putClientProperty("JButton.buttonType", "borderless"); addActionListener { edit { r -> r.withSql(clear) } }
+        }
+        val panel = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0)).apply { isOpaque = false; add(label); add(button) }
+        var inheritedText = ""
+        fun refresh(v: SqlScopes.TabView?) {
+            val mine = own(tab.draft.sqlSpec())
+            val io = v?.inherited?.origin(field) ?: SqlOrigin.NONE
+            inheritedText = if (io.inherited && v != null) show(v.inherited.spec) else ""
+            label.text = when {
+                mine && io.inherited -> "Overridden here (inherited: $inheritedText, ${SqlScopes.originText(io)})"
+                io.inherited -> "Inherited " + SqlScopes.originText(io)
+                else -> " "
+            }
+            button.isVisible = mine && io.inherited
+            panel.isVisible = label.text.isNotBlank()
+        }
+    }
+    private fun maskedPassword(spec: SqlSpec) = SqlScopes.passwordText(spec.password)
+    private val stConnection = FieldState(SqlField.CONNECTION, "connection", { it.connection.isNotBlank() }, { it.copy(connection = "") }, { it.connection })
+    private val stUser = FieldState(SqlField.USER, "user", { it.user.isNotBlank() }, { it.copy(user = "") }, { it.user })
+    private val stPassword = FieldState(SqlField.PASSWORD, "password", { it.password.isNotBlank() }, { it.copy(password = "") }, ::maskedPassword)
+    private val stMax = FieldState(SqlField.MAX_ROWS, "max-rows", { it.maxRows != null }, { it.copy(maxRows = null) }, { it.rowLimit.toString() })
+    private val stTimeout = FieldState(SqlField.TIMEOUT, "timeout", { it.timeoutSeconds != null }, { it.copy(timeoutSeconds = null) }, { it.timeout.toString() })
+    private val stFetch = FieldState(SqlField.FETCH_SIZE, "fetch-size", { it.fetchSize != null }, { it.copy(fetchSize = null) }, { it.fetchSize.toString() })
+    private val stTx = FieldState(SqlField.TRANSACTION, "transaction", { it.transaction != null }, { it.copy(transaction = null) }, { it.txMode })
+    private val stRead = FieldState(SqlField.READ_ONLY, "readonly", { it.readOnly != null }, { it.copy(readOnly = null) }, { if (it.isReadOnly) "read-only" else "not read-only" })
+    private val stStop = FieldState(SqlField.STOP_ON_ERROR, "stop-on-error", { it.stopOnError != null }, { it.copy(stopOnError = null) }, { if (it.stopsOnError) "stop" else "continue" })
+    private val stSchema = FieldState(SqlField.SCHEMA, "schema", { it.schema != null }, { it.copy(schema = null) }, { it.schema.orEmpty() })
+    private val stCatalog = FieldState(SqlField.CATALOG, "catalog", { it.catalog != null }, { it.copy(catalog = null) }, { it.catalog.orEmpty() })
+    private val allStates = listOf(stConnection, stUser, stPassword, stMax, stTimeout, stFetch, stTx, stRead, stStop, stSchema, stCatalog)
+    /** A link-style action like the licence link of the driver download dialog: underlined text, no button chrome, hand cursor; still reachable with Tab and Space/Enter. */
+    private val openScope = JButton("Open settings").apply {
+        name = "sql-open-scope"; isVisible = false; isBorderPainted = false; isContentAreaFilled = false; margin = java.awt.Insets(0, 0, 0, 0)
+        cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+    }
+    private fun linkText(text: String) = "<html><a href=''>${text.replace("&", "&amp;").replace("<", "&lt;")}</a></html>"
+    private val inheritRow = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0)).apply { name = "sql-inherit-row"; isOpaque = false; add(stConnection.panel); add(openScope) }
+    private var openScopeTarget: SqlOrigin? = null
+    private val propertiesNote = JLabel(" ").apply { name = "sql-properties-inherited"; foreground = Themes.muted() }
+
+    override fun extraRow(): JComponent? = inheritRow
+
+    /** The collection or folder the connection, user or password comes from (the first that is inherited), for "Open ... settings". */
+    private fun refreshInherit() {
+        val v = view()
+        allStates.forEach { it.refresh(v) }
+        val inh = v?.inherited
+        val connOrigin = inh?.origin(SqlField.CONNECTION)?.takeIf { it.inherited } ?: inh?.origin(SqlField.USER)?.takeIf { it.inherited } ?: inh?.origin(SqlField.PASSWORD)?.takeIf { it.inherited }
+        openScopeTarget = connOrigin
+        openScope.isVisible = connOrigin != null
+        val linkLabel = connOrigin?.let { if (it.kind == SqlOrigin.Kind.FOLDER) "Open ${it.name.ifBlank { it.path.substringAfterLast('/') }} settings" else "Open collection settings" } ?: "Open settings"
+        openScope.text = linkText(linkLabel); openScope.accessibleContext.accessibleName = linkLabel
+        openScope.toolTipText = "Shows the Database tab where this connection is set"
+        inheritRow.isVisible = connOrigin != null || stConnection.panel.isVisible
+        val own = tab.draft.sqlSpec()
+        fun placeholder(f: JComponent, own: String, st: FieldState, default: String) {
+            val inherited = view()?.inherited
+            val o = inherited?.origin(st.field) ?: SqlOrigin.NONE
+            f.putClientProperty("JTextField.placeholderText", if (own.isBlank() && o.inherited) "${st.show(inherited!!.spec)} — ${SqlScopes.originText(o)}" else default)
+        }
+        placeholder(connection, own.connection, stConnection, "jdbc:postgresql://{{db.host}}:5432/app  or  {{db.url}}")
+        placeholder(userField, own.user, stUser, "user, or {{db.user}}")
+        placeholder(passwordField, own.password, stPassword, "")
+        placeholder(schemaField, own.schema.orEmpty(), stSchema, "default schema")
+        placeholder(catalogField, own.catalog.orEmpty(), stCatalog, "default catalog / database")
+        connection.toolTipText = if (own.connection.isBlank() && stConnection.inheritedText.isNotBlank()) "<html>Inherited: " + SqlMasking.maskUrl(interpolate(stConnection.inheritedText)).replace("&", "&amp;").replace("<", "&lt;") + "</html>" else null
+        val inheritedProps = inh?.propertyOrigins?.filter { it.value.inherited }.orEmpty()
+        propertiesNote.text = if (inheritedProps.isEmpty()) " " else "Inherited driver properties: " + inheritedProps.keys.joinToString(", ") { k -> "$k (${SqlScopes.originText(inheritedProps.getValue(k))})" }
+    }
 
     override val addressField: JComponent get() = connection
     override fun addressBar() = listOf<Pair<JComponent, Double>>(status to 0.0, connection to 1.0, varsButton to 0.0, helper to 0.0, sendButton to 0.0)
@@ -103,11 +189,11 @@ class SqlPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
     private fun spinner(name: String, v: Int, min: Int, max: Int, set: (Request, Int) -> Request): JSpinner =
         JSpinner(SpinnerNumberModel(v, min, max, 1)).apply { this.name = name; addChangeListener { edit { r -> set(r, value as Int) } }; (editor as? JSpinner.DefaultEditor)?.textField?.columns = 7 }
 
-    private fun flavor(): SqlFlavor = SqlFlavor.ofUrl(interpolate(tab.draft.sqlSpec().connection))
+    private fun flavor(): SqlFlavor = SqlFlavor.ofUrl(interpolate(spec().connection))
 
     init {
         queryEditor.onCompletionRequested = { req ->
-            val url = interpolate(tab.draft.sqlSpec().connection)
+            val url = interpolate(spec().connection)
             SqlCompletions.complete(req.fullText, req.cursorOffset, SqlSchemaCache.get(url))
         }
         val toolbar = row(runSelection, refreshSchema, schemaLabel)
@@ -123,7 +209,8 @@ class SqlPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
                 add(JLabel(label), java.awt.GridBagConstraints().apply { gridx = 0; gridy = y; anchor = java.awt.GridBagConstraints.WEST; insets = java.awt.Insets(6, 8, 6, 8) })
                 add(c, java.awt.GridBagConstraints().apply { gridx = 1; gridy = y; weightx = 1.0; fill = java.awt.GridBagConstraints.HORIZONTAL; insets = java.awt.Insets(6, 0, 6, 8) })
             }
-            line(0, "User", userField); line(1, "Password", JPanel(BorderLayout(6, 0)).apply { add(passwordField, BorderLayout.CENTER); add(showPassword, BorderLayout.EAST) })
+            line(0, "User", JPanel(BorderLayout(6, 0)).apply { add(userField, BorderLayout.CENTER); add(stUser.panel, BorderLayout.EAST) })
+            line(1, "Password", JPanel(BorderLayout(6, 0)).apply { add(passwordField, BorderLayout.CENTER); add(JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0)).apply { isOpaque = false; add(showPassword); add(stPassword.panel) }, BorderLayout.EAST) })
             add(JLabel("<html>Credentials stay out of the URL. A password written here is saved in the request file: use a secret variable such as <code>{{db.password}}</code>.</html>").apply { foreground = Themes.muted() },
                 java.awt.GridBagConstraints().apply { gridx = 1; gridy = 2; anchor = java.awt.GridBagConstraints.WEST; insets = java.awt.Insets(0, 0, 0, 8) })
             add(javax.swing.Box.createVerticalGlue(), java.awt.GridBagConstraints().apply { gridy = 3; weighty = 1.0 })
@@ -131,16 +218,17 @@ class SqlPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
         tabs.addTab("Options", JPanel(BorderLayout()).apply {
             add(JPanel(java.awt.GridBagLayout()).apply {
                 var y = 0
-                fun line(label: String, c: JComponent) {
+                fun line(label: String, c: JComponent, st: FieldState? = null) {
                     add(JLabel(label), java.awt.GridBagConstraints().apply { gridx = 0; gridy = y; anchor = java.awt.GridBagConstraints.WEST; insets = java.awt.Insets(4, 8, 4, 8) })
-                    add(c, java.awt.GridBagConstraints().apply { gridx = 1; gridy = y; anchor = java.awt.GridBagConstraints.WEST; weightx = 1.0; insets = java.awt.Insets(4, 0, 4, 8) }); y++
+                    add(JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0)).apply { isOpaque = false; add(c); st?.let { add(it.panel) } },
+                        java.awt.GridBagConstraints().apply { gridx = 1; gridy = y; anchor = java.awt.GridBagConstraints.WEST; weightx = 1.0; insets = java.awt.Insets(4, 0, 4, 8) }); y++
                 }
-                line("Max rows (0 = no limit)", maxRows); line("Timeout seconds (0 = none)", timeout); line("Fetch size (0 = driver default)", fetchSize)
-                line("Transaction", transaction); line("Schema", schemaField); line("Catalog", catalogField); line("", readOnly); line("", stopOnError); line("", allowCode)
+                line("Max rows (0 = no limit)", maxRows, stMax); line("Timeout seconds (0 = none)", timeout, stTimeout); line("Fetch size (0 = driver default)", fetchSize, stFetch)
+                line("Transaction", transaction, stTx); line("Schema", schemaField, stSchema); line("Catalog", catalogField, stCatalog); line("", readOnly, stRead); line("", stopOnError, stStop); line("", allowCode)
                 line("", JLabel("<html><b>Warning:</b> URL settings such as H2 INIT, CREATE ALIAS, driver class-name properties and SQLite load_extension<br>run code inside Lighthouse. They only work in a trusted collection with this box ticked. Leave it off unless you wrote the request.</html>").apply { foreground = Color(0xbf8700) })
                 schemaField.preferredSize = Dimension(240, schemaField.preferredSize.height); catalogField.preferredSize = Dimension(240, catalogField.preferredSize.height)
             }, BorderLayout.NORTH)
-            add(JPanel(BorderLayout()).apply { border = BorderFactory.createTitledBorder("Driver properties (merged over the URL's; values may use {{variables}})"); add(properties, BorderLayout.CENTER) }, BorderLayout.CENTER)
+            add(JPanel(BorderLayout()).apply { border = BorderFactory.createTitledBorder("Driver properties (merged over the URL's and over the inherited ones; values may use {{variables}})"); add(propertiesNote, BorderLayout.NORTH); add(properties, BorderLayout.CENTER) }, BorderLayout.CENTER)
         })
         addCommonTabs(auth = false, tls = false)
         tabs.addTab("Docs", docsEditor)
@@ -153,6 +241,7 @@ class SqlPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
         })
         showPassword.addActionListener { passwordField.echoChar = if (showPassword.isSelected) 0.toChar() else '•' }
         helper.addActionListener { openHelper() }
+        openScope.addActionListener { openScopeTarget?.let { o -> tab.collectionRoot?.let { root -> SqlScopes.openSettings(controller, root, o) } } }
         varsButton.addActionListener { variableMenu().show(varsButton, 0, varsButton.height) }
         runSelection.addActionListener { runSelected() }
         refreshSchema.addActionListener { loadSchema() }
@@ -170,20 +259,21 @@ class SqlPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
         val pw = r.sqlSpec().password
         if (String(passwordField.password) != pw) passwordField.text = pw
         renderExtras.forEach { it(r) }
+        refreshInherit()
         paramModel.changed()
         updateStatus()
     }
 
     override fun notice(): String? {
-        val spec = tab.draft.sqlSpec()
-        if (spec.sql.isBlank()) return null
-        val url = interpolate(spec.connection)
+        val sp = spec()
+        if (sp.sql.isBlank()) return null
+        val url = interpolate(sp.connection)
         if (url.isNotBlank() && !url.contains("{{") && !url.startsWith("jdbc:", true)) return "The connection must be a JDBC URL starting with jdbc:"
-        return runCatching { SqlScript.split(spec.sql, SqlFlavor.ofUrl(url)); null }.getOrElse { it.message }
+        return runCatching { SqlScript.split(sp.sql, SqlFlavor.ofUrl(url)); null }.getOrElse { it.message }
     }
 
     private fun updateStatus() {
-        val url = interpolate(tab.draft.sqlSpec().connection).trim()
+        val url = interpolate(spec().connection).trim()
         val d = lh.sql.SqlDialects.forUrl(url)
         val (color, tip) = when {
             url.isEmpty() -> Themes.muted() to "No connection yet"
@@ -207,18 +297,18 @@ class SqlPanel(controller: AppController, tab: RequestTabModel, onSave: () -> Un
 
     fun openHelper() {
         val owner = SwingUtilities.getWindowAncestor(this) as? java.awt.Frame
-        val s = tab.draft.sqlSpec()
+        val s = spec()
         JdbcUrlDialog.open(owner, controller, tab, interpolate(s.connection).takeIf { it.startsWith("jdbc:", true) }.orEmpty(), interpolate(s.user))
     }
 
     private fun loadSchema() {
-        val s = tab.draft.sqlSpec()
+        val s = spec()
         val url = interpolate(s.connection).trim()
         if (!url.startsWith("jdbc:", true)) { schemaLabel.text = "Set a JDBC connection first"; return }
         refreshSchema.isEnabled = false; schemaLabel.text = "Reading schema…"; schemaLabel.foreground = Themes.muted()
         val user = interpolate(s.user); val pw = interpolate(s.password)
         val root = tab.collectionRoot
-        val ctx = lh.sql.SqlSafety.Context(root == null || controller.isTrusted(root), s.allowCodeExecution, root)
+        val ctx = lh.sql.SqlSafety.Context(root == null || controller.isTrusted(root), tab.draft.sqlSpec().allowCodeExecution, root)
         Thread({
             val r = runCatching { SqlSchemaCache.load(url, user, pw, ctx) }
             SwingUtilities.invokeLater {

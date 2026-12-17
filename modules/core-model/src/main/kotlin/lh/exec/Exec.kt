@@ -15,6 +15,8 @@ data class ResolvedRequest(
     val sqlTrusted: Boolean = false,
     /** Folder of the collection the request belongs to (null: none). */
     val collectionDir: String? = null,
+    /** Proxy decision for this request when its (trusted) collection overrides the app setting; null = the app-wide setting. */
+    val proxy: lh.net.ProxyResolver? = null,
 )
 
 /** Answers a tool call of an `ai` conversation: null = no answer. [console] lines of the script are forwarded to the log. */

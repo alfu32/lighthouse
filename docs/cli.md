@@ -47,6 +47,8 @@ Exit codes: `0` success, `1` failed assertions or request errors, `2` usage or r
     - [`lh sql driver list`](#lh-sql-driver-list)
     - [`lh sql driver install`](#lh-sql-driver-install)
     - [`lh sql driver remove`](#lh-sql-driver-remove)
+- [`lh proxy`](#lh-proxy)
+  - [`lh proxy test`](#lh-proxy-test)
 
 ## `lh`
 
@@ -54,6 +56,22 @@ Exit codes: `0` success, `1` failed assertions or request errors, `2` usage or r
 Usage: lh [<options>] <command> [<args>]...
 
   Lighthouse: API client, test runner and mock server
+
+Proxy options:
+  --proxy=<text>           proxy server URL: http://, socks5:// (local DNS), socks5h:// (proxy resolves
+                           names), socks4:// or socks4a://, optionally user:pass@host:port. A password in the
+                           URL is visible to other users in the process list: prefer --proxy-user-env or
+                           LH_PROXY_USER/LH_PROXY_PASSWORD (also LH_PROXY)
+  --no-proxy=<text>        comma separated hosts that bypass the proxy: example.com, .example.com,
+                           *.example.com, 10.0.0.0/8, <local>, localhost, host:port, * (also LH_NO_PROXY; in
+                           system mode NO_PROXY)
+  --proxy-pac=<text>       proxy auto-config script: http(s) URL (fetched without a proxy) or a local file
+                           (also LH_PROXY_PAC)
+  --proxy-mode=<text>      none, system, manual or pac. Default: manual with --proxy, pac with --proxy-pac,
+                           else system = HTTPS_PROXY/HTTP_PROXY/ALL_PROXY/NO_PROXY and the OS settings (also
+                           LH_PROXY_MODE)
+  --proxy-user-env=<name>  name of an environment variable holding user:password for the proxy (more private
+                           than a password in the URL)
 
 Options:
   -h, --help  Show this message and exit
@@ -65,13 +83,16 @@ Commands:
   version  Print the version
   import   Import a Postman, Insomnia, Bruno, OpenAPI 3, WSDL, HAR or cURL file into a new Lighthouse
            collection
-  export   Export a collection as Insomnia v4, Postman v2.1, Bruno, cURL commands or HAR 1.2
+  export   Export a collection as Insomnia v4, Postman v2.1, Bruno, cURL commands, HAR 1.2 or an SQL script
+           (its SQL requests only)
   mock     Run and manage mock servers (*.mock.yaml, saved examples, OpenAPI) and the mock OAuth/OIDC provider
   gen      Generate code: request snippets, the OAuth definition, client and server projects
   tls      Inspect server certificates and manage the certificates Lighthouse trusts
   net      Negotiation sessions over TCP/TLS/UDP: the well-known protocol library.
   sql      SQL over JDBC: build a connection URL, test a connection, list databases and drivers (requests run
            with `lh run`).
+  proxy    Proxy diagnostics. Proxy settings come from the proxy options, LH_PROXY* variables and the system
+           (HTTPS_PROXY/HTTP_PROXY/ALL_PROXY/NO_PROXY); see docs/proxy.md
 ```
 
 ## `lh run`
@@ -81,6 +102,22 @@ Usage: lh run [<options>] <collection>
 
   Run a collection headlessly. Exit codes: 0 pass, 1 test/request failures, 2 runtime or usage error, 3
   configuration error.
+
+Proxy options:
+  --proxy=<text>           proxy server URL: http://, socks5:// (local DNS), socks5h:// (proxy resolves
+                           names), socks4:// or socks4a://, optionally user:pass@host:port. A password in the
+                           URL is visible to other users in the process list: prefer --proxy-user-env or
+                           LH_PROXY_USER/LH_PROXY_PASSWORD (also LH_PROXY)
+  --no-proxy=<text>        comma separated hosts that bypass the proxy: example.com, .example.com,
+                           *.example.com, 10.0.0.0/8, <local>, localhost, host:port, * (also LH_NO_PROXY; in
+                           system mode NO_PROXY)
+  --proxy-pac=<text>       proxy auto-config script: http(s) URL (fetched without a proxy) or a local file
+                           (also LH_PROXY_PAC)
+  --proxy-mode=<text>      none, system, manual or pac. Default: manual with --proxy, pac with --proxy-pac,
+                           else system = HTTPS_PROXY/HTTP_PROXY/ALL_PROXY/NO_PROXY and the OS settings (also
+                           LH_PROXY_MODE)
+  --proxy-user-env=<name>  name of an environment variable holding user:password for the proxy (more private
+                           than a password in the URL)
 
 Options:
   -e, --env=<text>                environment name
@@ -200,17 +237,18 @@ Options:
 ```text
 Usage: lh export [<options>] <collection>
 
-  Export a collection as Insomnia v4, Postman v2.1, Bruno, cURL commands or HAR 1.2
+  Export a collection as Insomnia v4, Postman v2.1, Bruno, cURL commands, HAR 1.2 or an SQL script (its SQL
+  requests only)
 
 Options:
-  --format=(insomnia|postman|bruno|curl|har)  target format
-  -o, --out=<path>                            output file (a folder for bruno); standard output when omitted
-  -e, --env=<text>                            HAR: resolve {{variables}} with this environment (otherwise they
-                                              are left as written)
-  --include-secrets                           HAR: also write literal secrets (auth credentials,
-                                              Authorization/Cookie headers, secret variables); left out by
-                                              default
-  -h, --help                                  Show this message and exit
+  --format=(insomnia|postman|bruno|curl|har|sql)
+                     target format
+  -o, --out=<path>   output file (a folder for bruno); standard output when omitted
+  --folder=<text>    sql: export only the SQL requests of this folder (path inside the collection)
+  -e, --env=<text>   HAR: resolve {{variables}} with this environment (otherwise they are left as written)
+  --include-secrets  HAR: also write literal secrets (auth credentials, Authorization/Cookie headers, secret
+                     variables); left out by default
+  -h, --help         Show this message and exit
 
 Arguments:
   <collection>  collection folder
@@ -861,4 +899,52 @@ Options:
 
 Arguments:
   <database>  database id or alias
+```
+
+## `lh proxy`
+
+```text
+Usage: lh proxy [<options>] <command> [<args>]...
+
+  Proxy diagnostics. Proxy settings come from the proxy options, LH_PROXY* variables and the system
+  (HTTPS_PROXY/HTTP_PROXY/ALL_PROXY/NO_PROXY); see docs/proxy.md
+
+Options:
+  -h, --help  Show this message and exit
+
+Commands:
+  test  Show which proxy would be used for a URL and try to connect through it (TCP, plus a TLS handshake for
+        https). Exit 0 when the connection works.
+```
+
+## `lh proxy test`
+
+```text
+Usage: lh proxy test [<options>] <url>
+
+  Show which proxy would be used for a URL and try to connect through it (TCP, plus a TLS handshake for
+  https). Exit 0 when the connection works.
+
+Proxy options:
+  --proxy=<text>           proxy server URL: http://, socks5:// (local DNS), socks5h:// (proxy resolves
+                           names), socks4:// or socks4a://, optionally user:pass@host:port. A password in the
+                           URL is visible to other users in the process list: prefer --proxy-user-env or
+                           LH_PROXY_USER/LH_PROXY_PASSWORD (also LH_PROXY)
+  --no-proxy=<text>        comma separated hosts that bypass the proxy: example.com, .example.com,
+                           *.example.com, 10.0.0.0/8, <local>, localhost, host:port, * (also LH_NO_PROXY; in
+                           system mode NO_PROXY)
+  --proxy-pac=<text>       proxy auto-config script: http(s) URL (fetched without a proxy) or a local file
+                           (also LH_PROXY_PAC)
+  --proxy-mode=<text>      none, system, manual or pac. Default: manual with --proxy, pac with --proxy-pac,
+                           else system = HTTPS_PROXY/HTTP_PROXY/ALL_PROXY/NO_PROXY and the OS settings (also
+                           LH_PROXY_MODE)
+  --proxy-user-env=<name>  name of an environment variable holding user:password for the proxy (more private
+                           than a password in the URL)
+
+Options:
+  --timeout=<int>  milliseconds
+  -h, --help       Show this message and exit
+
+Arguments:
+  <url>  e.g. https://api.example.com
 ```

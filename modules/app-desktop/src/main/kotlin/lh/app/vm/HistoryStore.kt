@@ -161,10 +161,11 @@ class HistoryStore(
 
     // ---- recording ------------------------------------------------------------------------------------------
 
-    fun record(request: Request, status: Int?, durationMs: Long?, collection: String? = null) {
+    /** [address] overrides the shown address (a SQL request that inherits its connection shows the inherited one). */
+    fun record(request: Request, status: Int?, durationMs: Long?, collection: String? = null, address: String? = null) {
         val root = collection?.let { runCatching { norm(Path.of(it)) }.getOrNull() }
         if (root != null && synchronized(lock) { root !in perRoot } && Files.isRegularFile(root.resolve(Layout.COLLECTION_FILE))) attach(root)
-        val e = HistoryEntry(clock(), lh.app.proto.Protocols.badge(request), lh.app.proto.Protocols.address(request), status, durationMs, request, root?.toString() ?: collection)
+        val e = HistoryEntry(clock(), lh.app.proto.Protocols.badge(request), address ?: lh.app.proto.Protocols.address(request), status, durationMs, request, root?.toString() ?: collection)
         synchronized(lock) {
             val list = root?.let { perRoot[it] }
             if (root != null && list != null) {

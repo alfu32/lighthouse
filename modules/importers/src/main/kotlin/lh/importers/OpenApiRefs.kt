@@ -146,7 +146,8 @@ internal class RefBundler(private val options: OpenApiOptions, private val d: Di
             if (totalBytes > maxTotalBytes) throw java.io.IOException("referenced files exceed ${maxTotalBytes / 1024 / 1024} MiB in total")
             return Files.readString(t.path)
         }
-        val client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(10)).build()
+        lh.net.ProxyContext.requireHttpProxySupport(t.uri!!.toString())
+        val client = lh.net.ProxyContext.configure(HttpClient.newBuilder()).followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(10)).build()
         client.use {
             val r = it.send(HttpRequest.newBuilder(t.uri!!).timeout(Duration.ofSeconds(20)).header("Accept", "application/json, application/yaml, */*").GET().build(), HttpResponse.BodyHandlers.ofInputStream())
             r.body().use { body ->

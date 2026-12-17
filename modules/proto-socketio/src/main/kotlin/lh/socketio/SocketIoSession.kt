@@ -27,6 +27,7 @@ import lh.tls.OkHttpTls
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import lh.http.viaProxyContext
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
@@ -84,7 +85,7 @@ class SocketIoSession(val spec: SocketIoSpec, private val tls: TlsPolicy = TlsPo
 
     private val namespace = spec.namespace.trim().let { if (it.isEmpty()) "/" else if (it.startsWith("/")) it else "/$it" }
     private val client: OkHttpClient by lazy {
-        OkHttpTls.apply(OkHttpClient.Builder(), tls)
+        OkHttpTls.apply(OkHttpClient.Builder().viaProxyContext(), tls)
             .connectTimeout(spec.connectTimeoutMs.coerceAtLeast(1), TimeUnit.MILLISECONDS).readTimeout(0, TimeUnit.MILLISECONDS)
             .protocols(listOf(Protocol.HTTP_1_1)).retryOnConnectionFailure(false).build()
     }

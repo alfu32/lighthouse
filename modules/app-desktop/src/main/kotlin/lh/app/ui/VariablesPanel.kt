@@ -354,7 +354,7 @@ class VariablesPanel(private val controller: AppController, val manager: Variabl
         resolvedModel.set(rows)
         selectedName?.let { n -> rows.indexOfFirst { it.name == n }.takeIf { it >= 0 }?.let { resolvedTable.setRowSelectionInterval(it, it) } }
         val unresolved = manager.unresolvedUsed()
-        unresolvedLabel.text = if (unresolved.isEmpty()) " " else "Used by this request but defined nowhere: " + unresolved.sorted().joinToString(", ")
+        unresolvedLabel.text = if (unresolved.isEmpty()) " " else (if (manager.context.tab == null) "Used by the Database settings here but defined nowhere: " else "Used by this request but defined nowhere: ") + unresolved.sorted().joinToString(", ")
         showShadows()
     }
 

@@ -212,7 +212,7 @@ class AiEngine(private val clientFactory: ((ResolvedRequest) -> OkHttpClient)? =
 
         fun defaultClient(tls: TlsPolicy?): OkHttpClient {
             val ctx = TlsTrust.cached(tls ?: TlsPolicy.DEFAULT)
-            return OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS)
+            return OkHttpClient.Builder().also { lh.http.applyResolver(it, lh.net.ProxyContext.resolver) }.connectTimeout(30, TimeUnit.SECONDS)
                 .sslSocketFactory(ctx.socketFactory, ctx.trustManager).hostnameVerifier(ctx.hostnameVerifier)
                 .retryOnConnectionFailure(false).build()
         }

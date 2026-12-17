@@ -67,6 +67,8 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
     init { model.certFiles = controller.tls.lists }
     private val scopeVars = lh.app.vm.ScopeVariables(controller, model)
     private var frozenVars: lh.vars.ResolvedVariables = scopeVars.context().freeze()
+    /** Connection and option defaults for the SQL requests below (the "Database" tab, FR-SQL-07). */
+    val database = DatabaseScopeEditor(controller, model, { frozenVars }, { model.draft.sql })
 
     init {
         val isCollection = model.isCollection
@@ -83,7 +85,9 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
         tabs.addTab("Auth", auth)
         tabs.addTab("Scripts", JTabbedPane(JTabbedPane.BOTTOM).apply { addTab("Pre-request", preEditor); addTab("Post-response", postEditor); addTab("Tests", testsEditor) })
         tabs.addTab("Variables", vars)
+        tabs.addTab("Database", database)
         tabs.addTab("TLS", tls)
+        if (isCollection) tabs.addTab("Proxy", ProxyScopeEditor(controller, model))
         tabs.addTab("Docs", docs)
         add(tabs, BorderLayout.CENTER)
         add(JPanel(BorderLayout()).apply { border = BorderFactory.createEmptyBorder(6, 0, 0, 0); add(errorLabel, BorderLayout.CENTER) }, BorderLayout.SOUTH)
@@ -94,6 +98,9 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
             RequireUi.attach(ed, { lh.app.vm.RequireSupport(model.root, "/" + model.folderPath.trim('/'), controller.globalScriptsDir) }, { f -> RequireUi.openFile(controller, f, model.root) })
         }
         model.state.collectOnEdt(controller.scope) { s -> render(s) }
+        model.section.collectOnEdt(controller.scope) { name ->
+            if (name != null) { (0 until tabs.tabCount).firstOrNull { tabs.getTitleAt(it).startsWith(name) }?.let { tabs.selectedIndex = it }; model.section.value = null }
+        }
     }
 
     /**
@@ -106,7 +113,7 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
         support.inspector = lh.app.vm.VariableInspector(controller, lh.app.vm.VarSite.OfScope(model.root, model.folderPath.ifEmpty { null }, model))
         VariableUi.attach(this, support)
         setVariableSupport(support.hook, support.hover)
-        fun refresh() { frozenVars = scopeVars.context().freeze(); repaint() }
+        fun refresh() { frozenVars = scopeVars.context().freeze(); database.refresh(); repaint() }
         model.state.collectOnEdt(controller.scope) { refresh() }
         controller.workspace.activeEnvironments.collectOnEdt(controller.scope) { refresh() }
         controller.variablesVersion.collectOnEdt(controller.scope) { refresh(); VariableUi.refreshAll() }
@@ -153,6 +160,7 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
         postEditor.onTextChanged = { t -> edit { it.copy(scripts = it.scripts.copy(post = t.ifBlank { null })) } }
         testsEditor.onTextChanged = { t -> edit { it.copy(scripts = it.scripts.copy(tests = t.ifBlank { null })) } }
         vars.onChange = { rows -> edit { it.copy(vars = rows) } }
+        database.onChange = { d -> edit { it.copy(sql = d) } }
         docs.onTextChanged = { t -> edit { it.copy(docs = t) } }
 
         saveButton.addActionListener { save() }
@@ -163,6 +171,7 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
     fun setVariableSupport(hook: VariableHook?, hover: ((HoverRequest) -> HoverInfo?)?) {
         headers.setVariableSupport(hook, hover)
         vars.setVariableSupport(hook, hover)
+        database.setVariableSupport(hook, hover)
         listOf(preEditor, postEditor, testsEditor).forEach { it.setVariableHook(hook); it.onHoverInfoRequested = hover }
     }
 
@@ -202,6 +211,7 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
             if (postEditor.getText() != d.scripts.post.orEmpty()) postEditor.setText(d.scripts.post.orEmpty())
             if (testsEditor.getText() != d.scripts.tests.orEmpty()) testsEditor.setText(d.scripts.tests.orEmpty())
             vars.setRows(d.vars)
+            database.show(d.sql)
             if (docs.getText() != d.docs) docs.setText(d.docs)
             tls.show(d.tls)
 
@@ -214,6 +224,7 @@ class ScopeSettingsPanel(private val controller: AppController, val model: Scope
             tabs.setTitleAt(idx("Auth"), if (d.auth !is lh.model.AuthSpec.Inherit) "Auth ●" else "Auth")
             tabs.setTitleAt(idx("Scripts"), mark("Scripts", listOfNotNull(d.scripts.pre, d.scripts.post, d.scripts.tests).count { it.isNotBlank() }))
             tabs.setTitleAt(idx("Variables"), mark("Variables", d.vars.size))
+            tabs.setTitleAt(idx("Database"), if (d.sql?.isEmpty == false) "Database ●" else "Database")
             tabs.setTitleAt(idx("TLS"), if (d.tls?.isEmpty() == false) "TLS ●" else "TLS")
             tabs.setTitleAt(idx("Docs"), if (d.docs.isNotBlank()) "Docs ●" else "Docs")
         } finally { updating = false }

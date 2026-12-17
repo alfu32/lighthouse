@@ -10,7 +10,7 @@ rootProject.name = "lighthouse"
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 val modules = listOf(
-    "core-model", "core-tls", "core-vars", "storage", "native-bridge", "script-quickjs",
+    "core-model", "core-net", "core-tls", "core-vars", "storage", "native-bridge", "script-quickjs",
     "http-engine", "runner", "importers", "mock-engine", "cli",
     "core-auth", "reporters", "lh-editor", "app-desktop", "secrets-keepass",
     "proto-graphql", "proto-grpc", "proto-ws", "proto-sse", "proto-net", "net-session", "proto-socketio", "proto-soap", "proto-mqtt", "proto-mcp", "proto-ai", "proto-sql", "mock-idp", "codegen", "git", "e2e", "distribution",

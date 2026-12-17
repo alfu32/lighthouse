@@ -49,6 +49,16 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
     private val consoleArea = JTextArea().apply { isEditable = false; font = Themes.monospace(12) }
     private val errorArea = JTextArea().apply { isEditable = false; lineWrap = true; wrapStyleWord = true; font = Themes.monospace(12); foreground = Color(0xcf222e) }
     private val noticeLabel = JLabel(" ").apply { foreground = Color(0x9a6700) }
+    private val proxyText = JLabel(" ").apply { name = "proxy-failure"; foreground = Color(0xcf222e) }
+    /** Shown above a failure that came from the proxy rather than the origin (407, refused tunnel, PAC error). */
+    private val proxyBanner = JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply {
+        isVisible = false; name = "proxy-failure-banner"
+        add(proxyText)
+        add(javax.swing.JButton("Open Proxy settings").apply {
+            name = "proxy-failure-open"
+            addActionListener { PreferencesDialog.open(javax.swing.SwingUtilities.getWindowAncestor(this@ResponsePanel) as? java.awt.Frame, controller, "Proxy") }
+        })
+    }
     private val tabs = JTabbedPane()
     /** What went on the wire for a response, and for a failure when the request did go out. */
     val sentRequest = SentRequestPanel()
@@ -67,7 +77,7 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
             add(JLabel("Sending…", JLabel.CENTER), BorderLayout.CENTER)
         }, "sending")
         cards.add(JPanel(BorderLayout()).apply {
-            add(noticeLabel, BorderLayout.NORTH)
+            add(javax.swing.Box.createVerticalBox().apply { add(noticeLabel); add(proxyBanner) }, BorderLayout.NORTH)
             add(javax.swing.JSplitPane(javax.swing.JSplitPane.VERTICAL_SPLIT, JScrollPane(errorArea), sentOnFailure).apply { resizeWeight = 0.25; name = "failed-split" }, BorderLayout.CENTER)
         }, "failed")
         cards.add(JPanel(BorderLayout()).apply { add(tlsHost, BorderLayout.CENTER) }, "tls")
@@ -105,9 +115,12 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
             is ResponseState.Failed -> {
                 statusLabel.text = "Error"; statusLabel.foreground = Themes.statusColor(500); metaLabel.text = " "; truncatedLabel.text = " "
                 errorArea.text = state.message
+                val pf = lh.netcfg.ProxyFailure.classify(state.message)
+                proxyBanner.isVisible = pf != null
+                proxyText.text = pf?.let { "Proxy: " + it.text } ?: " "
                 // HTTP requests say whether they left: the sent exchange, or why they did not
                 val httpLike = tab.draft.protocol in setOf("http", "graphql", "soap")
-                sentOnFailure.show(if (httpLike) state.exchanges else emptyList(), state.message)
+                sentOnFailure.show(if (httpLike) state.exchanges else emptyList(), state.message, state.via)
                 sentOnFailure.isVisible = httpLike
                 noticeLabel.text = state.prepared?.let { p -> (p.unresolved.takeIf { it.isNotEmpty() }?.let { "Unresolved variables: ${it.joinToString()}   " } ?: "") + p.warnings.joinToString("   ") } ?: " "
                 val tls = state.tls?.takeIf { state !== tlsDismissed }
@@ -151,7 +164,7 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
                 tabs.setTitleAt(1, "Headers (${v.headersOnly.size})")
                 tabs.setTitleAt(2, "Cookies (${v.cookies.size})")
                 if (fresh) bodyViewer.show(BodyContent.of(v))
-                sentRequest.show(state.exchanges)
+                sentRequest.show(state.exchanges, null, state.via)
                 val sentIndex = tabs.indexOfComponent(sentRequest)
                 tabs.setEnabledAt(sentIndex, state.exchanges.isNotEmpty())
                 tabs.setToolTipTextAt(sentIndex, if (state.exchanges.isEmpty()) "This protocol does not report a wire-level HTTP exchange" else "The request as it went on the wire")

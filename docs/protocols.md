@@ -43,6 +43,7 @@ my-collection/
 - **TLS certificates.** Whether a server's certificate is trusted is decided the same way for every protocol, from the
   `tls` settings of your user settings, the collection, the folder and the request, plus `lh run --insecure` / `--cacert`.
   A failed check says why and how to fix it (`lh tls trust HOST`). See [tls.md](tls.md).
+- **Proxy.** Outgoing connections can go through a proxy (system, HTTP, SOCKS, PAC); one table says which protocol is proxied how. See [proxy.md](proxy.md).
 - **File paths** (`protoFiles`, `importPaths`, `caCertFile`, `clientCertFile`, `clientKeyFile`, `tls.caCertPem`) are
   relative to the **collection folder**, not to where you start `lh`. Absolute paths are kept as they are.
 

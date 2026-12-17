@@ -13,7 +13,7 @@ An API client IDE in Kotlin: collections as local files in Git, scripts on Quick
 - **Script libraries:** shared `*.js` modules in `_scripts/` of any folder or collection and a global `scripts/` folder, found by `require('lib/x')` (innermost first; `global:`, `collection:`, `folder:` prefixes), with `require` completion, go to file and diagnostics in every script editor and `lh run --scripts DIR` for headless runs. See [docs/scripts.md](docs/scripts.md).
 - **Downloads and release notes:** see [Releases](../../releases).
 
-Documentation is under [`docs/`](docs): [CLI](docs/cli.md), [protocols](docs/protocols.md), [TLS trust](docs/tls.md), [auth](docs/auth.md), [variables, scopes and precedence](docs/variables.md), [script libraries](docs/scripts.md), [SQL requests](docs/sql.md), [mocks](docs/mock.md), [code generation](docs/codegen.md), [editor keyboard shortcuts](docs/editor-keys.md), [editor languages and folding](docs/editor-languages.md), [negotiation sessions](docs/negotiation.md), [AI and MCP](docs/ai-mcp.md), [packaging](docs/packaging.md).
+Documentation is under [`docs/`](docs): [CLI](docs/cli.md), [protocols](docs/protocols.md), [TLS trust](docs/tls.md), [proxy](docs/proxy.md), [auth](docs/auth.md), [variables, scopes and precedence](docs/variables.md), [script libraries](docs/scripts.md), [SQL requests](docs/sql.md), [mocks](docs/mock.md), [code generation](docs/codegen.md), [editor keyboard shortcuts](docs/editor-keys.md), [editor languages and folding](docs/editor-languages.md), [negotiation sessions](docs/negotiation.md), [AI and MCP](docs/ai-mcp.md), [packaging](docs/packaging.md).
 
 ## Icon
 

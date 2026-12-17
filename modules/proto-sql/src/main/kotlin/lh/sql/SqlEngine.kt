@@ -47,12 +47,12 @@ class SqlEngine : ProtocolEngine {
         val sentText = StringBuilder()
         val ctl = SqlControl()
         val deferred = scope.async { SqlExecutor.run(run, ctl, sentText) }
-        val limitMs = if (spec.timeoutSeconds > 0) spec.timeoutSeconds * 1000L + 2000L else Long.MAX_VALUE
+        val limitMs = if (spec.timeout > 0) spec.timeout * 1000L + 2000L else Long.MAX_VALUE
         val result: SqlResult = try {
             withTimeoutOrNull(limitMs) { deferred.await() } ?: run {
                 ctl.cancel(timedOut = true)
                 withTimeoutOrNull(5000) { deferred.await() }
-                    ?: SqlResult(ok = false, error = SqlError("timed out after ${spec.timeoutSeconds} s (the driver did not stop; the connection was abandoned)", category = "timeout"))
+                    ?: SqlResult(ok = false, error = SqlError("timed out after ${spec.timeout} s (the driver did not stop; the connection was abandoned)", category = "timeout"))
             }
         } catch (e: CancellationException) { ctl.cancel(); throw e }
 

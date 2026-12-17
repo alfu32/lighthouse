@@ -1,6 +1,7 @@
 plugins { id("lighthouse.kotlin-library") }
 dependencies {
     api(projects.coreModel)
+    implementation(projects.httpEngine) // proxy adapter (lh.http.applyResolver)
     api(projects.coreVars)
     api(libs.kotlinx.coroutines.core)
     // Driver downloads use the app's TLS trust (core-tls) over OkHttp, like every other in-app HTTP call.
@@ -13,3 +14,4 @@ dependencies {
     runtimeOnly(libs.jdbc.h2)
     runtimeOnly(libs.jdbc.mssql)
 }
+kotlin.sourceSets["test"].kotlin.srcDir("../core-model/src/testFixtures/kotlin") // fake proxies

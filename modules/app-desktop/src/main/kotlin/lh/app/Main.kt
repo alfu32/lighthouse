@@ -8,7 +8,10 @@ import javax.swing.SwingUtilities
 
 /** Desktop entry point: `lh-desktop [collection-folder]`. */
 fun main(args: Array<String>) {
+    // before the first network use: the JDK reads this property once, when its default proxy selector is first used
+    lh.net.ProxyContext.enableSystemProxies()
     val controller = AppController()
+    lh.net.ProxyContext.installJvmDefaults()
     lh.app.proto.sql.DriverSettings.apply(controller)
     lh.app.ui.FileDialogs.bind(controller)
     Themes.setFontFamily(controller.settings.value.editorFontFamily)

@@ -2,6 +2,7 @@ plugins { id("lighthouse.kotlin-library") }
 
 dependencies {
     api(projects.coreModel)
+    implementation(projects.httpEngine) // proxy adapter (lh.http.applyResolver)
     api(projects.coreTls)
     api(projects.protoSse)          // SseParser
     api(libs.okhttp)

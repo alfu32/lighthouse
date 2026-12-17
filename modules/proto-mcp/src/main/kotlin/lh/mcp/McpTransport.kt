@@ -44,7 +44,7 @@ internal object McpHttp {
     /** No read timeout (streams stay open); the session enforces per-request deadlines itself. TLS trust comes from the request's policy. */
     fun client(tls: TlsPolicy?): OkHttpClient {
         val ctx = TlsTrust.cached(tls ?: TlsPolicy.DEFAULT)
-        return OkHttpClient.Builder()
+        return OkHttpClient.Builder().also { lh.http.applyResolver(it, lh.net.ProxyContext.resolver) }
             .connectTimeout(30, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).callTimeout(0, TimeUnit.MILLISECONDS)
             .sslSocketFactory(ctx.socketFactory, ctx.trustManager).hostnameVerifier(ctx.hostnameVerifier)
             .retryOnConnectionFailure(false)

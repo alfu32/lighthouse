@@ -30,6 +30,10 @@ data class ScopeSettings(
     val docs: String = "",
     /** Certificate handling of this level (FR-TLS); null = nothing set here (inherit). */
     val tls: lh.model.TlsConfig? = null,
+    /** Connection and option defaults for the SQL requests below (the "Database" tab); null = nothing set here. */
+    val sql: lh.model.SqlDefaults? = null,
+    /** Collection only: proxy override (the "Proxy" tab); null = inherit the app setting. */
+    val proxy: lh.net.ProxyOverride? = null,
 )
 
 /**
@@ -54,6 +58,10 @@ class ScopeSettingsModel(
     }
 
     val isCollection: Boolean get() = folderPath.isEmpty()
+
+    /** A section (tab title such as "Database") the window should show when this settings tab is revealed; consumed by the panel. */
+    val section = MutableStateFlow<String?>(null)
+    fun showSection(name: String) { section.value = name }
 
     /** Collection name, or the folder's display name. */
     val title: String
@@ -102,12 +110,15 @@ class ScopeSettingsModel(
                     description = d.docs.ifBlank { null }, baseUrl = d.baseUrl.ifBlank { null },
                     auth = d.auth, headers = d.headers, query = d.query, vars = d.vars, scripts = d.scripts, body = d.body,
                     tls = d.tls?.takeUnless { it.isEmpty() },
+                    sql = d.sql?.takeUnless { it.isEmpty },
+                    proxy = d.proxy?.takeUnless { it.inherits },
                 ))
             } else {
                 val current = workspace.repo.loadFolderMeta(root, folderPath)
                 workspace.repo.saveFolderMeta(root, folderPath, current.copy(
                     docs = d.docs.ifBlank { null }, baseUrl = d.baseUrl.ifBlank { null }, auth = d.auth, headers = d.headers, query = d.query, vars = d.vars, scripts = d.scripts, body = d.body,
                     tls = d.tls?.takeUnless { it.isEmpty() },
+                    sql = d.sql?.takeUnless { it.isEmpty },
                 ))
             }
             // certificates taken out of the list: their files go when nothing else (another level of this collection) lists them
@@ -126,10 +137,10 @@ class ScopeSettingsModel(
     private fun loadFromDisk(): ScopeSettings =
         if (isCollection) {
             val c: CollectionConfig = workspace.collection(root)?.loaded?.config ?: error("collection is not open: $root")
-            ScopeSettings(c.headers, c.query, c.body, c.auth, c.scripts, c.vars, c.baseUrl.orEmpty(), c.description.orEmpty(), c.tls)
+            ScopeSettings(c.headers, c.query, c.body, c.auth, c.scripts, c.vars, c.baseUrl.orEmpty(), c.description.orEmpty(), c.tls, sql = c.sql, proxy = c.proxy)
         } else {
             val m: FolderMeta = workspace.repo.loadFolderMeta(root, folderPath)
-            ScopeSettings(m.headers, m.query, m.body, m.auth, m.scripts, m.vars, m.baseUrl.orEmpty(), m.docs.orEmpty(), m.tls)
+            ScopeSettings(m.headers, m.query, m.body, m.auth, m.scripts, m.vars, m.baseUrl.orEmpty(), m.docs.orEmpty(), m.tls, sql = m.sql)
         }
 
     /** Number of settings defined here, for a summary badge ("3 headers, body, auth, 2 scripts, 1 variable"). */
@@ -146,6 +157,7 @@ class ScopeSettingsModel(
                 if (scripts > 0) add("$scripts script${if (scripts == 1) "" else "s"}")
                 if (s.vars.isNotEmpty()) add("${s.vars.size} variable${if (s.vars.size == 1) "" else "s"}")
                 if (s.tls?.isEmpty() == false) add("TLS")
+                if (s.sql?.isEmpty == false) add("database")
             }
             return if (parts.isEmpty()) "nothing defined" else parts.joinToString(", ")
         }

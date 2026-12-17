@@ -9,6 +9,7 @@ import lh.importers.HarExporter
 import lh.importers.InsomniaExporter
 import lh.importers.PostmanExporter
 import lh.importers.Severity
+import lh.importers.SqlScriptExporter
 import java.awt.Component
 import java.io.File
 import java.nio.file.Files
@@ -26,25 +27,31 @@ object ExportCollection {
         BRUNO("Bruno collection (folder)", null),
         CURL("cURL commands (.sh)", "sh"),
         HAR("HAR 1.2 (.har)", "har"),
+        SQL("SQL script (.sql): the SQL requests only", "sql"),
     }
 
     /** Writes [root]'s collection to [target] (a folder for Bruno). Returns the number of warnings. */
-    fun write(controller: AppController, root: Path, format: Format, target: Path): Int {
+    fun write(controller: AppController, root: Path, format: Format, target: Path): Int = writeWithNotes(controller, root, format, target).count { it.severity == Severity.WARNING }
+
+    /** Like [write], returning every finding (the left-out SQL requests and the like) so the caller can show them. */
+    fun writeWithNotes(controller: AppController, root: Path, format: Format, target: Path): List<lh.importers.Diagnostic> {
         val loaded = controller.workspace.collection(root)?.loaded ?: throw IllegalStateException("The collection is not open.")
-        val imported = Exports.toImported(loaded)
+        val (imported, sqlDiags) = if (format == Format.SQL) Exports.toImported(loaded) to emptyList() else Exports.withoutSql(Exports.toImported(loaded), format.name.lowercase().replaceFirstChar { it.uppercase() })
         if (format == Format.BRUNO) {
-            return BrunoExporter.write(imported, emptyList(), target).count { it.severity == Severity.WARNING }
+            return sqlDiags + BrunoExporter.write(imported, emptyList(), target)
         }
         val exported: Exported = when (format) {
+            Format.SQL -> SqlScriptExporter.export(loaded)
             Format.POSTMAN -> PostmanExporter.export(imported)
             Format.INSOMNIA -> InsomniaExporter.export(imported)
             Format.CURL -> CurlExporter.export(imported)
             else -> HarExporter.export(imported)
         }
-        if (exported.diagnostics.any { it.severity == Severity.ERROR }) throw IllegalStateException(exported.diagnostics.first { it.severity == Severity.ERROR }.message)
+        val diagnostics = sqlDiags + exported.diagnostics
+        if (diagnostics.any { it.severity == Severity.ERROR }) throw IllegalStateException(diagnostics.first { it.severity == Severity.ERROR }.message)
         target.toAbsolutePath().parent?.let { Files.createDirectories(it) }
         Files.writeString(target, exported.text)
-        return exported.diagnostics.count { it.severity == Severity.WARNING }
+        return diagnostics
     }
 
     /** Asks for the format and the target, then writes. Returns a status line, or null when cancelled. */
@@ -60,8 +67,8 @@ object ExportCollection {
             listOf(FileTypeFilter(format.label, format.extension!!)))
         if (target == null) return null
         return try {
-            val warnings = write(controller, root, format, target)
-            "Exported $name to ${target.fileName}" + if (warnings > 0) " ($warnings warning(s))" else ""
+            val notes = writeWithNotes(controller, root, format, target).filter { it.severity == Severity.WARNING }
+            "Exported $name to ${target.fileName}" + if (notes.isNotEmpty()) " (${notes.size} warning(s): ${notes.first().message})" else ""
         } catch (e: Exception) {
             JOptionPane.showMessageDialog(parent, e.message ?: e.toString(), "Export failed", JOptionPane.ERROR_MESSAGE)
             null

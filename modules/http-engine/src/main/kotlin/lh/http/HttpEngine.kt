@@ -71,15 +71,16 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
      * OkHttp keys pooled connections by address (proxy, TLS factory), so differently configured requests never share a connection.
      * `timeoutMs` replaces the engine's per-hop call timeout (total time incl. body download).
      */
-    private fun clientFor(o: HttpOptions, policy: TlsPolicy): OkHttpClient {
+    private fun clientFor(o: HttpOptions, policy: TlsPolicy, proxyOverride: lh.net.ProxyResolver? = null): OkHttpClient {
         val tlsOverride = policy != basePolicy
-        if (o.timeoutMs == null && o.proxy == null && !tlsOverride) return client
+        if (o.timeoutMs == null && o.proxy == null && !tlsOverride && proxyOverride == null) return client
         val b = client.newBuilder()
         o.timeoutMs?.let {
             require(it >= 0) { "timeoutMs must be >= 0" }
             b.callTimeout(it, TimeUnit.MILLISECONDS)
         }
         if (tlsOverride) OkHttpTls.apply(b, policy, keyManagers)
+        if (proxyOverride != null) applyResolver(b, proxyOverride)
         o.proxy?.let { applyProxy(b, parseProxyUrl(it, config.proxy)) }
         return b.build()
     }
@@ -138,7 +139,7 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
         val policy = policyFor(request, opts)
         // the runner logs this itself when it resolved the policy; direct engine use still gets the line
         if (!policy.verify && request.tls == null) out += ExecEvent.Log("warn", TlsPolicy.VERIFY_DISABLED_WARNING)
-        val http = clientFor(opts, policy)
+        val http = clientFor(opts, policy, request.proxy)
         val follow = opts.followRedirects ?: config.followRedirects
         val maxRedirects = opts.maxRedirects ?: config.maxRedirects
         val redirectUrls = mutableListOf<String>()
@@ -260,7 +261,10 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
         is SocketTimeoutException -> "Request timed out: ${e.message}"
         is ConnectException -> "Connection failed: ${e.message}"
         is SSLException -> "TLS error: ${e.message}"
-        is IOException -> if (e.message?.contains("timeout", true) == true) "Request timed out: ${e.message}" else (e.message ?: e.toString())
+        // proxy failures read differently from origin failures (the desktop offers Preferences > Proxy for them)
+        is IOException -> if (e.message == "Failed to authenticate with proxy") "Proxy authentication required (407): the proxy rejected the configured credentials, or none are set"
+        else if (e.message?.startsWith("Unexpected response code for CONNECT") == true) "The proxy refused the tunnel: ${e.message}"
+        else if (e.message?.contains("timeout", true) == true) "Request timed out: ${e.message}" else (e.message ?: e.toString())
         else -> e.message ?: e.toString()
     }
 
@@ -301,6 +305,7 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
 internal fun applyProxy(b: OkHttpClient.Builder, proxy: ProxyOptions) {
     when (proxy) {
         ProxyOptions.None -> b.proxy(java.net.Proxy.NO_PROXY)
+        is ProxyOptions.Resolved -> applyResolver(b, proxy.resolver)
         ProxyOptions.System -> b.proxySelector(ProxySelector.getDefault() ?: object : ProxySelector() {
             override fun select(uri: java.net.URI?) = listOf(java.net.Proxy.NO_PROXY)
             override fun connectFailed(uri: java.net.URI?, sa: java.net.SocketAddress?, ioe: IOException?) {}

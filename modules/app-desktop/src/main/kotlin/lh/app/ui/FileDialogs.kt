@@ -41,6 +41,7 @@ enum class FilePurpose(val key: String) {
     DATABASE_FILE("database-file"),
     JDBC_DRIVER("jdbc-driver"),
     SQL_EXPORT("sql-export"),
+    PAC_FILE("pac-file"),
 }
 
 /** A file-type filter: [extensions] without dots (e.g. `yaml`, `yml`). */

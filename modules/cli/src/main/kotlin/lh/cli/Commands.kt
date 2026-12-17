@@ -27,7 +27,8 @@ import java.util.concurrent.TimeUnit
 /** Root command. Subcommands: run, doctor, version, import, mock. */
 class Lh : CliktCommand() {
     override fun help(context: Context) = "Lighthouse: API client, test runner and mock server"
-    override fun run() = Unit
+    private val proxyOpts by ProxyOptionGroup()
+    override fun run() { ProxyService.install(proxyOpts) }
 }
 
 class Run : CliktCommand() {
@@ -67,10 +68,12 @@ class Run : CliktCommand() {
     private val withMock by option("--with-mock", help = "start this *.mock.yaml before the run and stop it after (repeatable); its URL is {{mock.<name>.url}}").path(mustExist = true, canBeDir = false).multiple()
 
     private val withIdp by option("--with-idp", help = "start a mock OAuth/OIDC provider from this config before the run and stop it after; endpoints are {{idp.issuer}}, {{idp.token_url}}, {{idp.authorization_url}}, ...").path(mustExist = true, canBeDir = false)
+    private val proxyOpts by ProxyOptionGroup()
     private val parallel by option("--parallel", help = "run top-level folders concurrently with N workers; each folder gets isolated variables (default 1)").int().default(1)
     private val parallelRequests by option("--parallel-requests", help = "run individual requests concurrently with N workers, each with isolated variables; refused when a script uses setNextRequest or writes variables (default 1)").int().default(1)
 
     override fun run() {
+        if (proxyOpts.isSet()) ProxyService.install(proxyOpts)
         val reporter = reporter.flatten().map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         reporter.firstOrNull { it !in setOf("console", "json", "junit", "html", "tap", "github") }?.let { throw UsageError("unknown reporter '$it' (console, json, junit, html, tap, github)") }
         val parsedVars = vars.associate { kv ->
@@ -98,6 +101,7 @@ class Doctor : CliktCommand() {
         }
         echo(report.render())
         TlsService.doctorLines(System.getenv()).forEach { echo(it) }
+        ProxyService.doctorLines().forEach { echo(it) }
         SqlService.doctorLines(System.getenv()).forEach { echo(it) }
         if (!report.ok) throw ProgramResult(ExitCodes.RUNTIME_OR_USAGE)
     }
@@ -202,10 +206,11 @@ class MockLogs : CliktCommand(name = "logs") {
     }
 }
 
-fun rootCommand(): CliktCommand = Lh().subcommands(Run(), Doctor(), Version(), Import(), Export(), Mock().subcommands(MockRun(), MockStart(), MockStop(), MockStatusCommand(), MockLogs(), MockIdpCommand(), MockGenerate()), genCommand(), tlsCommand(), netCommand(), sqlCommand())
+fun rootCommand(): CliktCommand = Lh().subcommands(Run(), Doctor(), Version(), Import(), Export(), Mock().subcommands(MockRun(), MockStart(), MockStop(), MockStatusCommand(), MockLogs(), MockIdpCommand(), MockGenerate()), genCommand(), tlsCommand(), netCommand(), sqlCommand(), proxyCommand())
 
 /** Parses [args] and returns the process exit code with the exit-code contract applied. */
 fun runCli(args: Array<String>): Int = try {
+    lh.net.ProxyContext.enableSystemProxies() // before the JDK's default ProxySelector is first used
     rootCommand().parse(args.toList())
     ExitCodes.OK
 } catch (e: ProgramResult) {

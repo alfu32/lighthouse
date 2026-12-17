@@ -166,6 +166,8 @@ abstract class ProtoPanel(
     /** Components of the address row, each with its horizontal weight. */
     protected abstract fun addressBar(): List<Pair<JComponent, Double>>
     protected abstract val addressField: JComponent
+    /** An optional row between the address bar and the notice line (the SQL editor shows what it inherits there). */
+    protected open fun extraRow(): JComponent? = null
     /** Called after every draft change, with [updating] set: refresh whatever [text]/[editor] bindings do not cover. */
     protected open fun renderSpec(r: Request) {}
     protected open fun sendLabel(): String = "Send"
@@ -262,8 +264,9 @@ abstract class ProtoPanel(
         val bar = listOf<Pair<JComponent, Double>>(ProtoBadge.label(protocol, Protocols.badge(tab.draft)).also { badge = it } to 0.0) + addressBar() + listOf(saveButton to 0.0)
         top.add(nameField, gbc(0, 0, 1.0, bar.size))
         bar.forEachIndexed { i, (c, w) -> top.add(c, gbc(i, 1, w)) }
-        top.add(noticeLabel, gbc(0, 2, 1.0, bar.size))
-        top.add(tlsHost, gbc(0, 3, 1.0, bar.size))
+        extraRow()?.let { top.add(it, gbc(0, 2, 1.0, bar.size)) }
+        top.add(noticeLabel, gbc(0, 3, 1.0, bar.size))
+        top.add(tlsHost, gbc(0, 4, 1.0, bar.size))
         add(top, BorderLayout.NORTH)
         add(tabs, BorderLayout.CENTER)
 

@@ -30,4 +30,22 @@ object Exports {
     }
 
     fun count(f: ImportedFolder): Int = f.items.sumOf { if (it is ImportedFolder) count(it) else 1 }
+
+    /**
+     * [c] without its SQL requests, and a warning saying how many were left out and why (none when there are none). The formats of other tools
+     * have no SQL request; the `.sql` script export ([SqlScriptExporter]) is the one that holds them.
+     */
+    fun withoutSql(c: ImportedCollection, format: String): Pair<ImportedCollection, List<Diagnostic>> {
+        var n = 0
+        fun strip(f: ImportedFolder): ImportedFolder = f.copy(items = f.items.mapNotNull { i ->
+            when {
+                i is ImportedFolder -> strip(i)
+                i is ImportedRequest && i.request.protocol == "sql" -> { n++; null }
+                else -> i
+            }
+        })
+        val root = strip(c.root)
+        val diags = if (n == 0) emptyList() else listOf(Diagnostic(Severity.WARNING, c.name, "$n SQL request${if (n == 1) " was" else "s were"} left out: $format has no SQL request; use the SQL script export (.sql) for them"))
+        return ImportedCollection(c.name, root) to diags
+    }
 }

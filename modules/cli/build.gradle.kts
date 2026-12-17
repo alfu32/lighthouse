@@ -9,6 +9,7 @@ dependencies {
     implementation(projects.storage)
     implementation(projects.coreVars)
     implementation(projects.coreModel)
+    implementation(projects.coreNet)
     implementation(projects.secretsKeepass)
     implementation(projects.nativeBridge)
     // Protocol engines are discovered through ServiceLoader (lh.exec.ProtocolEngine); the runner only sees the interface.

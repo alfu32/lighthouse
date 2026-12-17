@@ -251,7 +251,7 @@ class SseClient(
         private val BODY_REQUIRED = setOf("POST", "PUT", "PATCH")
 
         /** Streaming-friendly client: no read/call timeout (idle streams are normal). */
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        fun defaultClient(): OkHttpClient = OkHttpClient.Builder().also { lh.http.applyResolver(it, lh.net.ProxyContext.resolver) }
             .also { lh.tls.OkHttpTls.apply(it, lh.model.TlsPolicy.DEFAULT) }
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)

@@ -20,7 +20,7 @@ data class HttpEngineConfig(
      * (JVM store + OS store) plus [TlsOptions.caCertPem]; [TlsOptions.verify] = false makes "trust everything" the base.
      */
     val trust: lh.model.TlsPolicy? = null,
-    val proxy: ProxyOptions = ProxyOptions.System,
+    val proxy: ProxyOptions = ProxyOptions.Resolved(lh.net.ProxyContext.resolver),
     /** null disables cookies entirely. */
     val cookieStore: CookieStore? = InMemoryCookieStore(),
     /** Decode gzip/deflate/br bodies; when false the engine sends `Accept-Encoding: identity` unless the request sets it. */
@@ -64,6 +64,8 @@ sealed interface ProxyOptions {
     /** Use the JVM's default ProxySelector (honours http.proxyHost, https.proxyHost, socksProxyHost, ...). */
     data object System : ProxyOptions
     data object None : ProxyOptions
+    /** Routes decided per request by the shared [lh.net.ProxyResolver] (modes none/system/manual/PAC, env vars, no-proxy list; FR-PROXY-*). */
+    data class Resolved(val resolver: lh.net.ProxyResolver) : ProxyOptions
     data class Manual(
         val type: ProxyType = ProxyType.HTTP,
         val host: String,

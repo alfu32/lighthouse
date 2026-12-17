@@ -36,6 +36,7 @@ class PreferencesDialog(owner: Frame?, private val controller: AppController) : 
     init {
         tabs.addTab("Security", security)
         tabs.addTab("Editor font", EditorFontPanel(controller))
+        tabs.addTab("Proxy", ProxyPrefsPanel(controller))
         tabs.addTab("Variables", VariablesPrefsPanel(controller))
         tabs.addTab("Database drivers", lh.app.proto.sql.DriversPrefsPanel(controller))
         tabs.addTab("Window", WindowPrefsPanel(controller))
