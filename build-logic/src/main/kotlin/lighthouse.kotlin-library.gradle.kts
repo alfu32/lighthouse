@@ -16,4 +16,12 @@ dependencies {
     testImplementation(libs.findLibrary("kotlin-test").get())
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
-tasks.withType<Test> { useJUnitPlatform() }
+tasks.withType<Test> {
+    useJUnitPlatform()
+    // a failure prints its message and stack trace in the build log, so a CI failure can be read without the HTML report
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        showStackTraces = true; showCauses = true
+    }
+}
