@@ -47,8 +47,11 @@ import javax.swing.text.JTextComponent
  * defines it (or define it in another scope); for an undefined name, "Add to…". One window shared by the whole app, shown by
  * [VariableUi] on hover, Ctrl/Cmd+click or the keyboard shortcut.
  *
- * The window never takes focus by itself (so typing in the editor goes on); it becomes focusable when a field in it is clicked.
- * It stays while the pointer is inside it or a field has focus, and closes on Escape, a click elsewhere, or typing in the editor.
+ * The window never takes focus by itself (it is focusable but does not auto-request focus, so typing in the editor goes on); a click
+ * in a field gives it the focus. A hover popover closes when the pointer leaves it, but never while a popup of its own (the scope
+ * drop-down, a menu, a tooltip) is showing or under the pointer; once the user has changed the scope, typed, revealed a secret or
+ * focused a field it is pinned until Save/Add, Escape or a press genuinely elsewhere, and an unsaved draft (scope and value) is
+ * restored when the same name is opened again in the same editor.
  */
 class VariablePopover {
     private var win: JWindow? = null
@@ -59,7 +62,17 @@ class VariablePopover {
     private var reveal = false
     private var status: String? = null
     private var statusError = false
-    private val hideTimer = Timer(300) { if (!pointerInside() && !pinned) hide() }.apply { isRepeats = false }
+    private val hideTimer = Timer(300) { if (!pointerInside() && !pinned && !ownPopupShowing()) hide() }.apply { isRepeats = false }
+
+    /** The user changed the scope, typed, revealed a secret or focused a field: the popover stays until Save/Add, Escape or a press elsewhere. */
+    private var interacted = false
+    private var captureDraft: (() -> Draft)? = null
+    private var restoring: Draft? = null
+    private var owner: Component? = null
+    /** Unsaved input of popovers that were closed (one per name, for the editor it was typed in): restored when reopened there. */
+    private val drafts = HashMap<String, Draft>()
+
+    private class Draft(val owner: java.lang.ref.WeakReference<Component?>, val scope: VarTarget?, val value: String, val secret: Boolean)
 
     /** The window while it is showing (tests look components up in it). */
     val window: JWindow? get() = win?.takeIf { it.isShowing }
@@ -77,6 +90,10 @@ class VariablePopover {
         if (isShowing && this.pinned && !pinned && this.name == name) return
         hideNow()
         this.inspector = inspector
+        this.owner = owner
+        this.restoring = drafts[name]?.takeIf { it.owner.get() === owner }
+        this.interacted = false
+        this.captureDraft = null
         this.name = name
         this.anchor = anchorOnScreen
         this.pinned = pinned
@@ -84,11 +101,14 @@ class VariablePopover {
         this.status = null
         val w = JWindow(owner?.let { SwingUtilities.getWindowAncestor(it) })
         w.name = "var-popover"
-        w.focusableWindowState = false
+        w.isAutoRequestFocus = false // focusable, but it only takes the focus when a field in it is clicked or by keyboard
+        w.focusableWindowState = true
         win = w
         render()
         Toolkit.getDefaultToolkit().addAWTEventListener(globalListener, AWTEvent.MOUSE_EVENT_MASK or AWTEvent.KEY_EVENT_MASK)
         w.isVisible = true
+        if (restoring != null) interacted = true
+        restoring = null
     }
 
     /** The pointer left the reference it rested on: close unless the pointer went into the popover or it is pinned. */
@@ -98,27 +118,66 @@ class VariablePopover {
 
     private fun hideNow() {
         hideTimer.stop()
+        if (interacted && win != null) captureDraft?.invoke()?.let { drafts[name] = it }
+        interacted = false; captureDraft = null
         Toolkit.getDefaultToolkit().removeAWTEventListener(globalListener)
         win?.let { it.isVisible = false; it.dispose() }
         win = null
     }
 
+    /** Something the user did inside the popover: it is pinned now (moving the pointer away no longer closes it). */
+    private fun touched() { interacted = true; pinned = true; hideTimer.stop() }
+
     private fun pointerInside(): Boolean {
         val w = win ?: return false
         val p = runCatching { MouseInfo.getPointerInfo()?.location }.getOrNull() ?: return false
         val b = Rectangle(w.bounds).apply { grow(4, 4) }
-        return b.contains(p) || Rectangle(anchor).contains(p)
+        if (b.contains(p) || Rectangle(anchor).contains(p)) return true
+        // the drop-down of a combo box and other windows owned by the popover extend beyond its bounds
+        return ownedWindows(w).any { it.isShowing && it.bounds.contains(p) }
+    }
+
+    private fun ownedWindows(w: java.awt.Window): List<java.awt.Window> = w.ownedWindows.flatMap { listOf(it) + ownedWindows(it) }
+
+    /** A drop-down, context menu or tooltip of the popover is open: the popover stays whatever the pointer does. */
+    private fun ownPopupShowing(): Boolean {
+        val w = win ?: return false
+        var found = false
+        fun walk(c: Component) {
+            if (c is JComboBox<*> && c.isPopupVisible) found = true
+            if (c is javax.swing.JComponent) c.componentPopupMenu?.takeIf { it.isShowing }?.let { found = true }
+            if (c is java.awt.Container) c.components.forEach { walk(it) }
+        }
+        walk(w.contentPane)
+        return found || ownedWindows(w).any { it.isShowing }
+    }
+
+    /** Whether [c] belongs to the popover: below its window, or in a popup (drop-down, menu, tooltip) whose invoker does. */
+    private fun belongs(c: Component?): Boolean {
+        val w = win ?: return false
+        var p: Component? = c
+        var guard = 0
+        while (p != null && guard++ < 200) {
+            if (p === w) return true
+            p = when {
+                p is javax.swing.JPopupMenu -> p.invoker ?: p.parent
+                p is javax.swing.JToolTip -> p.component ?: p.parent
+                p is java.awt.Window -> p.owner
+                else -> p.parent
+            }
+        }
+        return false
     }
 
     private fun onGlobal(e: AWTEvent) {
         val w = win ?: return
         val src = e.source as? Component ?: return
-        val inside = SwingUtilities.getWindowAncestor(src) === w || src === w
+        val inside = belongs(src)
         when (e.id) {
             MouseEvent.MOUSE_PRESSED -> if (!inside) hide()
             MouseEvent.MOUSE_EXITED -> if (inside && !pinned) hideTimer.restart()
             MouseEvent.MOUSE_ENTERED -> if (inside) hideTimer.stop()
-            KeyEvent.KEY_PRESSED -> if ((e as KeyEvent).keyCode == KeyEvent.VK_ESCAPE) hide()
+            KeyEvent.KEY_PRESSED -> if ((e as KeyEvent).keyCode == KeyEvent.VK_ESCAPE && !ownPopupShowing()) { interacted = false; drafts.remove(name); hide() }
             KeyEvent.KEY_TYPED -> if (!inside && !(e as KeyEvent).isControlDown && !e.isMetaDown && !e.isAltDown) hide()
         }
     }
@@ -222,13 +281,39 @@ class VariablePopover {
         // clicking into the popover makes it focusable: it never takes focus on its own
         f.addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
-                win?.let { w -> if (!w.focusableWindowState) { w.focusableWindowState = true; w.toFront() } }
+                win?.let { w -> if (!w.focusableWindowState) { w.focusableWindowState = true; w.toFront() }; w.requestFocus() }
                 f.requestFocusInWindow()
                 pinned = true
+                touched()
             }
         })
+        f.addFocusListener(object : java.awt.event.FocusAdapter() { override fun focusGained(e: java.awt.event.FocusEvent) { if (editable) touched() } })
         return f
     }
+
+    /** What the scope combo needs besides the list: pin and focus the value field after a choice, pin while the drop-down is open. */
+    private fun wireCombo(combo: JComboBox<*>, value: JTextField) {
+        combo.isFocusable = true
+        combo.addPopupMenuListener(object : javax.swing.event.PopupMenuListener {
+            override fun popupMenuWillBecomeVisible(e: javax.swing.event.PopupMenuEvent) { touched() }
+            override fun popupMenuWillBecomeInvisible(e: javax.swing.event.PopupMenuEvent) { touched() }
+            override fun popupMenuCanceled(e: javax.swing.event.PopupMenuEvent) {}
+        })
+        combo.addActionListener {
+            touched()
+            // the choice made, the next thing is the value
+            win?.let { w -> if (!w.focusableWindowState) { w.focusableWindowState = true; w.toFront() } }
+            SwingUtilities.invokeLater { value.requestFocusInWindow() }
+        }
+        val changed = object : javax.swing.event.DocumentListener {
+            override fun insertUpdate(e: javax.swing.event.DocumentEvent) { touched() }
+            override fun removeUpdate(e: javax.swing.event.DocumentEvent) { touched() }
+            override fun changedUpdate(e: javax.swing.event.DocumentEvent) {}
+        }
+        value.document.addDocumentListener(changed)
+    }
+
+    private fun saved() { drafts.remove(name); interacted = false; captureDraft = null }
 
     private fun textOf(f: JTextComponent): String = if (f is JPasswordField) String(f.password) else f.text
 
@@ -238,7 +323,7 @@ class VariablePopover {
         isSelected = reveal
         isFocusable = false
         putClientProperty("JButton.buttonType", "toolBar")
-        addActionListener { reveal = isSelected; onChange(reveal) }
+        addActionListener { reveal = isSelected; onChange(reveal); touched() }
     }
 
     private fun copyButton(text: () -> String): JButton = JButton("Copy").apply {
@@ -280,8 +365,7 @@ class VariablePopover {
                 renderer = javax.swing.DefaultListCellRenderer().let { base ->
                     javax.swing.ListCellRenderer { l, v, i, s, f -> base.getListCellRendererComponent(l, (v as? VarTarget)?.label.orEmpty(), i, s, f) }
                 }
-                selectedItem = targets.firstOrNull { it == current } ?: targets.firstOrNull { it.origin == current?.origin }
-                isFocusable = false
+                selectedItem = restoring?.scope?.takeIf { it in targets } ?: targets.firstOrNull { it == current } ?: targets.firstOrNull { it.origin == current?.origin }
             }
             val save = JButton("Save").apply {
                 name = "var-popover-save"
@@ -290,9 +374,12 @@ class VariablePopover {
                     val target = combo.selectedItem as? VarTarget ?: return@addActionListener
                     val result = insp.write(target, info.name, textOf(edit))
                     if (result is VarWrite.Failed) status(result.message, error = true)
-                    else status("Saved to ${target.label}", error = false)
+                    else { saved(); status("Saved to ${target.label}", error = false) }
                 }
             }
+            restoring?.let { edit.text = it.value; edit.caretPosition = edit.text.length }
+            wireCombo(combo, edit)
+            captureDraft = { Draft(java.lang.ref.WeakReference(owner), combo.selectedItem as? VarTarget, textOf(edit), false) }
             box.add(Box.createVerticalStrut(6))
             val saveRow = JPanel(BorderLayout(6, 0)).apply { isOpaque = false; alignmentX = Component.LEFT_ALIGNMENT }
             saveRow.add(JLabel("Save to").apply { foreground = Themes.muted() }, BorderLayout.WEST)
@@ -337,8 +424,7 @@ class VariablePopover {
                 renderer = javax.swing.DefaultListCellRenderer().let { base ->
                     javax.swing.ListCellRenderer { l, v, i, s, f -> base.getListCellRendererComponent(l, (v as? VarTarget)?.label.orEmpty(), i, s, f) }
                 }
-                selectedItem = insp.defaultAddTarget()
-                isFocusable = false
+                selectedItem = restoring?.scope?.takeIf { it in targets } ?: insp.defaultAddTarget()
             }
             val value = field(false, "", true, "var-popover-add-value")
             val secret = JCheckBox("Secret").apply { name = "var-popover-add-secret"; isOpaque = false; isFocusable = false }
@@ -349,9 +435,13 @@ class VariablePopover {
                     val target = combo.selectedItem as? VarTarget ?: return@addActionListener
                     val result = insp.write(target, info.name, textOf(value), secret.isSelected)
                     if (result is VarWrite.Failed) status(result.message, error = true)
-                    else status("Added to ${target.label}", error = false)
+                    else { saved(); status("Added to ${target.label}", error = false) }
                 }
             }
+            restoring?.let { value.text = it.value; value.caretPosition = value.text.length; secret.isSelected = it.secret }
+            wireCombo(combo, value)
+            secret.addActionListener { touched() }
+            captureDraft = { Draft(java.lang.ref.WeakReference(owner), combo.selectedItem as? VarTarget, textOf(value), secret.isSelected) }
             box.add(small("Add to"))
             box.add(row(combo))
             box.add(small("Value").apply { border = BorderFactory.createEmptyBorder(4, 0, 0, 0) })
@@ -371,3 +461,4 @@ class VariablePopover {
         return box
     }
 }
+

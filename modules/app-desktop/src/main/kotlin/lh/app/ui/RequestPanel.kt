@@ -259,8 +259,6 @@ class RequestPanel(
         testsEditor.onTextChanged = { t -> pushScripts { it.copy(tests = t.ifBlank { null }) } }
 
         installHook()
-        val api = scriptCompletions
-        listOf(preEditor, postEditor, testsEditor).forEach { it.onCompletionRequested = { req -> CompletionFilter.filter(api, req.prefix) } }
         listOf(preEditor, postEditor, testsEditor).forEach { ed -> RequireUi.attach(ed, ::requireSupport, { f -> RequireUi.openFile(controller, f, tab.collectionRoot) }, markProblems = false) }
     }
 
@@ -427,20 +425,6 @@ class RequestPanel(
 
     companion object {
         private val KP_REF = Regex("""\{\{\s*(kp:[^{}\r\n]+?)\s*}}""", RegexOption.IGNORE_CASE)
-        private fun f(label: String, detail: String, kind: CompletionKind = CompletionKind.Function) = Completion(label, kind = kind, detail = detail)
-        val scriptCompletions: List<Completion> = listOf(
-            f("lh.variables.get", "get a variable"), f("lh.variables.set", "set a variable"),
-            f("lh.environment.get", "get an environment variable"), f("lh.environment.set", "set an environment variable"),
-            f("lh.collectionVariables.get", "collection variable"), f("lh.globals.get", "global variable"),
-            f("lh.request.url", "request URL", CompletionKind.Property), f("lh.request.headers", "request headers", CompletionKind.Property),
-            f("lh.response.code", "status code", CompletionKind.Property), f("lh.response.json()", "parsed JSON body"), f("lh.response.text()", "body as text"),
-            f("lh.test", "define a test: lh.test(name, fn)"), f("lh.expect", "assertion: lh.expect(value).to.equal(x)"),
-            f("lh.sendRequest", "send another request"), f("lh.setNextRequest", "runner flow control"),
-            f("pm.environment.get", "Postman-compatible"), f("pm.environment.set", "Postman-compatible"),
-            f("pm.variables.get", "Postman-compatible"), f("pm.response.json()", "Postman-compatible"),
-            f("pm.test", "Postman-compatible"), f("pm.expect", "Postman-compatible"),
-            f("bru.getEnvVar", "Bruno-compatible"), f("bru.setVar", "Bruno-compatible"), f("res.getBody()", "Bruno-compatible"),
-            f("console.log", "write to the console"),
-        )
+        val scriptCompletions: List<Completion> get() = ScriptCompletions.api
     }
 }

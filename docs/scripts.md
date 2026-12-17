@@ -71,6 +71,9 @@ shows the rest, "Request scripts" adds requests that have scripts).
 * A library that hides a farther one says "shadows global library"; a library hidden by a bundled module says "hidden by bundled module".
 * In every script editor: `require('` opens a list of the visible libraries (with their origin) and the bundled modules;
   Ctrl/Cmd+click or F12 on the name opens the file; a name that resolves to nothing is marked, the tooltip lists the search path.
+* In every script editor (request, collection/folder settings, protocol requests, library files) typing `lh.`, `pm.`, `bru.` or `require('`
+  opens the completion list on its own, and Ctrl+Space (or Alt+/, Ctrl+I; Cmd+I on macOS) opens it anywhere: the script API and JavaScript
+  words are merged into one list ordered by how well they match what is typed. Ctrl+Space is often taken by the input-method switcher.
 * Closing a collection removes its node from the Scripts tree and closes its library tabs.
 
 ## Headless runs

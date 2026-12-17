@@ -116,7 +116,7 @@ The code editors (request bodies, scripts, response viewer, settings) share one 
 
 | Action | Windows / Linux | macOS | Status |
 |---|---|---|---|
-| Trigger completion | Ctrl+Space | Ctrl+Space | Implemented |
+| Trigger completion | Ctrl+Space, Alt+/, Ctrl+I | Ctrl+Space, Cmd+I, Alt+/ | Implemented |
 | Format document (where a formatter exists) | Alt+Shift+F | Alt+Shift+F | Implemented |
 | Inspect the {{variable}} at the caret | Ctrl+Shift+Space, Alt+Enter | Shift+Cmd+Space, Ctrl+Shift+Space, Alt+Enter | Implemented |
 | Larger text | Ctrl+=, Ctrl++, Ctrl+Shift+=, Ctrl+Num+ | Cmd+=, Cmd++, Shift+Cmd+= | Implemented |

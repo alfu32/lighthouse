@@ -34,7 +34,7 @@ object RequireUi {
      * (a request moved to another folder); null disables the support for now. [open] receives the file to open for go-to-definition.
      */
     fun attach(editor: CodeEditor, support: () -> RequireSupport?, open: (Path) -> Unit, markProblems: Boolean = true) {
-        val previous = editor.onCompletionRequested
+        val previous = editor.onCompletionRequested ?: { req -> ScriptCompletions.complete(req) }
         editor.onCompletionRequested = { req ->
             val sup = support()
             val m = OPEN.find(req.currentLine.take(caretColumn(req.fullText, req.cursorOffset)))
@@ -45,9 +45,9 @@ object RequireUi {
                     Completion(c.name, c.name, if (c.origin == "bundled") CompletionKind.Value else CompletionKind.Snippet, c.detail, replacementRange = CodeRange(start, req.cursorOffset))
                 }
                 CompletionFilter.filter(items, typed)
-            } else previous?.invoke(req).orEmpty()
+            } else previous(req)
         }
-        editor.autoCompleteTrigger = { before -> support() != null && OPEN.containsMatchIn(before) }
+        editor.autoCompleteTrigger = { before -> (support() != null && OPEN.containsMatchIn(before)) || ScriptCompletions.autoTrigger(before) }
         editor.onNavigateRequested = { offset ->
             val sup = support()
             val hit = sup?.specAt(editor.getText(), offset)

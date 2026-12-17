@@ -38,3 +38,27 @@ object CompletionFilter {
         return (starts + contains).take(limit)
     }
 }
+
+/** Several completion sources answering at the same caret, merged into one popup. */
+object CompletionMerge {
+    /**
+     * [sources] in priority order (the most specific first). Items are ranked by how well their label matches [prefix] (starts with it, then
+     * contains it, then anything else) and, within the same rank, by source and then by the source's own order; an item offered twice
+     * (same inserted text) is listed once, with the richer (more detailed) entry.
+     */
+    fun merge(prefix: String, vararg sources: List<Completion>, limit: Int = 200): List<Completion> {
+        val p = prefix.lowercase()
+        class Entry(val item: Completion, val rank: Int, val source: Int, val index: Int)
+        val best = LinkedHashMap<String, Entry>()
+        sources.forEachIndexed { si, items ->
+            items.forEachIndexed { i, item ->
+                val l = item.label.lowercase()
+                val rank = when { p.isEmpty() || l.startsWith(p) -> 0; l.contains(p) -> 1; else -> 2 }
+                val e = Entry(item, rank, si, i)
+                val old = best[item.insertText]
+                if (old == null || (old.item.detail.isEmpty() && item.detail.isNotEmpty() && rank <= old.rank)) best[item.insertText] = e
+            }
+        }
+        return best.values.sortedWith(compareBy<Entry>({ it.rank }, { it.source }, { it.index })).take(limit).map { it.item }
+    }
+}

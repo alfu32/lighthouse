@@ -138,7 +138,8 @@ class VariableGuiTest {
             assertFalse(value is JPasswordField)
 
             // it stays while the pointer is inside it; it never took the focus from the editor
-            assertFalse(popover()!!.focusableWindowState, "does not steal focus")
+            assertFalse(popover()!!.isAutoRequestFocus, "does not steal focus")
+            assertTrue(url.hasFocus() || !popover()!!.isFocused, "the editor keeps the focus")
 
             // edit and save: written to the environment file, the open editors re-evaluate
             edt { value.text = "http://127.0.0.1:1" }

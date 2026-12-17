@@ -208,7 +208,7 @@ object EditorKeymap {
         bind(EditorAction.UNFOLD_ALL, "Unfold all", fold, "ctrl+shift+numplus|ctrl+alt+shift+]", "cmd+shift+numplus|cmd+alt+shift+]")
 
         val other = "Completion, view and other"
-        bind(EditorAction.COMPLETE, "Trigger completion", other, "ctrl+Space", "ctrl+Space")
+        bind(EditorAction.COMPLETE, "Trigger completion", other, "ctrl+Space|alt+/|ctrl+I", "ctrl+Space|cmd+I|alt+/")
         bind(EditorAction.FORMAT, "Format document (where a formatter exists)", other, "shift+alt+F", "shift+alt+F")
         bind(EditorAction.INSPECT_VARIABLE, "Inspect the {{variable}} at the caret", other, "ctrl+shift+Space|alt+Enter", "cmd+shift+Space|ctrl+shift+Space|alt+Enter")
         bind(EditorAction.ZOOM_IN, "Larger text", other, "ctrl+=|ctrl+plus|ctrl+shift+=|ctrl+numplus", "cmd+=|cmd+plus|cmd+shift+=")

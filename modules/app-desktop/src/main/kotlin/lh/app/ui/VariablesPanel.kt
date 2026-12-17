@@ -72,6 +72,7 @@ class VariablesPanel(private val controller: AppController, val manager: Variabl
     // ---- by scope
     private val scopeTitle = JLabel(" ").apply { font = font.deriveFont(java.awt.Font.BOLD, 13f) }
     private val scopeNote = JLabel(" ")
+    private var variablesRoot: java.nio.file.Path? = null
     private val editor = KeyValueEditor(KvKind.VARIABLES, showSecret = true, keyHeader = "Variable").apply { name = "vars-editor" }
     private val tools = JPanel(CardLayout())
     private val infoPanel = JLabel(" ").apply { name = "vars-readonly-note"; border = BorderFactory.createEmptyBorder(12, 4, 4, 4) }
@@ -309,6 +310,8 @@ class VariablesPanel(private val controller: AppController, val manager: Variabl
             ctxs.firstOrNull { it.id == manager.context.id }?.let { contextBox.selectedItem = it }
             contextBox.isEnabled = ctxs.isNotEmpty()
             val root = manager.root
+            // `{{ }}` in a value: highlighting, the value popover and completion, as in every other editor of the collection
+            if (root != null && root != variablesRoot) { variablesRoot = root; VariableUi.attach(editor, VariableSupport.forScope(controller, root, null)) }
             val oc = root?.let(controller.workspace::collection)
             envBox.removeAllItems(); envBox.addItem("No environment"); oc?.environments?.forEach(envBox::addItem)
             envBox.selectedItem = root?.let(controller.workspace::activeEnvironmentName) ?: "No environment"

@@ -298,7 +298,7 @@ object VariableUi {
                 override fun keyPressed(e: KeyEvent) {
                     val w = window
                     if (w == null) {
-                        if (e.keyCode == KeyEvent.VK_SPACE && e.isControlDown && !e.isShiftDown) { update(force = true); e.consume() }
+                        if (lh.editor.EditorKeymap.match(e, lh.editor.EditorKeymap.isMac)?.action == lh.editor.EditorAction.COMPLETE) { update(force = true); e.consume() }
                         return
                     }
                     when (e.keyCode) {

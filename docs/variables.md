@@ -143,4 +143,10 @@ editor closes it. It never takes the keyboard focus on its own and does not open
 Typing `{{` (or Ctrl+Space inside an open `{{`) lists the variables in scope with a preview of the value (secrets masked) and the
 scope; Enter or Tab inserts the name and the closing braces.
 
+Ctrl+Space is often taken by the desktop's input-method switcher (IBus, fcitx, some Windows IME setups) and never reaches the app. The same
+completion opens with **Alt+/** or **Ctrl+I** (**Cmd+I** on macOS) in every editor, single-line field and table cell. In the value popover
+the scope drop-down stays usable with the mouse (the popover stays open while you move to an option outside it) and with the keyboard
+(Tab to it, Alt+Down, arrows, Enter); once you change the scope or type, the popover stays until Save/Add, Escape or a click elsewhere,
+and an unsaved draft is restored if you reopen the same variable in the same editor.
+
 ![Variable popover](../modules/app-desktop/docs/var-hover.png)

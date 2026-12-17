@@ -206,6 +206,10 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
                     e.consume()
                     return
                 }
+                if (completionScrollbarPress(e.point)) {
+                    e.consume()
+                    return
+                }
                 completionIndexAt(e.point)?.let { index ->
                     completionIndex = index
                     applyCompletion(completionItems[index])
@@ -2044,6 +2048,8 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
 
     val isCompletionOpen: Boolean get() = completionItems.isNotEmpty()
     val completionSelection: Int get() = completionIndex
+    /** The labels of the open completion list, best first (empty when none is open). */
+    val completionLabels: List<String> get() = completionItems.map { it.label }
 
     /** Current text size in points (changes with zoom). */
     val fontSize: Float get() = editorFont.size2D
@@ -3243,6 +3249,21 @@ class CodeEditor : JPanel(), CodeEditorAdapter {
         val x = (gutterWidth + px(col, charWidth)).coerceIn(0, max(0, width - popupWidth - 4))
         val y = (row * lineHeight).coerceIn(0, max(0, bodyHeight() - popupHeight - 4))
         return CompletionPopupGeometry(x, y, popupWidth, popupHeight, labelColumnWidth, lineHeight, visibleItemCount)
+    }
+
+    /** A press on the list's scroll strip (its right edge) pages the list toward the press; it neither picks an item nor closes the list. */
+    private fun completionScrollbarPress(point: Point): Boolean {
+        if (completionItems.size <= visibleCompletionRows()) return false
+        val metrics = editorMetrics()
+        val charWidth = cellWidth()
+        val lineHeight = metrics.height.coerceAtLeast(1)
+        val geometry = completionPopupGeometry(metrics, lineHeight, charWidth, gutterWidth(metrics, charWidth), visibleRowCount()) ?: return false
+        val bodyY = point.y - pinnedHeaderHeight(metrics)
+        if (point.x !in (geometry.x + geometry.width - 10)..(geometry.x + geometry.width) || bodyY !in geometry.y..(geometry.y + geometry.height)) return false
+        val thumbMid = geometry.y + geometry.height * (completionScrollOffset + visibleCompletionRows() / 2) / completionItems.size
+        scrollCompletions(if (bodyY < thumbMid) -visibleCompletionRows() else visibleCompletionRows())
+        repaint()
+        return true
     }
 
     private fun completionIndexAt(point: Point): Int? {
