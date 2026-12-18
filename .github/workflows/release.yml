@@ -59,9 +59,11 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           cd out
           test "$(ls lighthouse-*.jar | wc -l)" -eq 7
+          # The .msixupload is a zip of the .msixbundle (200 MB again): Partner Center takes the bundle, so it is not published twice.
+          rm -f ./*.msixupload
           for f in "Lighthouse-$VERSION-x86_64.AppImage" "Lighthouse-$VERSION-aarch64.AppImage" "Lighthouse-$VERSION-x86_64.AppImage.zsync" "Lighthouse-$VERSION-aarch64.AppImage.zsync" \
                    "lighthouse-ce_${VERSION}_amd64.snap" "lighthouse-ce_${VERSION}_arm64.snap" \
-                   "Lighthouse-$VERSION-x64.msix" "Lighthouse-$VERSION-arm64.msix" "Lighthouse-$VERSION.msixbundle" "Lighthouse-$VERSION.msixupload"; do
+                   "Lighthouse-$VERSION-x64.msix" "Lighthouse-$VERSION-arm64.msix" "Lighthouse-$VERSION.msixbundle"; do
             test -s "$f" || { echo "missing package file: $f"; ls -l; exit 1; }
           done
           sha256sum $(ls | grep -v '^SHA256SUMS$' | sort) > SHA256SUMS

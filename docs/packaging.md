@@ -148,7 +148,7 @@ the sources in `packaging/`; macOS (dmg/pkg) is not packaged yet (follow-up).
 
 ## What is inside
 
-- **Runtime**: `jlink` of the JDK that builds the package (Temurin 25.x on CI, the same one the tests run on), trimmed with
+- **Runtime**: `jlink` of the JDK that builds the package (Temurin 25.x on CI, the same one the tests run on; the Windows arm64 package is the exception: Temurin has no Windows arm64 build of JDK 25 that CI can install, so it is built with, and bundles, the Microsoft Build of OpenJDK 25), trimmed with
   `--strip-debug --no-header-files --no-man-pages --compress zip-6`: about 76 MB on Linux x86_64 instead of a 300 MB JDK. Its version
   is in `lib/runtime/release` of the package. Modules = `packaging/runtime-modules.txt` (what `jdeps --print-module-deps
   --multi-release 25` reports for the platform jar) + `packaging/runtime-extra-modules.txt` (loaded by name, so jdeps cannot see
