@@ -1,6 +1,12 @@
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.io.ByteArrayOutputStream
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import java.security.MessageDigest
 import java.util.zip.ZipFile
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
 
 // Release artifacts (docs/spec/03-technical-spec.md §4, docs/packaging.md):
 //   lighthouse-<ver>-all.jar               every native the QuickJS release provides (universal)
@@ -24,6 +30,14 @@ dependencies {
 val launcherSources = sourceSets.create("launcher")
 tasks.named<JavaCompile>(launcherSources.compileJavaTaskName) { options.release.set(8) }
 dependencies { testImplementation(launcherSources.output) }
+
+// Build-time packaging helpers (versions, templates, MSIX layout, asset rendering): their own source set so none of it rides in the jars.
+val pkgtool = sourceSets.create("pkgtool")
+dependencies {
+    "pkgtoolImplementation"(libs.jsvg)
+    testImplementation(pkgtool.output)
+    testImplementation(libs.jsvg)
+}
 
 val lhVersion = providers.gradleProperty("lh.version").orElse("0.1.0-dev")
 val hasQuickJsZip = providers.gradleProperty("lh.quickjs.zip").map { it.isNotBlank() }.orElse(false)
@@ -351,3 +365,272 @@ val verifyIconsZip = tasks.register<Test>("verifyIconsZip") {
     }
 }
 tasks.check { dependsOn(verifyIconsZip) }
+
+// ---- native packages: runtime image, app image (docs/packaging.md "Native packages", packaging/) ----------------------------------
+// Host platform only (jlink and jpackage cannot cross-build). None of these tasks is part of `build`/`check`; CI's packages.yml and
+// the release run them. Layout under build/packaging/: modules-computed.txt, runtime/, app-input/, app-image/lighthouse/.
+
+/** Runs one external command (jdeps, jlink, jpackage ...) with the output captured to a file and echoed on failure. */
+abstract class RunTool @Inject constructor(private val ops: ExecOperations) : DefaultTask() {
+    @get:Input abstract val command: ListProperty<String>
+    /** Directories removed before the run (jlink and jpackage refuse an existing output). */
+    @get:Internal abstract val cleanFirst: ListProperty<Directory>
+    @get:Optional @get:OutputFile abstract val stdoutFile: RegularFileProperty
+    @TaskAction fun run() {
+        cleanFirst.get().forEach { it.asFile.deleteRecursively() }
+        val out = ByteArrayOutputStream()
+        val err = ByteArrayOutputStream()
+        val result = ops.exec {
+            // an argument "@file:<path>" is replaced by that file's trimmed content at run time (output of an earlier task)
+            commandLine(command.get().map { if (it.startsWith("@file:")) File(it.removePrefix("@file:")).readText().trim() else it })
+            standardOutput = out; errorOutput = err; isIgnoreExitValue = true
+        }
+        if (stdoutFile.isPresent) stdoutFile.get().asFile.also { it.parentFile.mkdirs() }.writeText(out.toString())
+        if (result.exitValue != 0) throw GradleException("`${command.get().joinToString(" ")}` failed with exit ${result.exitValue}\n$out\n$err")
+        logger.info(err.toString())
+    }
+}
+
+val packagingDir = layout.buildDirectory.dir("packaging")
+val packagingRoot = rootProject.layout.projectDirectory.dir("packaging")
+val isWindows = hostPlatform.startsWith("windows")
+val isMac = hostPlatform.startsWith("macos")
+val buildJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) }.map { it.metadata.installationPath.asFile }
+fun jdkTool(name: String) = buildJdk.map { File(it, "bin/$name" + if (isWindows) ".exe" else "").absolutePath }
+val hostJar = platformJars.getValue(hostPlatform)
+
+/** `java -cp <pkgtool classes> lh.dist.pkg.PackagingToolKt <args>` as a command line (the build JDK runs our own small tool). */
+fun pkgToolCommand(args: Provider<List<String>>): Provider<List<String>> =
+    jdkTool("java").zip(pkgtool.runtimeClasspath.elements.map { els -> els.joinToString(File.pathSeparator) { it.asFile.absolutePath } }) { java, cp -> listOf(java, "-cp", cp, "lh.dist.pkg.PackagingToolKt") }
+        .zip(args) { a, b -> a + b }
+fun RunTool.usesPkgTool() { dependsOn(pkgtool.classesTaskName); inputs.files(pkgtool.runtimeClasspath) }
+
+val computeRuntimeModules = tasks.register<RunTool>("computeRuntimeModules") {
+    group = "distribution"
+    description = "jdeps over the host platform fat JAR: the JDK modules it needs (build/packaging/modules-computed.txt)"
+    dependsOn(hostJar)
+    inputs.file(hostJar.flatMap { it.archiveFile })
+    command.set(jdkTool("jdeps").zip(hostJar.flatMap { it.archiveFile }) { jdeps, jar ->
+        listOf(jdeps, "--print-module-deps", "--ignore-missing-deps", "--multi-release", "25", jar.asFile.absolutePath)
+    })
+    stdoutFile.set(packagingDir.map { it.file("modules-computed.txt") })
+}
+
+val verifyRuntimeModules = tasks.register<Test>("verifyRuntimeModules") {
+    group = "verification"
+    description = "Fails when jdeps reports a JDK module that packaging/runtime-modules.txt does not list"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter { includeTestsMatching("lh.dist.pkg.RuntimeModulesTest") }
+    dependsOn(computeRuntimeModules)
+    val computed = packagingDir.map { it.file("modules-computed.txt") }
+    val expected = packagingRoot.file("runtime-modules.txt")
+    inputs.file(computed); inputs.file(expected)
+    doFirst {
+        systemProperty("lh.modules.computed", computed.get().asFile.absolutePath)
+        systemProperty("lh.modules.expected", expected.asFile.absolutePath)
+    }
+}
+tasks.test { exclude("**/RuntimeModulesTest*", "**/AppImageSmokeTest*") }
+
+fun moduleNames(file: RegularFile): Provider<List<String>> = providers.fileContents(file).asText.map { text ->
+    text.lineSequence().map { it.substringBefore('#').trim() }.filter { it.isNotEmpty() }.flatMap { it.split(',').asSequence() }.map { it.trim() }.filter { it.isNotEmpty() }.toList()
+}
+
+val runtimeImage = tasks.register<RunTool>("runtimeImage") {
+    group = "distribution"
+    description = "jlink: a trimmed JDK runtime (modules from packaging/runtime-modules.txt + runtime-extra-modules.txt) in build/packaging/runtime"
+    dependsOn(verifyRuntimeModules)
+    val modules = moduleNames(packagingRoot.file("runtime-modules.txt")).zip(moduleNames(packagingRoot.file("runtime-extra-modules.txt"))) { a, b -> (a + b).distinct().sorted() }
+    val outDir = packagingDir.map { it.dir("runtime") }
+    inputs.files(packagingRoot.file("runtime-modules.txt"), packagingRoot.file("runtime-extra-modules.txt"))
+    inputs.property("jdk", buildJdk.map { it.absolutePath + System.getProperty("java.version") })
+    outputs.dir(outDir)
+    cleanFirst.add(outDir)
+    command.set(jdkTool("jlink").zip(modules) { jlink, mods ->
+        listOf(jlink, "--add-modules", mods.joinToString(","), "--strip-debug", "--no-header-files", "--no-man-pages", "--compress", "zip-6",
+            "--output", outDir.get().asFile.absolutePath)
+    })
+}
+
+// jpackage input: nothing but the platform jar (never the universal one).
+val appImageInput = tasks.register<Sync>("appImageInput") {
+    from(hostJar.flatMap { it.archiveFile })
+    into(packagingDir.map { it.dir("app-input") })
+}
+
+// 0.1.0-alpha.16 -> 1.1.116 (jpackage on Windows/macOS needs plain numbers); the mapping and its ordering test are lh.dist.pkg.PackageVersion.
+val jpackageVersion = tasks.register<RunTool>("jpackageVersion") {
+    usesPkgTool()
+    val v = lhVersion
+    inputs.property("version", v)
+    command.set(pkgToolCommand(v.map { listOf("version-jpackage", it) }))
+    stdoutFile.set(packagingDir.map { it.file("jpackage-version.txt") })
+}
+
+val appImageName = "lighthouse"
+val appImageDir = packagingDir.map { it.dir("app-image/$appImageName") }
+val packageIcon: Provider<RegularFile> = when {
+    isWindows -> rootProject.layout.projectDirectory.file("docs/assets/lighthouse.ico")
+    isMac -> rootProject.layout.projectDirectory.file("modules/app-desktop/build/icons/icns/lighthouse.icns")
+    else -> rootProject.layout.projectDirectory.file("modules/app-desktop/src/main/resources/lh/app/icons/lighthouse-256.png")
+}.let { provider { it } }
+
+// The console launcher `lh`: same jar and main class, `lh.launcher=cli` so that no arguments print help (lh.dist.Main) and, on Windows, a console.
+val lhLauncherProps = tasks.register("lhLauncherProperties") {
+    val out = packagingDir.map { it.file("lh-launcher.properties") }
+    outputs.file(out)
+    val icon = packageIcon
+    val win = isWindows
+    doLast {
+        out.get().asFile.also { it.parentFile.mkdirs() }.writeText(buildString {
+            appendLine("description=Lighthouse command line")
+            appendLine("java-options=-Dlh.launcher=cli --enable-native-access=ALL-UNNAMED")
+            if (win) appendLine("win-console=true")
+            appendLine("icon=" + icon.get().asFile.absolutePath.replace("\\", "/"))
+        })
+    }
+}
+
+val appImage = tasks.register<RunTool>("appImage") {
+    group = "distribution"
+    description = "jpackage --type app-image from the runtime image and the host platform jar: launchers `lighthouse` (desktop) and `lh` (command line)"
+    dependsOn(runtimeImage, appImageInput, lhLauncherProps, jpackageVersion)
+    val version = lhVersion
+    val destParent = packagingDir.map { it.dir("app-image") }
+    inputs.dir(packagingDir.map { it.dir("runtime") })
+    inputs.file(hostJar.flatMap { it.archiveFile })
+    inputs.file(packageIcon)
+    inputs.property("version", version)
+    outputs.dir(appImageDir)
+    cleanFirst.add(destParent)
+    command.set(jdkTool("jpackage").zip(hostJar.flatMap { it.archiveFile }) { jpackage, jar ->
+        // The numeric version jpackage and the stores need: see lh.dist.pkg.PackageVersion (docs/packaging.md).
+        val numeric = "@file:" + packagingDir.get().file("jpackage-version.txt").asFile.absolutePath
+        listOf(jpackage, "--type", "app-image", "--name", appImageName, "--dest", destParent.get().asFile.absolutePath,
+            "--input", packagingDir.get().dir("app-input").asFile.absolutePath, "--main-jar", jar.asFile.name, "--main-class", "lh.dist.Launcher",
+            "--runtime-image", packagingDir.get().dir("runtime").asFile.absolutePath,
+            "--app-version", numeric, "--vendor", "K3D0", "--copyright", "K3D0", "--description", "Lighthouse: API client with a desktop app and the lh command line",
+            "--icon", packageIcon.get().asFile.absolutePath,
+            "--java-options", "-Dlh.launcher=gui", "--java-options", "--enable-native-access=ALL-UNNAMED",
+            "--add-launcher", "lh=" + packagingDir.get().file("lh-launcher.properties").asFile.absolutePath)
+    })
+}
+
+val smokeTestAppImage = tasks.register<Test>("smokeTestAppImage") {
+    group = "verification"
+    description = "Runs the packaged launchers: lh version, lh doctor, lh without arguments (help), and the desktop launcher for a few seconds (under xvfb when there is no display)"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter { includeTestsMatching("lh.dist.pkg.AppImageSmokeTest") }
+    dependsOn(appImage)
+    inputs.dir(appImageDir)
+    val version = lhVersion
+    val win = isWindows
+    val imageDir = appImageDir
+    doFirst {
+        systemProperty("lh.appimage.dir", imageDir.get().asFile.absolutePath)
+        systemProperty("lh.smoke.version", version.get())
+        systemProperty("lh.appimage.windows", win.toString())
+    }
+}
+
+// ---- AppImage (Linux): packaging/appimage ---------------------------------------------------------------------------------------
+val appImageIcons = rootProject.layout.projectDirectory.dir("modules/app-desktop/src/main/resources/lh/app/icons")
+val linuxArch = hostPlatform.substringAfter("linux-", "")   // x86_64 | aarch64 ("" off Linux)
+
+val appStreamMetainfo = tasks.register<RunTool>("appStreamMetainfo") {
+    group = "distribution"
+    description = "Renders packaging/appimage/*.appdata.xml.in for this version (release entry, date)"
+    usesPkgTool()
+    val v = lhVersion
+    val template = packagingRoot.file("appimage/io.github.alfu32.lighthouse.appdata.xml.in")
+    val out = packagingDir.map { it.file("appimage/lighthouse.appdata.xml") }
+    inputs.file(template); inputs.property("version", v)
+    // a reproducible date: SOURCE_DATE_EPOCH when set, else today (UTC)
+    val date = providers.environmentVariable("SOURCE_DATE_EPOCH").map { Instant.ofEpochSecond(it.toLong()).atZone(ZoneOffset.UTC).toLocalDate().toString() }
+        .orElse(providers.provider { LocalDate.now(ZoneOffset.UTC).toString() })
+    inputs.property("date", date)
+    outputs.file(out)
+    command.set(pkgToolCommand(v.zip(date) { ver, d -> listOf("appstream", "--template", template.asFile.absolutePath, "--version", ver, "--date", d, "--out", out.get().asFile.absolutePath) }))
+}
+
+val appImageToolDir = packagingDir.map { it.dir("tools") }
+val fetchAppImageTool = tasks.register<RunTool>("fetchAppImageTool") {
+    description = "Downloads the pinned appimagetool + type2 runtime for this Linux architecture and checks the committed SHA-256s"
+    val script = packagingRoot.file("appimage/fetch-appimagetool.sh")
+    inputs.files(script, packagingRoot.file("appimage/appimagetool.sha256"))
+    outputs.upToDateWhen { false }
+    val onLinux = linuxArch.isNotEmpty()
+    onlyIf { onLinux }
+    command.set(listOf("sh", script.asFile.absolutePath, appImageToolDir.get().asFile.absolutePath, linuxArch))
+    stdoutFile.set(packagingDir.map { it.file("tools/path.txt") })
+}
+
+val appImagePackage = tasks.register<RunTool>("appImagePackage") {
+    group = "distribution"
+    description = "Linux only: the AppDir and Lighthouse-<version>-<arch>.AppImage (+ .zsync) in build/packaging/appimage-out"
+    val onLinux = linuxArch.isNotEmpty()
+    onlyIf { onLinux }
+    dependsOn(appImage, appStreamMetainfo, fetchAppImageTool)
+    val v = lhVersion
+    val outDir = packagingDir.map { it.dir("appimage-out") }
+    val script = packagingRoot.file("appimage/build-appimage.sh")
+    inputs.files(script, packagingRoot.file("appimage/AppRun"), packagingRoot.file("appimage/lighthouse-ce.desktop"))
+    inputs.dir(appImageDir); inputs.file(packagingDir.map { it.file("appimage/lighthouse.appdata.xml") })
+    inputs.property("version", v)
+    outputs.dir(outDir)
+    cleanFirst.add(outDir)
+    command.set(v.map { ver ->
+        listOf("sh", script.asFile.absolutePath, "--app-image", appImageDir.get().asFile.absolutePath,
+            "--metainfo", packagingDir.get().file("appimage/lighthouse.appdata.xml").asFile.absolutePath, "--version", ver, "--arch", linuxArch,
+            "--out", outDir.get().asFile.absolutePath, "--appimagetool", appImageToolDir.get().file("appimagetool-$linuxArch.AppImage").asFile.absolutePath,
+            "--icons", appImageIcons.asFile.absolutePath)
+    })
+}
+
+// ---- MSIX (Windows): packaging/msix ---------------------------------------------------------------------------------------------
+// `msixLayout` is plain JVM work (manifest, rendered logos, copy of the app image) and also runs on Linux for tests with
+// -Plh.msix.appImage=<dir> -Plh.msix.arch=x64|arm64; `makeappx` itself runs on Windows (packaging/msix/build-msix.ps1, see packages.yml).
+val msixArch = providers.gradleProperty("lh.msix.arch").orElse(if (hostPlatform == "windows-aarch64") "arm64" else "x64")
+val msixAppImage = providers.gradleProperty("lh.msix.appImage").map { rootProject.layout.projectDirectory.dir(it).asFile }
+val msixLayout = tasks.register<RunTool>("msixLayout") {
+    group = "distribution"
+    description = "MSIX package layout (AppxManifest.xml, Assets, App/) in build/packaging/msix-layout"
+    usesPkgTool()
+    if (!msixAppImage.isPresent) dependsOn(appImage)
+    val v = lhVersion
+    val out = packagingDir.map { it.dir("msix-layout") }
+    val template = packagingRoot.file("msix/AppxManifest.xml.in")
+    val assets = rootProject.layout.projectDirectory.dir("docs/assets")
+    inputs.file(template); inputs.dir(assets); inputs.property("version", v); inputs.property("arch", msixArch)
+    val overrideImage = msixAppImage
+    val defaultImage = appImageDir
+    inputs.dir(overrideImage.orElse(defaultImage.map { it.asFile }))
+    outputs.dir(out)
+    cleanFirst.add(out)
+    command.set(pkgToolCommand(v.zip(msixArch) { ver, arch ->
+        listOf("msix-layout", "--app-image", (overrideImage.orNull ?: defaultImage.get().asFile).absolutePath, "--out", out.get().asFile.absolutePath,
+            "--version", ver, "--arch", arch, "--assets", assets.asFile.absolutePath, "--template", template.asFile.absolutePath)
+    }))
+}
+
+// ---- snap (Linux): packaging/snap ------------------------------------------------------------------------------------------------
+// `snapProject` lays out the snapcraft project (snap/snapcraft.yaml + payload/ = the app image); snapcraft itself runs in CI
+// (snapcore/action-build) or by hand: `cd modules/distribution/build/packaging/snap-project && snapcraft pack`.
+val snapProject = tasks.register<RunTool>("snapProject") {
+    group = "distribution"
+    description = "Linux only: build/packaging/snap-project (snapcraft.yaml, desktop file, icon, payload = the jpackage app image)"
+    val onLinux = linuxArch.isNotEmpty()
+    onlyIf { onLinux }
+    dependsOn(appImage)
+    val v = lhVersion
+    val outDir = packagingDir.map { it.dir("snap-project") }
+    val script = packagingRoot.file("snap/prepare-snap.sh")
+    inputs.dir(packagingRoot.dir("snap")); inputs.dir(appImageDir); inputs.property("version", v)
+    outputs.dir(outDir)
+    command.set(v.map { ver ->
+        listOf("sh", script.asFile.absolutePath, "--app-image", appImageDir.get().asFile.absolutePath, "--icons", appImageIcons.asFile.absolutePath,
+            "--version", ver, "--out", outDir.get().asFile.absolutePath)
+    })
+}

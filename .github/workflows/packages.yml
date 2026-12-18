@@ -1,0 +1,219 @@
+# Native packages: AppImage (x86_64, aarch64), snap (amd64, arm64) and MSIX (x64, arm64 + bundle). docs/packaging.md "Native packages".
+# Reusable (release.yml calls it) and manually runnable (Actions > Packages > Run workflow; the artifacts are the packages).
+name: Packages
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 'Lighthouse version or tag (a leading v is removed), e.g. v0.1.0-alpha.17'
+        required: true
+        type: string
+      publish-store:
+        description: 'Upload the snaps to the Snap Store edge channel when the SNAPCRAFT_STORE_CREDENTIALS secret exists'
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      SNAPCRAFT_STORE_CREDENTIALS:
+        required: false
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build (empty = 0.0.0-dev.<run number>)'
+        required: false
+        type: string
+        default: ''
+permissions:
+  contents: read
+env:
+  QUICKJS_RELEASE: '0.16.2'
+jobs:
+  linux:
+    name: linux-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64,  snap: amd64, runner: ubuntu-24.04 }
+          - { arch: aarch64, snap: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    env:
+      # an env indirection: secrets cannot be tested in `if:` directly. Empty when the secret is not configured.
+      SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        env: { RAW: '${{ inputs.version }}' }
+        run: |
+          [ -n "$RAW" ] || RAW="0.0.0-dev.${{ github.run_number }}"
+          echo "VERSION=${RAW#v}" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Tools (validators, a virtual display for the desktop smoke test)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends appstream desktop-file-utils xvfb zsync squashfs-tools
+          java -version; appstreamcli --version; desktop-file-validate --version; ldd --version | head -1
+      - name: Fetch QuickJS natives
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p "$RUNNER_TEMP/qjs"
+          gh release download "$QUICKJS_RELEASE" -R alfu32/quickjs -p quickjs-ffi-libraries.zip -D "$RUNNER_TEMP/qjs" --clobber
+      # runtime image (jlink; fails when jdeps reports a module packaging/runtime-modules.txt lacks), app image (jpackage), the launchers
+      # smoke test (lh version, lh doctor, the desktop launcher for a few seconds under xvfb), the AppDir/AppImage and the snap project.
+      - name: Build the app image, smoke-test it, build the AppImage and the snap project
+        run: |
+          ./gradlew :distribution:smokeTestAppImage :distribution:appImagePackage :distribution:snapProject \
+            -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" -Plh.version="$VERSION" --console=plain
+      - name: What was built
+        run: |
+          P=modules/distribution/build/packaging
+          cat $P/runtime/release | head -5
+          du -sh $P/runtime $P/app-image/lighthouse
+          ls -lh $P/appimage-out
+          find $P/app-image/lighthouse -maxdepth 3 | sort | head -60
+      - name: Smoke-test the AppImage
+        run: |
+          set -eu
+          OUT="$PWD/modules/distribution/build/packaging/appimage-out"
+          A="$OUT/Lighthouse-$VERSION-${{ matrix.arch }}.AppImage"
+          test -s "$A"; test -s "$A.zsync"
+          export APPIMAGE_EXTRACT_AND_RUN=1   # CI has no FUSE
+          test "$("$A" lh version)" = "lh $VERSION"
+          "$A" lh doctor
+          ln -s "$A" "$RUNNER_TEMP/lh"
+          test "$("$RUNNER_TEMP/lh" version)" = "lh $VERSION"      # argv0 dispatch
+          # --install / --uninstall into a throw-away home, then the lh link works
+          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"
+          "$A" --install
+          test -L "$HOME/.local/bin/lh"; desktop-file-validate "$HOME/.local/share/applications/lighthouse-ce.desktop"
+          test "$("$HOME/.local/bin/lh" version)" = "lh $VERSION"
+          "$A" --uninstall
+          test ! -e "$HOME/.local/bin/lh"
+          # the desktop app starts from the AppImage and its window class is the one the .desktop file declares
+          xvfb-run -a sh -c '"$0" & PID=$!; sleep 10; kill -0 $PID; xprop -root >/dev/null; xwininfo -root -tree | grep -i lighthouse; kill $PID' "$A"
+      - uses: snapcore/action-build@v1
+        id: snapcraft
+        with:
+          path: modules/distribution/build/packaging/snap-project
+      - name: Smoke-test the snap (installed with --dangerous, confined)
+        run: |
+          set -eu
+          SNAP_FILE="${{ steps.snapcraft.outputs.snap }}"
+          ls -lh "$SNAP_FILE"
+          unsquashfs -ll "$SNAP_FILE" | head -40
+          sudo snap install --dangerous "$SNAP_FILE"
+          test "$(lighthouse-ce.lh version)" = "lh $VERSION"
+          lighthouse-ce.lh doctor
+          ls -la ~/snap/lighthouse-ce/common
+          sudo snap remove lighthouse-ce
+          # the file name the release publishes
+          mkdir -p packages
+          cp "$SNAP_FILE" "packages/lighthouse-ce_${VERSION}_${{ matrix.snap }}.snap"
+          cp "modules/distribution/build/packaging/appimage-out/Lighthouse-$VERSION-${{ matrix.arch }}.AppImage"* packages/
+      # Only when the repository secret exists and the caller asked for it (a release); never fails the workflow when absent.
+      - name: Upload the snap to the Snap Store (edge)
+        if: ${{ inputs.publish-store && env.SNAPCRAFT_STORE_CREDENTIALS != '' }}
+        uses: snapcore/action-publish@v1
+        with:
+          snap: packages/lighthouse-ce_${{ env.VERSION }}_${{ matrix.snap }}.snap
+          release: edge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-linux-${{ matrix.arch }}
+          path: packages/*
+          if-no-files-found: error
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-packages-linux-${{ matrix.arch }}
+          path: |
+            **/build/reports/tests/**
+            modules/distribution/build/packaging/modules-computed.txt
+            modules/distribution/build/packaging/appimage-out/AppDir/**
+
+  windows:
+    name: windows-${{ matrix.msix }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { msix: x64,   runner: windows-latest }
+          - { msix: arm64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    defaults: { run: { shell: bash } }
+    outputs:
+      msix-version: ${{ steps.layout.outputs.msix_version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        env: { RAW: '${{ inputs.version }}' }
+        run: |
+          [ -n "$RAW" ] || RAW="0.0.0-dev.${{ github.run_number }}"
+          echo "VERSION=${RAW#v}" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Fetch QuickJS natives
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p "$RUNNER_TEMP/qjs"
+          gh release download "$QUICKJS_RELEASE" -R alfu32/quickjs -p quickjs-ffi-libraries.zip -D "$RUNNER_TEMP/qjs" --clobber
+      - name: Build the app image, smoke-test it, lay out the MSIX
+        run: |
+          java -version
+          ./gradlew :distribution:smokeTestAppImage :distribution:msixLayout \
+            -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" -Plh.version="$VERSION" -Plh.msix.arch=${{ matrix.msix }} --console=plain
+      - name: What was laid out
+        id: layout
+        run: |
+          L=modules/distribution/build/packaging/msix-layout
+          ls "$L" "$L/App" | head -40
+          du -sh "$L/App"
+          cat "$L/AppxManifest.xml"
+          V=$(grep -o 'Version="[0-9.]*"' "$L/AppxManifest.xml" | head -1 | cut -d'"' -f2)
+          echo "msix_version=$V" >> "$GITHUB_OUTPUT"
+      - name: Pack the MSIX (makeappx) and check it
+        shell: pwsh
+        run: |
+          ./packaging/msix/build-msix.ps1 -Layout modules/distribution/build/packaging/msix-layout -Version $env:VERSION -Arch ${{ matrix.msix }} -Out packages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-windows-${{ matrix.msix }}
+          path: packages/*
+          if-no-files-found: error
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-packages-windows-${{ matrix.msix }}
+          path: |
+            **/build/reports/tests/**
+            modules/distribution/build/packaging/msix-layout/AppxManifest.xml
+
+  msix-bundle:
+    name: msixbundle + msixupload
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        shell: bash
+        env: { RAW: '${{ inputs.version }}' }
+        run: |
+          [ -n "$RAW" ] || RAW="0.0.0-dev.${{ github.run_number }}"
+          echo "VERSION=${RAW#v}" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'package-windows-*', path: msix, merge-multiple: true }
+      - name: Bundle
+        shell: pwsh
+        run: ./packaging/msix/bundle-msix.ps1 -Dir msix -Version $env:VERSION -MsixVersion '${{ needs.windows.outputs.msix-version }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-windows-bundle
+          path: |
+            msix/*.msixbundle
+            msix/*.msixupload
+          if-no-files-found: error

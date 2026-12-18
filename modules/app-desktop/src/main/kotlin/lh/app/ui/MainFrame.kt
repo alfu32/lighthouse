@@ -126,6 +126,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
     private val redoAction = command("Redo", "Redo") { redoFocused() }
     private val settingsAction = command("Preferences…", "Application settings", "ctrl COMMA") { openPreferences() }
     private val paletteAction = command("Command palette…", "Command palette", "ctrl K") { palette() }
+    private val coffeeButton = CoffeeButton().apply { addActionListener { CoffeeDialog.show(this@MainFrame) } }
     private val workspaceLabel = WorkspaceLabel().apply { name = "titlebar-workspace" }
     private val versionLabel = javax.swing.JLabel(lh.app.AppVersion.current()).apply { name = "titlebar-version" }
     /** True when the menu and the buttons live in the custom (FlatLaf) title bar; false: a row below the native title bar. */
@@ -326,6 +327,8 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
         }
         into.add(versionLabel)
         into.add(titleButton("palette", paletteAction, TitleBarIcons.palette()))
+        into.add(javax.swing.Box.createHorizontalStrut(6))
+        into.add(coffeeButton)   // last: right before the window buttons of the custom title bar
         refreshStatusRight(); refreshActions()
     }
 
@@ -452,6 +455,7 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
         })
         add(JMenu("Help").apply {
             add(item("Keyboard shortcuts") { KeyboardShortcutsDialog.show(this@MainFrame) })
+            add(item("Buy me a coffee…") { CoffeeDialog.show(this@MainFrame) })
             add(item("About Lighthouse") { showAbout() })
         })
     }
@@ -861,8 +865,11 @@ class MainFrame(val controller: AppController) : JFrame(prepareWindow(controller
         val barX = SwingUtilities.convertPoint(bar, 0, 0, rootPane).x
         val buttonsX = SwingUtilities.convertPoint(close.parent, 0, 0, rootPane).x
         if (buttonsX <= barX) return
-        val others = bar.components.filter { it !== workspaceLabel && it.isVisible }.sumOf { it.preferredSize.width }
-        workspaceLabel.setBudget(buttonsX - barX - others - glueReserve)
+        fun others() = bar.components.filter { it !== workspaceLabel && it.isVisible }.sumOf { it.preferredSize.width }
+        // the coffee button's label gives way only when the bar overflows even without the collection path
+        coffeeButton.compact = false
+        if (buttonsX - barX - others() - glueReserve < 0) coffeeButton.compact = true
+        workspaceLabel.setBudget(buttonsX - barX - others() - glueReserve)
         relayoutTitleBar()
     }
 

@@ -1,0 +1,89 @@
+#!/bin/sh
+# AppRun of the Lighthouse AppImage.
+#   (no arguments)            the desktop app
+#   lh ... | --cli ...        the command line (also when the AppImage is started through a symlink named `lh`)
+#   --install | --uninstall   add/remove the menu entry, icons and the `lh` command for the current user (never system dirs)
+set -eu
+
+HERE="$(dirname "$(readlink -f "$0")")"
+APP="$HERE/usr/lib/lighthouse"
+DESKTOP_ID="lighthouse-ce"
+
+# The AppImage runtime exports ARGV0 (the name it was started as); fall back to $0 for an extracted AppDir.
+invoked="$(basename "${ARGV0:-$0}")"
+
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+BIN_DIR="$HOME/.local/bin"
+DESKTOP_FILE="$DATA_HOME/applications/$DESKTOP_ID.desktop"
+
+install_user() {
+    if [ -z "${APPIMAGE:-}" ]; then
+        echo "lighthouse: --install only works from the AppImage file itself (\$APPIMAGE is not set); nothing was changed." >&2
+        exit 1
+    fi
+    # Characters that would need Desktop Entry escaping in Exec are refused instead of escaped.
+    if printf '%s' "$APPIMAGE" | grep -q '["`$%\\]' || [ "$(printf '%s' "$APPIMAGE" | wc -l)" -ne 0 ]; then
+        echo "lighthouse: the AppImage path contains one of \" \` \$ % \\ or a newline; move the file and run --install again." >&2
+        exit 1
+    fi
+    mkdir -p "$DATA_HOME/applications" "$BIN_DIR"
+    # desktop entry: the packaged one with Exec pointing at this AppImage file (a plain path, quoted per the Desktop Entry spec)
+    tmp="$DESKTOP_FILE.tmp.$$"
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            Exec=*) printf 'Exec="%s" %%F\n' "$APPIMAGE" ;;
+            TryExec=*) ;;
+            *) printf '%s\n' "$line" ;;
+        esac
+    done < "$HERE/$DESKTOP_ID.desktop" > "$tmp"
+    printf 'TryExec=%s\nX-AppImage-Integrate=false\n' "$APPIMAGE" >> "$tmp"
+    mv "$tmp" "$DESKTOP_FILE"
+    echo "wrote $DESKTOP_FILE"
+    for icon in "$HERE"/usr/share/icons/hicolor/*/apps/"$DESKTOP_ID.png"; do
+        [ -f "$icon" ] || continue
+        size="$(basename "$(dirname "$(dirname "$icon")")")"
+        mkdir -p "$DATA_HOME/icons/hicolor/$size/apps"
+        cp "$icon" "$DATA_HOME/icons/hicolor/$size/apps/$DESKTOP_ID.png"
+        echo "wrote $DATA_HOME/icons/hicolor/$size/apps/$DESKTOP_ID.png"
+    done
+    link="$BIN_DIR/lh"
+    if [ -e "$link" ] && [ ! -L "$link" ]; then
+        echo "lighthouse: $link exists and is not a symlink; left alone (remove it to get the lh command)." >&2
+    else
+        ln -sfn "$APPIMAGE" "$link"
+        echo "linked $link -> $APPIMAGE"
+    fi
+    case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "note: $BIN_DIR is not in your PATH; add it to use the lh command." ;; esac
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DATA_HOME/applications" >/dev/null 2>&1 || true
+    command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
+    echo "Lighthouse is installed for this user. Undo with: \"$APPIMAGE\" --uninstall"
+}
+
+uninstall_user() {
+    removed=0
+    rm_if() { if [ -e "$1" ] || [ -L "$1" ]; then rm -f "$1"; echo "removed $1"; removed=1; fi; }
+    rm_if "$DESKTOP_FILE"
+    for icon in "$DATA_HOME"/icons/hicolor/*/apps/"$DESKTOP_ID.png"; do
+        [ -f "$icon" ] && rm_if "$icon"
+    done
+    link="$BIN_DIR/lh"
+    if [ -L "$link" ]; then
+        case "$(readlink "$link")" in
+            *[Ll]ighthouse*) rm_if "$link" ;;
+            *) echo "lighthouse: $link points to $(readlink "$link"), which is not a Lighthouse AppImage; left alone." >&2 ;;
+        esac
+    fi
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DATA_HOME/applications" >/dev/null 2>&1 || true
+    [ "$removed" -eq 1 ] || echo "nothing to remove: Lighthouse was not installed for this user."
+    echo "Your data (~/.lighthouse) and cache (~/.cache/lighthouse) were not touched."
+}
+
+case "${1:-}" in
+    --install) install_user; exit 0 ;;
+    --uninstall) uninstall_user; exit 0 ;;
+    --cli|lh) shift; exec "$APP/bin/lh" "$@" ;;
+esac
+case "$invoked" in
+    lh|lh.*|lh-*) exec "$APP/bin/lh" "$@" ;;
+esac
+exec "$APP/bin/lighthouse" "$@"

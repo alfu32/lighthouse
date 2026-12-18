@@ -164,6 +164,7 @@ class TitleBarGuiTest {
             val other = tempDir("col2-")
             f.c.workspace.createCollection(other, "Second"); f.c.workspace.setActive(other)
             await("follows the active collection") { ws.collectionName == "Second" && ws.folderPath == other.toString() }
+            Thread.sleep(800)   // the bar re-fits its label after the collection changed; click once it has settled
             f.click("titlebar-palette")
             await("palette open") { Window.getWindows().any { it is CommandPaletteDialog && it.isShowing } }
             edt { Window.getWindows().filterIsInstance<CommandPaletteDialog>().forEach { it.dispose() } }
@@ -190,8 +191,10 @@ class TitleBarGuiTest {
         val f = fixture()
         try {
             val ws = f.find("titlebar-workspace") as WorkspaceLabel
-            await("painted") { ws.displayedText.startsWith("Demo") }
-            val fullWidth = ws.width
+            // laid out as well as painted: the width is compared below, so it must be the settled one
+            await("painted") { ws.displayedText.startsWith("Demo") && ws.width > 0 }
+            var fullWidth = 0
+            edt { fullWidth = ws.width }
             edt { f.frame.setSize(900, 800) }
             await("narrower and still readable or gone") { ws.width < fullWidth && (ws.displayedText.isEmpty() || ws.displayedText.contains("…") || ws.displayedText.length < ("Demo   " + f.root).length) }
             // the buttons stay inside the window area, not under the window buttons

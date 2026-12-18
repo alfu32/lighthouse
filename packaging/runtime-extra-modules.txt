@@ -1,0 +1,15 @@
+# Modules added to the runtime image although jdeps cannot see a static reference (loaded by name, by ServiceLoader or by the JDK
+# itself). The runtime image is the union of runtime-modules.txt and this list. Format: <module>  # reason
+jdk.charsets          # non-UTF charsets (Shift_JIS, GBK, windows-125x, ...) of HTTP/SQL responses: Charset.forName() finds them by service lookup
+jdk.localedata        # number/date formats of non-English locales in the desktop app
+jdk.zipfs             # FileSystems.newFileSystem on .zip/.jar paths (importers, archives), a provider found by ServiceLoader
+jdk.crypto.ec         # elliptic-curve TLS/JWT keys (a stub in JDK 25, kept so older provider lookups still resolve)
+jdk.crypto.cryptoki   # PKCS#11 key stores and smart cards for client certificates (security provider loaded by name)
+jdk.security.auth     # JAAS login modules (Kerberos/NTLM/Unix/NT), used by SQL Server integrated auth and HTTP negotiate
+jdk.security.jgss     # GSS-API Kerberos mechanism (loaded as a provider)
+java.security.sasl    # SASL mechanisms used by JDBC drivers and MQTT/SMTP-style auth
+jdk.naming.dns        # JNDI DNS provider (SRV/TXT lookups by database drivers)
+jdk.management        # com.sun.management extensions (memory figures in doctor), loaded by name
+java.xml.crypto       # XML signatures for SOAP/WS-Security
+java.prefs            # java.util.prefs, used by Swing look-and-feel and file choosers
+java.logging          # java.util.logging, used by every bundled library (java.base alone has no logging)

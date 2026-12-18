@@ -22,4 +22,17 @@ class LauncherTest {
         assertEquals(52, classMajor("lh/dist/Launcher.class"), "Launcher must be Java 8 bytecode so every JVM can print the message")
         assertEquals(Launcher.MIN_JAVA, classMajor("lh/dist/MainKt.class") - 44, "MIN_JAVA must equal the Java level the Kotlin entry point is compiled for")
     }
+
+    @Test fun lhHomeEnvironmentVariableBecomesTheSystemPropertyUnlessOneIsSet() {
+        val saved = System.getProperty("lh.home")
+        try {
+            System.clearProperty("lh.home")
+            Launcher.adoptLhHome(mapOf("LH_HOME" to "  "))
+            assertEquals(null, System.getProperty("lh.home"))
+            Launcher.adoptLhHome(mapOf("LH_HOME" to "/data/lh"))
+            assertEquals("/data/lh", System.getProperty("lh.home"))
+            Launcher.adoptLhHome(mapOf("LH_HOME" to "/other"))
+            assertEquals("/data/lh", System.getProperty("lh.home"), "an explicit property wins")
+        } finally { if (saved == null) System.clearProperty("lh.home") else System.setProperty("lh.home", saved) }
+    }
 }

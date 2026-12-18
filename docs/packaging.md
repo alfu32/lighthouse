@@ -138,3 +138,161 @@ so macOS Gatekeeper and Windows SmartScreen behaviour for a downloaded jar and i
 
 `lh version` about 0.27 s; `lh doctor` about 0.33 s, cold (extracting the 1.3 MB library) and warm alike; resident memory for
 `lh version` about 83 MB. The desktop app was started from the jar on a virtual display (Xvfb) and rendered its main window with nothing on stderr; start-up time of the window was not measured.
+
+# Native packages: AppImage, snap, MSIX
+
+Besides the fat JARs (which need a Java 24+ you install yourself) Lighthouse is packaged with **its own Java runtime**, for Linux
+(AppImage, snap) and Windows (MSIX for the Microsoft Store), for x86_64/amd64 and aarch64/arm64. Every package installs the
+desktop launcher and the `lh` command. Everything is built by `.github/workflows/packages.yml` (called by the release workflow) from
+the sources in `packaging/`; macOS (dmg/pkg) is not packaged yet (follow-up).
+
+## What is inside
+
+- **Runtime**: `jlink` of the JDK that builds the package (Temurin 25.x on CI, the same one the tests run on), trimmed with
+  `--strip-debug --no-header-files --no-man-pages --compress zip-6`: about 76 MB on Linux x86_64 instead of a 300 MB JDK. Its version
+  is in `lib/runtime/release` of the package. Modules = `packaging/runtime-modules.txt` (what `jdeps --print-module-deps
+  --multi-release 25` reports for the platform jar) + `packaging/runtime-extra-modules.txt` (loaded by name, so jdeps cannot see
+  them; each line says why: charsets, locale data, zipfs, PKCS#11, Kerberos/JAAS for integrated database login, SASL, JNDI DNS,
+  XML signatures, `com.sun.management`, prefs, logging). `:distribution:verifyRuntimeModules` fails with the list of missing
+  modules when a new dependency makes jdeps report one that the checked-in file lacks, so a missing module is caught at build time,
+  not as a `NoClassDefFoundError` in the field.
+- **App image** (`jpackage --type app-image`, about 133 MB on Linux): the **platform** fat JAR (not the universal one, so only that
+  platform's natives), the runtime and two launchers from one jar and one main class (`lh.dist.Launcher`):
+  `lighthouse` (desktop, no console window on Windows) and `lh` (command line; `lh` without arguments prints the help and never opens a
+  window; it sets `-Dlh.launcher=cli`). The launchers carry `--enable-native-access=ALL-UNNAMED` themselves; there is nothing to pass.
+- Vendor K3D0. The repository has **no licence file**: the AppStream `project_license` is `LicenseRef-proprietary` and the snap's
+  `license` is `Proprietary` as placeholders; set both when a licence is chosen.
+
+## Version numbers
+
+jpackage (Windows) and the Microsoft Store need numbers. `lh.dist.pkg.PackageVersion` maps `major.minor.patch[-stage.n]` to
+`A.B.C` (MSIX `A.B.C.0`: the Store requires the last part 0 and every upload higher than the last):
+`A = major + 1` (the Store does not accept a first part of 0), `B = minor`, `C = patch*1000 + stage*100 + n` with stage dev 0, alpha 1, beta 2, rc 3, final 9.
+
+| Lighthouse | MSIX / jpackage |
+|---|---|
+| `0.1.0-alpha.16` | `1.1.116.0` |
+| `0.1.0-beta.1` | `1.1.201.0` |
+| `0.1.0-rc.2` | `1.1.302.0` |
+| `0.1.0` | `1.1.900.0` |
+| `0.1.1-alpha.1` | `1.1.1101.0` |
+| `1.0.0` | `2.0.900.0` |
+| `0.0.0-dev.12` (workflow_dispatch builds, never for a store) | `1.0.12.0` |
+
+Limits: pre-release number at most 99, patch at most 65. The order alpha < beta < rc < final is tested (`PackageVersionTest`).
+
+## AppImage
+
+Files: `Lighthouse-<version>-x86_64.AppImage`, `Lighthouse-<version>-aarch64.AppImage` and their `.zsync` files (update information
+`gh-releases-zsync|alfu32|lighthouse|latest|Lighthouse-*-<arch>.AppImage.zsync` is embedded, so AppImageUpdate and managers can
+delta-update; note GitHub's `latest` means the latest non-pre-release release, so updating only works from the first stable release on).
+
+```
+chmod +x Lighthouse-<version>-x86_64.AppImage
+./Lighthouse-<version>-x86_64.AppImage              # desktop app
+./Lighthouse-<version>-x86_64.AppImage lh run my-collection   # command line (also: --cli ...)
+./Lighthouse-<version>-x86_64.AppImage --install    # menu entry + icons + the `lh` command for this user
+./Lighthouse-<version>-x86_64.AppImage --uninstall
+```
+
+`--install` writes `~/.local/share/applications/lighthouse-ce.desktop` (Exec = this file), icons under
+`~/.local/share/icons/hicolor/<size>/apps/`, and the symlink `~/.local/bin/lh` to the AppImage (started under the name `lh`, `AppRun`
+runs the command line). It prints each file, never touches system folders, can be repeated, and refuses when `$APPIMAGE` is not set
+(not started from the AppImage file). `--uninstall` removes exactly those files (and the link only if it points to a Lighthouse
+AppImage); `~/.lighthouse` and the caches stay. Move the file first, then run `--install` again, if you relocate it.
+
+Discoverability (what AppImage managers read): `lighthouse-ce.desktop` (Name, GenericName=API Client, Categories=Development;Network;,
+StartupWMClass=`lh-dist-Launcher`, the window class Swing gives the app, checked with `xprop`), the icon as `lighthouse-ce.png` and `.DirIcon`,
+and `usr/share/metainfo/io.github.alfu32.lighthouse.appdata.xml` (AppStream: summary, description, developer K3D0, homepage and bug
+tracker, OARS content rating, three screenshots from this repository, one `release` entry). To list it on
+[appimage.github.io](https://github.com/AppImage/appimage.github.io) the owner opens a pull request that adds `data/Lighthouse` with
+the repository link (see that repository's README); nothing is submitted by the build. Tools that index it
+(Gear Lever, AppImageLauncher, appimaged, AM) use the data above.
+
+Requirements: an X11 or XWayland session with the usual desktop libraries (libX11, fontconfig), a glibc of at least **2.35** (Ubuntu 22.04,
+Debian 12, Fedora 36 and newer; the limit comes from the QuickJS library `libqjs.so`, the bundled JDK needs 2.17), and FUSE 2 or
+`--appimage-extract-and-run` (also set by `APPIMAGE_EXTRACT_AND_RUN=1`). Native libraries are extracted to `~/.cache/lighthouse/native`
+(never into the read-only mount); settings live in `~/.lighthouse`.
+
+## snap
+
+`lighthouse-ce_<version>_amd64.snap` and `_arm64.snap`: base core24, strict confinement, grade `devel` (the Store takes `devel` snaps
+only in edge and beta; set `grade: stable` in `packaging/snap/snap/snapcraft.yaml` for stable releases).
+
+```
+sudo snap install --dangerous lighthouse-ce_<version>_amd64.snap     # until it is in the Store
+lighthouse-ce                       # desktop app (also in the application menu)
+lighthouse-ce.lh version            # command line
+sudo snap alias lighthouse-ce.lh lh # then just: lh run ...
+```
+
+Plugs: desktop, desktop-legacy, x11, wayland, unity7, opengl, home, removable-media, network, network-bind (mock servers listen). The
+`lh` app has home, removable-media, network, network-bind. **Data location**: a strict snap cannot write hidden folders in the real
+home, and the JVM takes `user.home` from the passwd entry (not from the `HOME` snapd remaps). So the snap's own launcher
+(`packaging/snap/snap-run`) sets `LH_HOME=$SNAP_USER_COMMON/lighthouse` and `LH_NATIVE_DIR=$SNAP_USER_COMMON/native`, i.e.
+`~/snap/lighthouse-ce/common/lighthouse`: settings, mock registry, JDBC drivers, proxy and TLS config. An existing `~/.lighthouse` is not
+migrated (copy it there by hand). Collections are normal folders; the home plug gives access to **visible** files in the real home (a
+collection in `~/api` works, one in `~/.hidden/api` does not), and removable media. Files such as `~/.gitconfig` and `~/.ssh` are
+not readable (hidden), so Git over SSH from inside the snap is limited; use the AppImage or the jar for that.
+
+File dialogs: GTK 3 is not staged (the native chooser needs schemas and themes a plain strict snap lacks), so `isGtk3Available()` is false and
+FlatLaf shows the Swing dialog (`FileDialogs`, `SystemFileDialogBackend.nativeAvailable`); nothing to configure.
+
+The alias `lh` for everybody needs the Snap Store's approval. After the first upload the owner asks on <https://forum.snapcraft.io> (category
+"store-requests"): *"Please grant the auto-alias `lh` to `lighthouse-ce.lh` of the snap `lighthouse-ce`. `lh` is the documented command-line name of
+Lighthouse (https://github.com/alfu32/lighthouse), the upstream project, whose own docs, scripts and CI examples all call it `lh`; publisher K3D0 owns the project."*
+
+Store upload: `snapcraft register lighthouse-ce`; `snapcraft export-login --snaps lighthouse-ce --acls package_access,package_push,package_release -`
+and store the output as the repository secret `SNAPCRAFT_STORE_CREDENTIALS`. A release then uploads both snaps to the `edge`
+channel (skipped silently without the secret). Promote with `snapcraft release lighthouse-ce <revision> beta`.
+
+## MSIX (Microsoft Store)
+
+Files: `Lighthouse-<version>-x64.msix`, `-arm64.msix`, `Lighthouse-<version>.msixbundle` (both) and `Lighthouse-<version>.msixupload` (the
+bundle in a zip; this is what Partner Center takes). They are **unsigned**: the Store signs what it publishes. An unsigned package cannot
+be installed by double-clicking, and signing it with a private certificate would not honestly carry the Store publisher identity, so there is no
+sideload build.
+
+Identity (reserved by the owner): Name `K3D0.lighthouse-ce`, Publisher `CN=7F0CBC95-8035-4AF2-9B17-C38D58351CE5`, PublisherDisplayName `K3D0`,
+Package Family Name `K3D0.lighthouse-ce_tfmtd4yrk952g`, Store ID `9PJMGHPS7DM2`. `MsixManifestTest` pins the first three.
+
+Design (`packaging/msix/AppxManifest.xml.in`): two applications from the same app image under `App\`: `Lighthouse` (`lighthouse.exe`, tile and
+Start entry) and `Lh` (`lh.exe`, console, `AppListEntry="none"`) with an **app execution alias** `lh.exe`, so `lh` works in any terminal after
+installing. Capabilities: `runFullTrust` (a Java desktop app is a full-trust Win32 app), `internetClient`, `internetClientServer` and
+`privateNetworkClientServer` (mock servers listen, local servers are called). `MinVersion 10.0.17763.0` (Windows 10 1809) is the oldest release with the
+execution-alias and `desktop4` elements used. Logos (StoreLogo, Square44, Square150, Wide310x150 at scales 100/200/400, Square44 target sizes
+incl. unplated) are rendered from the SVG master by `lh.dist.pkg.Msix` (pure JVM, no tools).
+
+Where it writes: user data goes to `%USERPROFILE%\.lighthouse` (outside AppData, not virtualised, shared with the jar and the CLI); the native
+library cache is `%LOCALAPPDATA%\lighthouse\native`, which a packaged app sees redirected to its package folder (writable, and DLLs load from it).
+Nothing is written next to the executable (the package folder is read-only).
+
+Owner steps: Partner Center > the reserved app "Lighthouse" > new submission > upload the `.msixupload`; check the age rating, privacy policy URL
+and the store listing text; `runFullTrust` needs the "restricted capability" justification (a Java desktop app has no packaged-UWP alternative).
+For local development: `./gradlew :distribution:msixLayout` (on Windows after `:distribution:appImage`) then, in an elevated or developer-mode
+PowerShell, `Add-AppxPackage -Register modules\distribution\build\packaging\msix-layout\AppxManifest.xml` registers the unpacked layout without signing.
+
+## Building locally
+
+```
+export JAVA_HOME=<a Temurin 25 JDK>
+Q="-Plh.quickjs.zip=/path/quickjs-ffi-libraries.zip -Plh.version=0.1.0-alpha.17"
+./gradlew :distribution:runtimeImage $Q          # build/packaging/runtime
+./gradlew :distribution:appImage $Q              # build/packaging/app-image/lighthouse (host platform only)
+./gradlew :distribution:smokeTestAppImage $Q     # runs lh version, lh doctor, lh, and the desktop launcher (xvfb-run when headless)
+./gradlew :distribution:appImagePackage $Q       # Linux: AppDir + .AppImage + .zsync in build/packaging/appimage-out (downloads the pinned appimagetool)
+./gradlew :distribution:snapProject $Q           # Linux: snapcraft project; then `snapcraft pack` in build/packaging/snap-project
+./gradlew :distribution:msixLayout $Q            # MSIX layout (any OS; Windows: after appImage; elsewhere add -Plh.msix.appImage=<dir> -Plh.msix.arch=x64)
+pwsh packaging/msix/build-msix.ps1 -Layout modules/distribution/build/packaging/msix-layout -Version 0.1.0-alpha.17 -Arch x64 -Out out   # Windows SDK
+```
+
+None of these is part of `build`/`check`; the unit tests of the version mapping, manifest, assets and AppStream template run in `test`.
+Validators used when installed: `desktop-file-validate`, `appstreamcli validate --no-net`. `appimagetool` and the AppImage runtime are pinned by version
+and SHA-256 in `packaging/appimage/appimagetool.sha256`.
+
+## Known limits
+
+- Packages are built on Linux x86_64 and checked locally there; the arm64 packages, the snap build and the MSIX packing run for the first time in CI.
+- No licence file in the repository (placeholders above). The MSIX is unsigned outside the Store. The AppImage `latest` update channel skips pre-releases.
+- The window class is `lh-dist-Launcher` (the main class), not a friendly name; JDK 25 has no supported property to change it without reflection on `sun.awt.X11`.
+- The desktop app prints two SLF4J "no-operation logger" lines on stderr when started from a terminal (a bundled library; harmless).

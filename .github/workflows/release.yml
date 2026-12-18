@@ -30,7 +30,7 @@ jobs:
           test "$(ls out/lighthouse-*.jar | wc -l)" -eq 7   # universal + linux/macos/windows x x86_64/aarch64
           cp modules/distribution/build/release-icons/* out/
           for f in lighthouse-icons-"$VERSION".zip lighthouse.ico lighthouse.svg lighthouse.png; do test -s "out/$f"; done
-          (cd out && sha256sum $(ls | grep -v '^SHA256SUMS$' | sort) > SHA256SUMS)
+          # SHA256SUMS is written by the `assemble` job, after the packages are added
       - name: Check the file that will be published
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
@@ -38,13 +38,43 @@ jobs:
           java -jar out/lighthouse-"$VERSION"-all.jar doctor
       - uses: actions/upload-artifact@v4
         with: { name: dist, path: out }
+  # AppImage, snap and MSIX packages (packages.yml). A failing package build fails the release; the optional Snap Store upload is skipped
+  # without the SNAPCRAFT_STORE_CREDENTIALS secret.
+  packages:
+    uses: ./.github/workflows/packages.yml
+    with:
+      version: ${{ github.ref_name }}
+      publish-store: true
+    secrets: inherit
+  assemble:
+    needs: [verify, packages]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: out }
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'package-*', path: out, merge-multiple: true }
+      - name: Check the release set and write SHA256SUMS
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          cd out
+          test "$(ls lighthouse-*.jar | wc -l)" -eq 7
+          for f in "Lighthouse-$VERSION-x86_64.AppImage" "Lighthouse-$VERSION-aarch64.AppImage" "Lighthouse-$VERSION-x86_64.AppImage.zsync" "Lighthouse-$VERSION-aarch64.AppImage.zsync" \
+                   "lighthouse-ce_${VERSION}_amd64.snap" "lighthouse-ce_${VERSION}_arm64.snap" \
+                   "Lighthouse-$VERSION-x64.msix" "Lighthouse-$VERSION-arm64.msix" "Lighthouse-$VERSION.msixbundle" "Lighthouse-$VERSION.msixupload"; do
+            test -s "$f" || { echo "missing package file: $f"; ls -l; exit 1; }
+          done
+          sha256sum $(ls | grep -v '^SHA256SUMS$' | sort) > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with: { name: release, path: out }
   publish:
-    needs: verify
+    needs: assemble
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: dist, path: out }
+        with: { name: release, path: out }
       - name: Create GitHub release
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |

@@ -15,6 +15,7 @@ public final class Launcher {
     private Launcher() {}
 
     public static void main(String[] args) throws Throwable {
+        adoptLhHome(System.getenv());
         int feature = javaFeature(System.getProperty("java.specification.version", ""));
         if (feature < MIN_JAVA) {
             System.err.println("Lighthouse needs Java " + MIN_JAVA + " or newer, but this is Java " + System.getProperty("java.version")
@@ -28,6 +29,19 @@ public final class Launcher {
             main.invoke(null, (Object) args);
         } catch (InvocationTargetException e) {
             throw e.getCause() != null ? e.getCause() : e;
+        }
+    }
+
+    /**
+     * The per-user state folder is {@code -Dlh.home}, else {@code LH_HOME}, else {@code ~/.lighthouse}. Most modules read both, the
+     * desktop settings only the property; so the environment variable is copied into the property here (an explicit property wins).
+     * Packages that cannot write to the real home (snap) set LH_HOME in their own environment instead of passing JVM options.
+     */
+    static void adoptLhHome(java.util.Map<String, String> env) {
+        String fromEnv = env.get("LH_HOME");
+        String current = System.getProperty("lh.home");
+        if ((current == null || current.trim().isEmpty()) && fromEnv != null && !fromEnv.trim().isEmpty()) {
+            System.setProperty("lh.home", fromEnv);
         }
     }
 

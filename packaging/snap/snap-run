@@ -1,0 +1,40 @@
+#!/bin/sh
+# Entry point of both snap apps: snap-run lighthouse|lh [arguments...]
+# A strict snap sees only its own files plus what the plugs allow, so the environment the app needs is set here (in the snap's own
+# launcher; users never pass JVM options).
+set -eu
+which_app="$1"; shift
+
+case "$(uname -m)" in
+    x86_64) triplet=x86_64-linux-gnu ;;
+    aarch64) triplet=aarch64-linux-gnu ;;
+    *) triplet= ;;
+esac
+export LD_LIBRARY_PATH="$SNAP/usr/lib/$triplet:$SNAP/lib/$triplet${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+# Writable per-user places. snapd points HOME at ~/snap/lighthouse-ce/<revision>, but the JVM takes user.home from the passwd entry (the
+# real home, where hidden folders are not writable for a strict snap), so state goes to SNAP_USER_COMMON (kept across revisions) explicitly.
+# `lh.dist.Launcher` turns LH_HOME into -Dlh.home; LH_NATIVE_DIR is the native-library extraction folder (exec-mounted, user-writable).
+export LH_HOME="${LH_HOME:-$SNAP_USER_COMMON/lighthouse}"
+export LH_NATIVE_DIR="${LH_NATIVE_DIR:-$SNAP_USER_COMMON/native}"
+mkdir -p "$LH_HOME" "$LH_NATIVE_DIR"
+
+if [ "$which_app" = lighthouse ]; then
+    # fontconfig: the host's /etc/fonts is not visible; use the staged fonts and a cache in SNAP_USER_COMMON
+    conf="$SNAP_USER_COMMON/fonts.conf"
+    cat > "$conf.tmp" <<CONF
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <dir>$SNAP/usr/share/fonts</dir>
+  <dir>/usr/share/fonts</dir>
+  <dir>/usr/local/share/fonts</dir>
+  <cachedir>$SNAP_USER_COMMON/fontconfig-cache</cachedir>
+  <include ignore_missing="yes">$SNAP/etc/fonts/conf.d</include>
+</fontconfig>
+CONF
+    mv "$conf.tmp" "$conf"
+    export FONTCONFIG_FILE="$conf"
+fi
+
+exec "$SNAP/lighthouse/bin/$which_app" "$@"

@@ -1,0 +1,18 @@
+# Modules `jdeps --print-module-deps --ignore-missing-deps --multi-release 25` reports for the platform fat JAR (one per line).
+# Checked in on purpose: `:distribution:verifyRuntimeModules` recomputes the set and FAILS when it contains a module that is not
+# listed here, so a new dependency that needs another JDK module is noticed instead of crashing in the packaged app.
+# Regenerate after a reviewed change with:  ./gradlew :distribution:computeRuntimeModules  (build/packaging/modules-computed.txt)
+java.base
+java.compiler
+java.desktop
+java.instrument
+java.management
+java.naming
+java.net.http
+java.rmi
+java.scripting
+java.security.jgss
+java.sql
+jdk.httpserver
+jdk.net
+jdk.unsupported

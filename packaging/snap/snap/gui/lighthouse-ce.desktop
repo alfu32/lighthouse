@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Lighthouse
+GenericName=API Client
+Comment=API client for HTTP, GraphQL, gRPC, WebSocket, MQTT, MCP and SQL
+Exec=lighthouse-ce %F
+Icon=${SNAP}/meta/gui/lighthouse-ce.png
+Terminal=false
+Categories=Development;Network;
+Keywords=API;REST;HTTP;GraphQL;gRPC;
+StartupWMClass=lh-dist-Launcher

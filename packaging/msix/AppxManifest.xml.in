@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Lighthouse MSIX manifest template. @VERSION@ (A.B.C.0, see lh.dist.pkg.PackageVersion) and @ARCH@ (x64|arm64) are filled in by
+  `:distribution:msixLayout`. The Identity values are the ones reserved in Partner Center for this app; MsixManifestTest pins them.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 desktop desktop4 rescap">
+
+  <Identity Name="K3D0.lighthouse-ce"
+            Publisher="CN=7F0CBC95-8035-4AF2-9B17-C38D58351CE5"
+            Version="@VERSION@"
+            ProcessorArchitecture="@ARCH@" />
+
+  <Properties>
+    <DisplayName>Lighthouse</DisplayName>
+    <PublisherDisplayName>K3D0</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>API client for HTTP, GraphQL, gRPC, WebSocket, MQTT, MCP and SQL, with a desktop app and the lh command line.</Description>
+  </Properties>
+
+  <Dependencies>
+    <!-- 10.0.17763.0 = Windows 10 1809: the oldest release that has every manifest element used here (execution aliases, desktop4). -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <!-- The desktop app. -->
+    <Application Id="Lighthouse" Executable="App\lighthouse.exe" EntryPoint="Windows.FullTrustApplication"
+                 desktop4:SupportsMultipleInstances="true">
+      <uap:VisualElements DisplayName="Lighthouse"
+                          Description="API client for HTTP, GraphQL, gRPC, WebSocket, MQTT, MCP and SQL"
+                          BackgroundColor="#0B1F3F"
+                          Square150x150Logo="Assets\Square150x150Logo.png"
+                          Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+    </Application>
+
+    <!-- The command line: no tile (AppListEntry none), reachable as `lh` from any terminal through the execution alias. -->
+    <Application Id="Lh" Executable="App\lh.exe" EntryPoint="Windows.FullTrustApplication"
+                 desktop4:SupportsMultipleInstances="true">
+      <uap:VisualElements DisplayName="Lighthouse command line"
+                          Description="The lh command of Lighthouse"
+                          BackgroundColor="#0B1F3F"
+                          Square150x150Logo="Assets\Square150x150Logo.png"
+                          Square44x44Logo="Assets\Square44x44Logo.png"
+                          AppListEntry="none" />
+      <Extensions>
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="App\lh.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="lh.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <Capability Name="internetClientServer" />
+    <Capability Name="privateNetworkClientServer" />
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

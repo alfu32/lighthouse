@@ -112,7 +112,7 @@ tasks.register<Test>("guiTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     systemProperty("lh.gui.test", "true")
-    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.SentRequestGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest"); includeTestsMatching("lh.app.CollectionTreeGuiTest"); includeTestsMatching("lh.app.EditorMenusGuiTest"); includeTestsMatching("lh.app.FolderBaseUrlGuiTest"); includeTestsMatching("lh.app.EditorFontGuiTest"); includeTestsMatching("lh.app.TitleBarGuiTest"); includeTestsMatching("lh.app.BodyViewerGuiTest"); includeTestsMatching("lh.app.EditorLanguagesGuiTest"); includeTestsMatching("lh.app.VariablesGuiTest"); includeTestsMatching("lh.app.FileDialogsGuiTest"); includeTestsMatching("lh.app.SidebarGuiTest"); includeTestsMatching("lh.app.VariablePopoverGuiTest"); includeTestsMatching("lh.app.CompletionGuiTest"); includeTestsMatching("lh.app.proto.sql.SqlGuiTest"); includeTestsMatching("lh.app.proto.sql.SqlInheritGuiTest"); includeTestsMatching("lh.app.proto.sql.DriverDownloadGuiTest"); includeTestsMatching("lh.app.ProxyGuiTest") }
+    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.SentRequestGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest"); includeTestsMatching("lh.app.CollectionTreeGuiTest"); includeTestsMatching("lh.app.EditorMenusGuiTest"); includeTestsMatching("lh.app.FolderBaseUrlGuiTest"); includeTestsMatching("lh.app.EditorFontGuiTest"); includeTestsMatching("lh.app.TitleBarGuiTest"); includeTestsMatching("lh.app.BodyViewerGuiTest"); includeTestsMatching("lh.app.EditorLanguagesGuiTest"); includeTestsMatching("lh.app.VariablesGuiTest"); includeTestsMatching("lh.app.FileDialogsGuiTest"); includeTestsMatching("lh.app.SidebarGuiTest"); includeTestsMatching("lh.app.VariablePopoverGuiTest"); includeTestsMatching("lh.app.CompletionGuiTest"); includeTestsMatching("lh.app.proto.sql.SqlGuiTest"); includeTestsMatching("lh.app.proto.sql.SqlInheritGuiTest"); includeTestsMatching("lh.app.proto.sql.DriverDownloadGuiTest"); includeTestsMatching("lh.app.ProxyGuiTest"); includeTestsMatching("lh.app.CoffeeGuiTest") }
     useJUnitPlatform()
 }
 
@@ -217,6 +217,18 @@ tasks.register<JavaExec>("sqlShots") {
     mainClass.set("lh.app.proto.sql.SqlScreenshotKt")
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     args(layout.projectDirectory.dir("docs").asFile.absolutePath, providers.gradleProperty("shot.theme").orElse("light").get())
+}
+
+// Renders the main window with the "Buy me a coffee" button and its QR window: docs/coffee-button.png, docs/coffee-dialog.png
+//   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:coffeeShots [-Pshot.theme=dark] [-Pshot.width=1180]
+tasks.register<JavaExec>("coffeeShots") {
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = testRuntime
+    mainClass.set("lh.app.CoffeeScreenshotKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    val dir = layout.projectDirectory.dir("docs").asFile.absolutePath
+    args(providers.gradleProperty("shot.button").orElse("$dir/coffee-button.png").get(), providers.gradleProperty("shot.dialog").orElse("$dir/coffee-dialog.png").get(), providers.gradleProperty("shot.theme").orElse("light").get(), providers.gradleProperty("shot.width").orElse("1180").get())
 }
 
 // Renders the combined title bar and the switcher row under it, light and dark: docs/title-bar.png, docs/title-bar-dark.png

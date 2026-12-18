@@ -1,0 +1,58 @@
+name: lighthouse-ce
+title: Lighthouse
+base: core24
+# CI replaces this with the Gradle version (prepare-snap.sh): 0.1.0-alpha.16 style versions are valid snap versions.
+version: '0.0.0-dev'
+summary: API client for HTTP, GraphQL, gRPC, WebSocket, MQTT, MCP and SQL
+description: |
+  Lighthouse is an API client and test runner with a desktop app and the lh command line.
+  Collections are plain folders you can keep under version control; run them with scripts and
+  assertions, mock servers, import from other tools and generate client code.
+
+  Commands: `lighthouse-ce` starts the desktop app, `lighthouse-ce.lh` is the command line.
+  Run `sudo snap alias lighthouse-ce.lh lh` to type just `lh`.
+
+  Per-user data (settings, mock registry, JDBC drivers) lives in ~/snap/lighthouse-ce/common/lighthouse.
+  Collections can be opened from your home folder (visible files) and removable media.
+license: Proprietary   # the repository has no licence file yet; replace with an SPDX id once one is chosen
+website: https://github.com/alfu32/lighthouse
+source-code: https://github.com/alfu32/lighthouse
+issues: https://github.com/alfu32/lighthouse/issues
+contact: https://github.com/alfu32/lighthouse/issues
+grade: devel          # stable is required for the candidate/stable channels: switch when a release is meant for them
+confinement: strict
+compression: lzo      # faster start than xz for a 100 MB payload
+
+platforms:
+  amd64:
+  arm64:
+
+apps:
+  lighthouse-ce:
+    command: bin/snap-run lighthouse
+    plugs: [desktop, desktop-legacy, x11, wayland, unity7, opengl, home, removable-media, network, network-bind]
+  lh:
+    command: bin/snap-run lh
+    plugs: [home, removable-media, network, network-bind]
+
+parts:
+  lighthouse:
+    plugin: dump
+    # the jpackage app image (folder `lighthouse/` with bin/lighthouse and bin/lh) and snap-run, put here by prepare-snap.sh;
+    # nothing is built or downloaded inside snapcraft beyond the base and the stage packages below
+    source: payload
+    stage-packages:
+      # AWT/Swing on X11 (the JDK bundles freetype, harfbuzz and its own libjvm)
+      - libx11-6
+      - libxext6
+      - libxrender1
+      - libxtst6
+      - libxi6
+      - libxrandr2
+      - libfontconfig1
+      - fontconfig-config
+      - fonts-dejavu-core
+      - libasound2t64
+      - libgl1
+    # GTK 3 is deliberately NOT staged: FlatLaf's native file chooser needs a working GTK (schemas, themes, portals) which a strict
+    # snap without the gnome extension does not have; the app then shows its Swing file dialog (see docs/packaging.md).
