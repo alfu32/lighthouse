@@ -1,6 +1,7 @@
 package lh.app.ui
 
 import lh.app.vm.AppController
+import lh.app.vm.ExamplesModel
 import lh.app.vm.RequestTabModel
 import lh.app.vm.ResponseState
 import lh.app.vm.ResponseView
@@ -60,6 +61,14 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
         })
     }
     private val tabs = JTabbedPane()
+    /** The saved examples of the request (FR-WS-06): a tab of [tabs] when a response is shown, of [idleTabs] while there is none. */
+    val examples = ExamplesPanel(controller, tab, ExamplesModel(tab, controller.workspace.repo) { root -> controller.workspace.reload(root) }) { (tab.response.value as? ResponseState.Done)?.view }
+    private val idleTabs = JTabbedPane().apply { name = "response-idle-tabs" }
+    private val saveExample = JButton("Save as example…").apply {
+        name = "response-save-example"; isVisible = false
+        accessibleContext.accessibleName = "Save response as example"
+        addActionListener { examples.saveResponse() }
+    }
     /** What went on the wire for a response, and for a failure when the request did go out. */
     val sentRequest = SentRequestPanel()
     private val sentOnFailure = SentRequestPanel()
@@ -71,7 +80,8 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
     init {
         border = BorderFactory.createEmptyBorder(0, 8, 4, 8)
         val idle = JLabel("<html><div style='text-align:center'>Send the request to see the response here.<br><br>Ctrl+Enter sends, Ctrl+K opens the command palette.</div></html>", JLabel.CENTER)
-        cards.add(idle, "idle")
+        idleTabs.addTab("Response", idle)
+        cards.add(idleTabs, "idle")
         cards.add(JPanel(BorderLayout()).apply {
             add(JProgressBar().apply { isIndeterminate = true; preferredSize = Dimension(240, 8) }, BorderLayout.NORTH)
             add(JLabel("Sending…", JLabel.CENTER), BorderLayout.CENTER)
@@ -84,10 +94,41 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
         cards.add(buildDone(), "done")
 
         add(JPanel(FlowLayout(FlowLayout.LEFT, 12, 4)).apply {
-            add(JLabel("Response").apply { font = font.deriveFont(Font.BOLD) }); add(statusLabel); add(metaLabel); add(truncatedLabel)
+            add(JLabel("Response").apply { font = font.deriveFont(Font.BOLD) }); add(statusLabel); add(metaLabel); add(saveExample); add(truncatedLabel)
         }, BorderLayout.NORTH)
         add(cards, BorderLayout.CENTER)
+        examples.onSaved = { host().selectedComponent = examples }
+        examples.model.examples.collectOnEdt(controller.scope) { retitleExamples(it.size) }
+        tab.state.collectOnEdt(controller.scope) { updateSaveExample() }
+        host().addTab("Examples", examples)
+        retitleExamples(examples.model.examples.value.size)
         tab.response.collectOnEdt(controller.scope) { render(it) }
+    }
+
+    /** The tabbed pane that currently holds the Examples tab. */
+    private fun host(): JTabbedPane = if (tabs.indexOfComponent(examples) >= 0) tabs else idleTabs
+
+    private fun retitleExamples(n: Int) {
+        val h = host()
+        val i = h.indexOfComponent(examples)
+        if (i >= 0) h.setTitleAt(i, if (n > 0) "Examples ($n)" else "Examples")
+    }
+
+    /** Moves the Examples tab to the tabs that suit the state (the response tabs, or the idle ones), keeping it selected if it was. */
+    private fun hostExamplesIn(target: JTabbedPane) {
+        val from = host()
+        if (from === target) return
+        val wasSelected = from.selectedComponent === examples
+        from.remove(examples)
+        target.addTab("Examples", examples)
+        retitleExamples(examples.model.examples.value.size)
+        if (wasSelected) target.selectedComponent = examples
+    }
+
+    private fun updateSaveExample() {
+        saveExample.isEnabled = examples.model.canStore
+        saveExample.toolTipText = if (examples.model.canStore) "Save this response in the collection as an example" else ExamplesModel.NOT_SAVED
+        examples.updateButtons()
     }
 
     private fun buildDone(): JPanel {
@@ -110,9 +151,10 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
 
     private fun render(state: ResponseState) {
         when (state) {
-            ResponseState.Idle -> { bodyViewer.show(null); statusLabel.text = " "; metaLabel.text = " "; truncatedLabel.text = " "; current = null; show("idle") }
-            is ResponseState.Sending -> { statusLabel.text = "Sending…"; statusLabel.foreground = Themes.muted(); metaLabel.text = " "; truncatedLabel.text = " "; show("sending") }
+            ResponseState.Idle -> { hostExamplesIn(idleTabs); saveExample.isVisible = false; bodyViewer.show(null); statusLabel.text = " "; metaLabel.text = " "; truncatedLabel.text = " "; current = null; show("idle") }
+            is ResponseState.Sending -> { saveExample.isVisible = false; statusLabel.text = "Sending…"; statusLabel.foreground = Themes.muted(); metaLabel.text = " "; truncatedLabel.text = " "; show("sending") }
             is ResponseState.Failed -> {
+                saveExample.isVisible = false
                 statusLabel.text = "Error"; statusLabel.foreground = Themes.statusColor(500); metaLabel.text = " "; truncatedLabel.text = " "
                 errorArea.text = state.message
                 val pf = lh.netcfg.ProxyFailure.classify(state.message)
@@ -132,6 +174,9 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
             }
             is ResponseState.Done -> {
                 val v = state.view
+                hostExamplesIn(tabs)
+                saveExample.isVisible = true
+                updateSaveExample()
                 val fresh = current !== v
                 current = v
                 statusLabel.text = "${v.status} ${v.statusText}".trim()

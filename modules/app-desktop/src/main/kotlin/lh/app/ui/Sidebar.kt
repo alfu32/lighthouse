@@ -41,7 +41,7 @@ import javax.swing.tree.TreePath
 private sealed interface Node {
     data class Col(val root: Path, val name: String) : Node { override fun toString() = name }
     data class Folder(val root: Path, val path: String, val name: String) : Node { override fun toString() = name }
-    data class Req(val root: Path, val path: String, val name: String, val method: String) : Node { override fun toString() = name }
+    data class Req(val root: Path, val path: String, val name: String, val method: String, val examples: Int = 0) : Node { override fun toString() = name }
 }
 
 private fun nodeKey(n: Any?): String? = when (n) {
@@ -67,6 +67,7 @@ class CollectionsPanel(private val controller: AppController, private val action
         rowHeight = 24
         cellRenderer = NodeRenderer()
         selectionModel.selectionMode = javax.swing.tree.TreeSelectionModel.SINGLE_TREE_SELECTION
+        javax.swing.ToolTipManager.sharedInstance().registerComponent(this)
     }
 
     init {
@@ -277,7 +278,7 @@ class CollectionsPanel(private val controller: AppController, private val action
     private fun addItems(parent: DefaultMutableTreeNode, root: Path, items: List<Item>) {
         for (i in items) when (i) {
             is FolderItem -> DefaultMutableTreeNode(Node.Folder(root, i.path, i.name)).also { parent.add(it); addItems(it, root, i.children) }
-            is RequestItem -> parent.add(DefaultMutableTreeNode(Node.Req(root, i.path, i.name, lh.app.proto.Protocols.badge(i.request))))
+            is RequestItem -> parent.add(DefaultMutableTreeNode(Node.Req(root, i.path, i.name, lh.app.proto.Protocols.badge(i.request), i.examples.size)))
         }
     }
 
@@ -286,7 +287,17 @@ class CollectionsPanel(private val controller: AppController, private val action
             val c = super.getTreeCellRendererComponent(t, v, sel, exp, leaf, row, focus) as DefaultTreeCellRenderer
             val n = (v as? DefaultMutableTreeNode)?.userObject
             when (n) {
-                is Node.Req -> { icon = null; text = methodHtml(n.method, n.name, sel) }
+                is Node.Req -> {
+                    icon = null
+                    text = methodHtml(n.method, n.name, sel)
+                    toolTipText = null
+                    if (n.examples > 0) {
+                        // a muted count after the name: how many saved examples the request has (FR-WS-06)
+                        val muted = if (sel) "inherit" else hex(Themes.muted())
+                        text = text.removeSuffix("</html>") + "&nbsp; <span style='color:$muted;font-size:90%'>${n.examples} ex.</span></html>"
+                        toolTipText = if (n.examples == 1) "1 saved example" else "${n.examples} saved examples"
+                    }
+                }
                 is Node.Col -> { icon = UIManager.getIcon("FileView.hardDriveIcon") ?: openIcon; text = "<html><b>${esc(n.name)}</b></html>" }
                 is Node.Folder -> { icon = if (exp) openIcon else closedIcon; text = n.name }
             }

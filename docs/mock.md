@@ -35,6 +35,40 @@ lh run ./collection --with-mock orders.mock.yaml     # started before the run, s
 
 `--port N` and `--name X` override the file for one run (hot reload is off while overrides are in effect).
 
+## Saved examples
+
+An **example** is a saved response of a request: a name, the status, the response headers, the body text and the content type.
+Examples are stored next to the request, in `<request>.examples.yaml` (for `list-users.req.yaml`: `list-users.examples.yaml`), so
+they are part of the collection folder and of Git. They move, copy and delete together with the request. Imports (Postman,
+Insomnia, OpenAPI, HAR) create them too.
+
+![The Examples tab of a request](../modules/app-desktop/docs/examples-tab.png)
+
+In the desktop app:
+
+* The response panel has an **Examples** tab, titled `Examples (n)` when the request has n examples. It is there before the
+  request was ever sent; opening a request that has examples shows them. The list is on the left (name, status, content type),
+  the selected example on the right, read-only: body in the same viewer as a response, and its headers. A request with examples
+  shows `n ex.` after its name in the collection tree.
+* **Save as example…** next to the status line of a response (or **Save response as example…** in the Examples tab) asks for a
+  name (default `200 OK`) and saves the response. A name that is already taken becomes `200 OK (2)`, `200 OK (3)` and so on.
+* **Rename…** (F2 in the list) and **Delete** (Delete key; asks first) change the selected example. Deleting the last one
+  removes the file.
+* Every change is written at once. Examples are not part of the request's unsaved edits (the tab is not marked as changed, Save does not touch
+  them). A file changed from outside (a `git pull`, an import) is read again when the tab is brought forward and when the
+  collection reloads.
+
+What is saved: the status, the response headers, the body as text and the content type. `Content-Length`, `Content-Encoding`,
+`Transfer-Encoding`, `Connection` and `Keep-Alive` are left out because the body is stored decoded. The checkbox **Leave out
+Set-Cookie headers** in the save dialog is on by default; cookies often carry session tokens. The examples file can end up in Git:
+check a response for secrets (tokens in the body, ids, personal data) before saving it.
+
+Limits: only text bodies up to 1 MiB can be saved (a binary body, a larger one, or one the app showed truncated is refused with a
+message), the request must already be saved in a collection, and examples exist for HTTP-style responses only (the Examples tab
+is not part of the WebSocket, SSE, gRPC, SQL and other protocol panels).
+
+Examples are used by **Mock from examples** (below) and by the HAR export (one entry per example).
+
 ## Mocks from saved examples and from OpenAPI
 
 ```sh
