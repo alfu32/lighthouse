@@ -30,6 +30,7 @@ import javax.swing.SwingUtilities
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Opt-in (xvfb) test of Preferences > Proxy with real pointer and key input, against a local fake proxy and origin. */
@@ -110,5 +111,72 @@ class ProxyGuiTest {
             edt { frame.dispose() }
             assertEquals(true, proxy.targets.isNotEmpty())
         } finally { proxy.close(); origin.stop(0) }
+    }
+
+    private class Opened(val frame: MainFrame, val dialog: PreferencesDialog, val panel: Component, val input: RobotInput)
+
+    private fun openProxyTab(lookup: lh.netcfg.SystemPacLookup): Opened {
+        val home = tempDir(); System.setProperty("lh.home", home.toString())
+        val c = newController(home, HttpEngine())
+        c.proxy.systemPacLookup = lookup
+        lateinit var frame: MainFrame
+        edt { Themes.apply(ThemeMode.LIGHT); frame = MainFrame(c); frame.setSize(1300, 850); frame.setLocation(0, 0); frame.isVisible = true }
+        lateinit var dialog: PreferencesDialog
+        edt { dialog = frame.openPreferences() }
+        await("preferences") { dialog.isShowing }
+        var last = ""; var same = 0
+        await("the dialog stays put") { val b = dialog.locationOnScreen.toString() + dialog.size; if (b == last) same++ else { same = 0; last = b }; same >= 8 }
+        val tabIndex = (0 until dialog.tabs.tabCount).first { dialog.tabs.getTitleAt(it) == "Proxy" }
+        edt { dialog.tabs.selectedIndex = tabIndex }
+        val panel = dialog.tabs.getComponentAt(tabIndex)
+        await("the Proxy tab shows") { panel.isShowing }
+        edt { dialog.toFront(); dialog.requestFocus() }
+        val input = RobotInput()
+        input.idle()
+        return Opened(frame, dialog, panel, input)
+    }
+
+    @Test
+    fun detectFillsTheScriptFieldFromTheSystemSettingsAndSavesNothingUntilApply() {
+        gui()
+        val o = openProxyTab { lh.netcfg.SystemPacInfo("http://127.0.0.1:9/system.pac", "GNOME settings") }
+        try {
+            val label = named<javax.swing.JLabel>(o.panel, "proxy-system-pac")
+            await("the note under System") { label.text == "The system settings name a PAC script: http://127.0.0.1:9/system.pac. System mode uses it." }
+            val source = named<JTextField>(o.panel, "proxy-pac-source")
+            val detect = named<JButton>(o.panel, "proxy-pac-detect")
+            assertTrue(detect.isEnabled, "enabled in every mode")
+            assertEquals("https://example.com/proxy.pac or a file", source.getClientProperty("JTextField.placeholderText"))
+            assertEquals("Read the script address from the system's proxy settings", detect.toolTipText)
+            o.input.click(centre(detect))
+            val status = named<javax.swing.JLabel>(o.panel, "proxy-pac-status")
+            await("the address is found") { status.text == "Found in GNOME settings: http://127.0.0.1:9/system.pac. Apply to use it." }
+            assertEquals("http://127.0.0.1:9/system.pac", source.text)
+            assertTrue(named<JRadioButton>(o.panel, "proxy-mode-pac").isSelected)
+            assertEquals(lh.net.ProxyMode.SYSTEM, ProxyContext.settings.mode, "nothing is applied before Apply")
+            o.input.click(centre(named<JButton>(o.panel, "proxy-apply")))
+            await("applied") { ProxyContext.settings.mode == lh.net.ProxyMode.PAC && ProxyContext.settings.pacSource == "http://127.0.0.1:9/system.pac" }
+        } finally { edt { o.dialog.dispose(); o.frame.dispose() } }
+    }
+
+    @Test
+    fun detectSaysSoWhenTheSystemNamesNoScriptOrOnlyAutoDetect() {
+        gui()
+        var answer = lh.netcfg.SystemPacInfo.NONE
+        val o = openProxyTab { answer }
+        try {
+            val status = named<javax.swing.JLabel>(o.panel, "proxy-pac-status")
+            val label = named<javax.swing.JLabel>(o.panel, "proxy-system-pac")
+            val source = named<JTextField>(o.panel, "proxy-pac-source")
+            val detect = named<JButton>(o.panel, "proxy-pac-detect")
+            assertEquals("", label.text.trim())
+            o.input.click(centre(detect))
+            await("nothing found") { status.text == "The system settings name no PAC script." }
+            assertEquals("", source.text); assertFalse(named<JRadioButton>(o.panel, "proxy-mode-pac").isSelected)
+            answer = lh.netcfg.SystemPacInfo(null, "Windows Internet options", autoDiscover = true)
+            o.input.click(centre(detect))
+            await("WPAD remark") { status.text == "The system is set to find the proxy automatically (WPAD), which Lighthouse does not do. Enter the script address." }
+            assertEquals("", source.text); assertEquals("", label.text.trim())
+        } finally { edt { o.dialog.dispose(); o.frame.dispose() } }
     }
 }

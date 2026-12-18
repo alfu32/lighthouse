@@ -12,10 +12,13 @@ import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.int
 import lh.net.ProxyContext
 import lh.net.ProxyMode
+import lh.netcfg.OsSystemPacLookup
 import lh.netcfg.ProxyCli
 import lh.netcfg.ProxyManager
 import lh.netcfg.ProxyOutcome
 import lh.netcfg.ProxyTester
+import lh.netcfg.SystemPacLookup
+import lh.netcfg.SystemPacService
 
 /** Proxy flags (FR-PROXY-06). Accepted before the sub-command (`lh --proxy URL run ...`) and by `run`, `proxy test`. */
 class ProxyOptionGroup : OptionGroup("Proxy options") {
@@ -30,7 +33,10 @@ class ProxyOptionGroup : OptionGroup("Proxy options") {
 
 /** Installs the proxy settings for this process; one manager per process. */
 object ProxyService {
-    private val manager by lazy { ProxyManager(log = { System.err.println("proxy: " + ProxyCli.mask(it)) }) }
+    /** Reads the system's PAC address (System mode and `lh proxy detect`); replaceable in tests. */
+    @Volatile var pacLookup: SystemPacLookup = OsSystemPacLookup()
+        set(v) { field = v; manager.systemPac.invalidate() }
+    private val manager by lazy { ProxyManager(log = { System.err.println("proxy: " + ProxyCli.mask(it)) }, systemPacLookup = { pacLookup.detect() }) }
 
     fun install(g: ProxyOptionGroup, env: Map<String, String> = System.getenv()) {
         val s = try { ProxyCli.settings(g.proxy, g.noProxy, g.pac, g.mode, g.userEnv, env) } catch (e: ProxyCli.ConfigException) { throw ConfigError(e.message ?: "invalid proxy options") }
@@ -49,7 +55,7 @@ object ProxyService {
     fun doctorLines(): List<String> = listOf("Proxy: ${ProxyCli.mask(ProxyContext.describe())}")
 }
 
-fun proxyCommand(): CliktCommand = ProxyRoot().subcommands(ProxyTest())
+fun proxyCommand(): CliktCommand = ProxyRoot().subcommands(ProxyTest(), ProxyDetect())
 
 class ProxyRoot : CliktCommand(name = "proxy") {
     override fun help(context: Context) = "Proxy diagnostics. Proxy settings come from the proxy options, LH_PROXY* variables and the system (HTTPS_PROXY/HTTP_PROXY/ALL_PROXY/NO_PROXY); see docs/proxy.md"
@@ -67,5 +73,18 @@ class ProxyTest : CliktCommand(name = "test") {
         val r = ProxyTester.test(resolver, url, timeout)
         echo(ProxyCli.mask(r.render()))
         if (r.outcome != ProxyOutcome.OK) throw ProgramResult(ExitCodes.RUNTIME_OR_USAGE)
+    }
+}
+
+class ProxyDetect : CliktCommand(name = "detect") {
+    override fun help(context: Context) = "Show the proxy auto-config (PAC) address the operating system's proxy settings name, and where it was read from. System mode uses it. Exit 0 whatever the answer."
+    override fun run() {
+        val i = ProxyService.pacLookup.detect()
+        val url = i.url
+        when {
+            url != null -> { echo("System PAC script: ${SystemPacService.mask(url)}"); echo("Read from: ${i.origin}") }
+            i.autoDiscover -> echo("The system is set to find the proxy automatically (WPAD), which Lighthouse does not do. No PAC script address is set (${i.origin}).")
+            else -> echo("The system settings name no PAC script.")
+        }
     }
 }

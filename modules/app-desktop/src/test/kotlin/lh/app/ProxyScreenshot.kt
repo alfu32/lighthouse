@@ -46,24 +46,31 @@ private fun shots(args: Array<String>) {
         settingsStore = SettingsStore(home.resolve("settings.yaml")), history = HistoryStore(home.resolve("history.json")),
         engine = FakeEngine(), cipher = null, recentsFile = home.resolve("recent.json"), oauthStore = lh.auth.InMemoryTokenStore(), browser = lh.auth.NoBrowserLauncher,
     )
+    // never this machine's real settings in a picture: a made-up script address
+    val detect = args.getOrElse(2) { "" } == "detect"
+    controller.proxy.systemPacLookup = lh.netcfg.SystemPacLookup { lh.netcfg.SystemPacInfo(if (detect) "http://wpad.example.com/proxy.pac" else null, if (detect) "GNOME settings" else "") }
     lateinit var frame: MainFrame
     onEdt { Themes.apply(lh.app.vm.ThemeMode.of(if (dark) "dark" else "light")); frame = MainFrame(controller); frame.setLocation(0, 0); frame.isVisible = true }
     lateinit var dialog: PreferencesDialog
     onEdt { dialog = frame.openPreferences("Proxy"); dialog.toFront() }
     Thread.sleep(800)
     fun <T : Component> named(n: String, type: Class<T>): T = every(dialog.contentPane).filterIsInstance(type).first { it.name == n }
-    onEdt {
+    if (detect) {
+        onEdt { named("proxy-pac-detect", JButton::class.java).doClick() }
+        val until = System.nanoTime() + 10_000_000_000L
+        while (System.nanoTime() < until) { var t = ""; onEdt { t = named("proxy-pac-source", JTextField::class.java).text }; if (t.isNotBlank()) break; Thread.sleep(100) }
+    } else onEdt {
         named("proxy-mode-manual", JRadioButton::class.java).doClick()
         named("proxy-user", JTextField::class.java).text = "svc-lighthouse"
         named("proxy-no-proxy", JTextArea::class.java).text = "localhost\n*.internal.example\n10.0.0.0/8"
     }
     // the Test button decides and connects with the form's values; point the connection at the fake proxy on loopback
-    onEdt {
+    if (!detect) onEdt {
         named("proxy-host", JTextField::class.java).text = "127.0.0.1"; named("proxy-port", JTextField::class.java).text = proxy.port.toString()
         named("proxy-test-url", JTextField::class.java).text = "http://api.example.com:${origin.address.port}/health"
         named("proxy-test-run", JButton::class.java).doClick()
     }
-    val end = System.nanoTime() + 20_000_000_000L
+    val end = System.nanoTime() + (if (detect) 0L else 20_000_000_000L)
     while (System.nanoTime() < end) { var t = ""; onEdt { t = named("proxy-test-result", JTextArea::class.java).text }; if (t.isNotBlank()) break; Thread.sleep(100) }
     onEdt { dialog.setSize(860, 700); dialog.validate() }
     Thread.sleep(800)

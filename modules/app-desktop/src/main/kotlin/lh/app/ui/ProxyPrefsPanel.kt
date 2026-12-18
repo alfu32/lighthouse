@@ -48,8 +48,10 @@ class ProxyPrefsPanel(private val controller: AppController) : JPanel(BorderLayo
     private val user = JTextField(14).apply { name = "proxy-user" }
     private val password = JPasswordField(14).apply { name = "proxy-password"; toolTipText = "Kept in the app's secret store, never in proxy.yaml" }
     private val noProxy = JTextArea(3, 30).apply { name = "proxy-no-proxy"; toolTipText = "One entry per line or comma separated: example.com, .example.com, *.example.com, 10.0.0.0/8, <local>, localhost, host:port, *" }
-    private val pacSource = JTextField(24).apply { name = "proxy-pac-source" }
+    private val pacSource = JTextField(24).apply { name = "proxy-pac-source"; putClientProperty("JTextField.placeholderText", "https://example.com/proxy.pac or a file") }
     private val browse = JButton("Browse…").apply { name = "proxy-pac-browse" }
+    private val detect = JButton("Detect").apply { name = "proxy-pac-detect"; toolTipText = "Read the script address from the system's proxy settings" }
+    private val systemPac = JLabel(" ").apply { name = "proxy-system-pac"; foreground = Themes.muted() }
     private val reload = JButton("Reload").apply { name = "proxy-pac-reload"; toolTipText = "Download or read the script again now" }
     private val pacDirect = JCheckBox("Connect directly when the PAC script fails").apply { name = "proxy-pac-direct"; toolTipText = "Off (default): requests fail with a proxy error, so a broken script never silently bypasses a corporate proxy" }
     private val pacRefresh = JTextField("60", 4).apply { name = "proxy-pac-refresh" }
@@ -73,17 +75,18 @@ class ProxyPrefsPanel(private val controller: AppController) : JPanel(BorderLayo
         val body = Box.createVerticalBox()
         fun <T : javax.swing.JComponent> left(c: T) = c.apply { alignmentX = Component.LEFT_ALIGNMENT }
         body.add(left(row(none))); body.add(left(row(system)))
+        body.add(left(JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { border = BorderFactory.createEmptyBorder(0, 24, 4, 0); add(systemPac) }))
         body.add(left(row(manual)))
         body.add(left(grid("Type" to kind, "Host" to host, "Port" to port).also { it.border = BorderFactory.createEmptyBorder(0, 24, 0, 0) }))
         body.add(left(grid("User" to user, "Password" to password).also { it.border = BorderFactory.createEmptyBorder(0, 24, 4, 0) }))
         body.add(left(row(pac)))
         body.add(left(JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply {
             border = BorderFactory.createEmptyBorder(0, 24, 0, 0)
-            add(JLabel("Script")); add(pacSource); add(browse); add(reload); add(JLabel("refresh every")); add(pacRefresh); add(JLabel("min"))
+            add(JLabel("Script URL or file")); add(pacSource); add(browse); add(detect); add(reload)
         }))
         body.add(left(JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply {
             border = BorderFactory.createEmptyBorder(0, 24, 0, 0)
-            add(JLabel("Proxy login")); add(pacUser); add(pacPassword)
+            add(JLabel("Proxy login")); add(pacUser); add(pacPassword); add(JLabel("  Refresh every")); add(pacRefresh); add(JLabel("min"))
         }))
         body.add(left(JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { border = BorderFactory.createEmptyBorder(0, 24, 0, 0); add(pacDirect) }))
         body.add(left(JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { border = BorderFactory.createEmptyBorder(0, 24, 4, 0); add(pacStatus) }))
@@ -109,9 +112,11 @@ class ProxyPrefsPanel(private val controller: AppController) : JPanel(BorderLayo
                 pacSource.text.trim().takeIf { it.isNotEmpty() && "://" !in it }?.let { runCatching { Path.of(it) }.getOrNull() })?.let { pacSource.text = it.toAbsolutePath().toString() }
         }
         reload.addActionListener { reloadPac() }
+        detect.addActionListener { runDetect() }
         testRun.addActionListener { runTest() }
         testCancel.addActionListener { testCancelFlag.set(true); testJob?.cancel() }
         enableFields()
+        refreshSystemPac()
     }
 
     private fun row(c: JRadioButton) = JPanel(FlowLayout(FlowLayout.LEFT, 4, 2)).apply { add(c) }
@@ -144,6 +149,36 @@ class ProxyPrefsPanel(private val controller: AppController) : JPanel(BorderLayo
         status.foreground = Themes.muted()
         status.text = if (prefs.passwordNotPersisted) "Applied. No secret store is available, so the password is kept only until the app closes." else "Applied."
         return true
+    }
+
+    /** The one-line note under System: filled off the event thread, empty when the system names no script. */
+    private fun refreshSystemPac() {
+        controller.scope.launch(Dispatchers.IO) {
+            val i = prefs.detectSystemPac()
+            val text = i.url?.let { "The system settings name a PAC script: ${lh.netcfg.SystemPacService.mask(it)}. System mode uses it." } ?: ""
+            SwingUtilities.invokeLater { systemPac.text = text.ifEmpty { " " } }
+        }
+    }
+
+    private fun runDetect() {
+        detect.isEnabled = false
+        pacStatus.text = "Reading the system settings…"
+        controller.scope.launch(Dispatchers.IO) {
+            val i = prefs.detectSystemPac()
+            SwingUtilities.invokeLater {
+                detect.isEnabled = true
+                val url = i.url
+                if (url != null) {
+                    pacSource.text = url; pac.isSelected = true; enableFields()
+                    pacStatus.text = "Found in ${i.origin}: ${lh.netcfg.SystemPacService.mask(url)}. Apply to use it."
+                } else if (i.autoDiscover) {
+                    pacStatus.text = "The system is set to find the proxy automatically (WPAD), which Lighthouse does not do. Enter the script address."
+                } else {
+                    pacStatus.text = "The system settings name no PAC script."
+                }
+                systemPac.text = (url?.let { "The system settings name a PAC script: ${lh.netcfg.SystemPacService.mask(it)}. System mode uses it." } ?: "").ifEmpty { " " }
+            }
+        }
     }
 
     private fun reloadPac() {

@@ -3,7 +3,7 @@
 Lighthouse can send its outgoing connections through a proxy server: none, the system's, one you enter, or one chosen by a
 proxy auto-config (PAC) script. The same settings apply to every protocol that opens an outgoing connection (table below).
 
-Desktop: **Preferences > Proxy**. CLI: `--proxy`, `--no-proxy`, `--proxy-pac`, `--proxy-mode`, `lh proxy test`. Per collection: the
+Desktop: **Preferences > Proxy**. CLI: `--proxy`, `--no-proxy`, `--proxy-pac`, `--proxy-mode`, `lh proxy test`, `lh proxy detect`. Per collection: the
 `proxy` block of `lighthouse.yaml` (only honoured for a trusted collection).
 
 ![Preferences > Proxy with a successful Test](../modules/app-desktop/docs/proxy-settings.png)
@@ -13,14 +13,14 @@ Desktop: **Preferences > Proxy**. CLI: `--proxy`, `--no-proxy`, `--proxy-pac`, `
 | Mode | What happens |
 |---|---|
 | **None** | Every connection goes directly. Nothing is read from the system or the environment. |
-| **System** (default) | 1. The operating system's proxy settings as the JDK reads them (the app sets `java.net.useSystemProxies=true` itself at start-up). If that names a proxy, it is used. 2. Otherwise the environment variables `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` and `NO_PROXY`, upper or lower case (lower case wins). 3. Otherwise direct. Loopback addresses (`localhost`, `127.0.0.0/8`, `::1`) are never sent to a proxy in system mode. |
+| **System** (default) | 1. The PAC script that the operating system's proxy settings name, if any (see [PAC address from the system settings](#pac-address-from-the-system-settings)). 2. The operating system's proxy settings as the JDK reads them (the app sets `java.net.useSystemProxies=true` itself at start-up). If that names a proxy, it is used. 3. Otherwise the environment variables `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` and `NO_PROXY`, upper or lower case (lower case wins). 4. Otherwise direct. The no-proxy list and loopback addresses (`localhost`, `127.0.0.0/8`, `::1`, never sent to a proxy in system mode) are checked before step 1. |
 | **Manual** | One proxy: HTTP (CONNECT for https), SOCKS5 or SOCKS4, with host, port and optional user / password. |
 | **PAC** | A `FindProxyForURL` script from an http(s) URL or a local file. |
 
 In **manual** and **PAC** mode the no-proxy list is applied first; a matching host goes directly. In **system** mode the list
 you enter is applied first as well (and `NO_PROXY` applies to the environment variables).
 
-Environment variable details (system mode, when the OS gave no proxy): `https://` and `wss://` targets read `HTTPS_PROXY`, then
+Environment variable details (system mode, when neither a system PAC script nor the OS gave a proxy): `https://` and `wss://` targets read `HTTPS_PROXY`, then
 `ALL_PROXY`; `http://` and `ws://` read `HTTP_PROXY`, then `ALL_PROXY`; every other protocol (MQTT, raw TCP) reads `ALL_PROXY` only.
 Values may be `http://[user:pass@]host:port`, `socks5://`, `socks5h://`, `socks4://` or `socks4a://` (a missing scheme means HTTP).
 `socks5` and `socks4` resolve the target name on your machine; `socks5h` and `socks4a` let the proxy resolve it (curl's rule).
@@ -36,8 +36,8 @@ Checked in the local JDK 25 (`sun.net.spi.DefaultProxySelector` source and the s
   It does **not** read KDE settings, `/etc/environment` or the shell environment: that is why Lighthouse reads the environment
   variables itself.
 - The Java source documents the same property for Windows and macOS system settings. **Not verified here** (no Windows or macOS
-  machine): which Windows/macOS settings are honoured, in particular PAC/WPAD entries of the OS (the JDK selector does not run
-  PAC scripts; use PAC mode with the script's address instead).
+  machine): which Windows/macOS settings are honoured. The JDK selector does not run PAC scripts; Lighthouse reads the PAC
+  address from the system settings itself (next section).
 
 No external program is started to read settings.
 
@@ -88,6 +88,42 @@ order; a proxy that failed to connect is tried last for 30 s. `HTTPS h:p` entrie
 proxy error. It does *not* silently connect directly, because that would bypass a corporate proxy. Tick **Connect directly when the
 PAC script fails** to opt in to the direct fallback.
 
+## PAC address from the system settings
+
+In System mode Lighthouse reads the PAC address that the operating system is set to use and runs that script (same sandbox and
+limits as [PAC scripts](#pac-scripts)). Nothing is read in the other modes, and nothing is read at start-up: the settings are
+read on the first System-mode lookup and again after 60 seconds, so a change of network is picked up without a restart.
+
+| System | Where it is read | No program is started |
+|---|---|---|
+| Linux, GNOME and others | GSettings `org.gnome.system.proxy`: `mode` is `auto` and `autoconfig-url` is not empty. Read through `libgio` (only if the schema and both keys exist). | yes |
+| Linux, KDE | `kioslaverc` in `$KDEHOME/share/config`, else `$XDG_CONFIG_HOME`, else `~/.config`: `[Proxy Settings]` with `ProxyType=2` and `Proxy Config Script=`. | yes |
+| Windows | `WinHttpGetIEProxyConfigForCurrentUser` (`winhttp.dll`): the "Use automatic configuration script" address of Internet options. | yes |
+| macOS | `SCDynamicStoreCopyProxies` (SystemConfiguration): `ProxyAutoConfigEnable` and `ProxyAutoConfigURLString`. | yes |
+
+On Linux, KDE is asked first when `XDG_CURRENT_DESKTOP` contains `KDE`, otherwise GNOME first; the first one that names a script
+wins. Any other system, a missing library or any error means "nothing detected".
+
+**Detect button.** In Preferences > Proxy, **Detect** reads the settings now and, when they name a script, fills the PAC address,
+selects the PAC mode and says `Found in <place>: <address>. Apply to use it.` Nothing is saved until **Apply**. Under the System
+option the panel shows the address System mode will use. Command line: `lh proxy detect` prints the address and where it was read
+from (exit code 0 in every case).
+
+**If the script fails.** System mode does not fail the request when the system's script cannot be loaded, throws, times out or
+returns nothing usable. The next sources are used (OS/JVM selector, environment variables, direct) and **Test** / `lh proxy test`
+starts the reason with `system PAC script failed (...)`. This differs from PAC mode on purpose: in PAC mode you chose the script, so
+a broken script must not silently bypass your proxy; in System mode the script is only one of several system sources and the app
+did not choose it. A script that could not be loaded is not requested again for 60 seconds.
+
+- The script address is fetched without a proxy, like any PAC script. `file://` addresses and plain paths are read as files.
+- Proxies returned by the system's script carry no login: Lighthouse has no credentials for them. Use Manual or PAC mode if the
+  proxy needs one.
+- When the system is set to *find the proxy automatically* (WPAD), Lighthouse does not do the DHCP/DNS discovery. It only says so
+  (Detect, `lh proxy detect`); enter the script address instead.
+- A snap-packaged app may be confined so that it cannot see the desktop's settings; Detect then finds nothing. Enter the address.
+- A password inside the address is masked in every message.
+- The per-collection `mode: system` behaves the same way.
+
 ## Per collection
 
 ```yaml
@@ -116,6 +152,7 @@ lh run COLLECTION --proxy http://proxy.corp:8080 --no-proxy ".internal,10.0.0.0/
 lh run COLLECTION --proxy socks5h://proxy.corp:1080 --proxy-user-env PROXY_LOGIN   # PROXY_LOGIN=user:password
 lh run COLLECTION --proxy-pac https://wpad.corp/proxy.pac
 lh proxy test https://api.example.com
+lh proxy detect   # the PAC address the system settings name
 lh doctor        # prints "Proxy: ..." (credentials masked)
 ```
 
@@ -125,6 +162,7 @@ equivalents: `LH_PROXY`, `LH_NO_PROXY`, `LH_PROXY_PAC`, `LH_PROXY_MODE`, `LH_PRO
 The command line never reads the desktop app's `proxy.yaml`.
 
 `lh proxy test URL` prints the decision and why, then connects (and does a TLS handshake for https) through it; exit code 0 means it worked.
+`lh proxy detect` prints the PAC address of the system settings (see above).
 
 ## What is proxied
 
@@ -155,4 +193,9 @@ themselves.
 ## Not verified
 
 Real corporate proxies (NTLM against a real server, Kerberos is not supported), PAC scripts from real deployments, and the
-Windows and macOS system settings.
+Windows and macOS system settings the JDK selector reads.
+
+PAC address detection: the GNOME reader is tested against libgio with a keyfile settings backend on Linux, and KDE only through
+the parser of `kioslaverc` (not on a real KDE desktop). The Windows and macOS readers are exercised only on the build machines
+(on Windows the test writes the registry value on the CI runner only; on macOS the decoder is tested on a dictionary the test
+builds); they have not been tried on a real user's machine with a script configured. WPAD discovery is not implemented.

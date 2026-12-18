@@ -73,7 +73,12 @@ class ProxyManager(
     private val fetcher: PacFetcher = DefaultPacFetcher(),
     private val dns: PacDns = SystemPacDns(),
     private val log: (String) -> Unit = {},
+    systemPacLookup: SystemPacLookup = OsSystemPacLookup(),
+    clock: () -> Long = System::currentTimeMillis,
 ) : AutoCloseable {
+    /** Detection of the system's PAC address and its script, for System mode (also per-collection `mode: system`). */
+    val systemPac = SystemPacService(systemPacLookup, { sharedEngine }, fetcher, dns, clock, log)
+
     private var engine: lh.script.ScriptEngine? = null
     @Volatile var pac: PacProvider? = null
         private set
@@ -85,7 +90,7 @@ class ProxyManager(
     fun resolverFor(s: ProxySettings): ProxyResolver {
         val provider = if (s.mode == ProxyMode.PAC && !s.pacSource.isNullOrBlank())
             PacProvider(s.pacSource!!, { sharedEngine }, fetcher, dns, s.pacRefreshMinutes, log = log) else null
-        return ProxyResolver(s, env, os, provider)
+        return ProxyResolver(s, env, os, provider, if (s.mode == ProxyMode.SYSTEM) systemPac else null)
     }
 
     fun apply(s: ProxySettings): ProxyResolver {

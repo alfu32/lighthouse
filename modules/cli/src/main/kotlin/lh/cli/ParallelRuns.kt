@@ -5,7 +5,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import lh.report.RunReport
 import lh.runner.Plan
 import lh.storage.RequestItem
@@ -56,7 +55,9 @@ object ParallelRuns {
         val parts = if (workers <= 1) listOf(plan) else groups(plan, perRequest)
         if (parts.size <= 1) return runOne(plan)
         val gate = Semaphore(workers)
-        val reports = coroutineScope { parts.map { p -> async(Dispatchers.IO) { gate.withPermit { runOne(p) } } }.awaitAll() }
+        // The permit is taken here, before the group is started, so groups start in plan order (the first N at once, the next
+        // when a worker is free). Taking it inside the coroutine would let any waiting group win the free worker.
+        val reports = coroutineScope { parts.map { p -> gate.acquire(); async(Dispatchers.IO) { try { runOne(p) } finally { gate.release() } } }.awaitAll() }
         // stable sort keeps group (= plan) order inside each iteration
         val items = reports.flatMap { it.items }.sortedBy { it.iteration }
         val first = reports.minBy { it.startedAtEpochMs }

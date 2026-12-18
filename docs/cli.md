@@ -49,6 +49,7 @@ Exit codes: `0` success, `1` failed assertions or request errors, `2` usage or r
     - [`lh sql driver remove`](#lh-sql-driver-remove)
 - [`lh proxy`](#lh-proxy)
   - [`lh proxy test`](#lh-proxy-test)
+  - [`lh proxy detect`](#lh-proxy-detect)
 
 ## `lh`
 
@@ -913,8 +914,10 @@ Options:
   -h, --help  Show this message and exit
 
 Commands:
-  test  Show which proxy would be used for a URL and try to connect through it (TCP, plus a TLS handshake for
-        https). Exit 0 when the connection works.
+  test    Show which proxy would be used for a URL and try to connect through it (TCP, plus a TLS handshake
+          for https). Exit 0 when the connection works.
+  detect  Show the proxy auto-config (PAC) address the operating system's proxy settings name, and where it
+          was read from. System mode uses it. Exit 0 whatever the answer.
 ```
 
 ## `lh proxy test`
@@ -947,4 +950,16 @@ Options:
 
 Arguments:
   <url>  e.g. https://api.example.com
+```
+
+## `lh proxy detect`
+
+```text
+Usage: lh proxy detect [<options>]
+
+  Show the proxy auto-config (PAC) address the operating system's proxy settings name, and where it was read
+  from. System mode uses it. Exit 0 whatever the answer.
+
+Options:
+  -h, --help  Show this message and exit
 ```

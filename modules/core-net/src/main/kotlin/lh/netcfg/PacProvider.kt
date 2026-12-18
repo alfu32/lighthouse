@@ -60,20 +60,28 @@ class PacProvider(
     private val refreshMinutes: Int = 60,
     private val clock: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
+    /** After a failed first load, lookups fail with the same error for this long instead of fetching again (0: fetch every time). */
+    private val failedLoadRetryMs: Long = 0,
 ) : PacEvaluator {
     private class Loaded(val script: PacScript, val at: Long, val bytes: Int)
     private val loaded = AtomicReference<Loaded?>()
     @Volatile var status: String = "not loaded yet"
         private set
+    private var failure: Pair<Long, IOException>? = null
 
     @Synchronized fun reload() {
         try {
             val text = fetcher.fetch(source)
             loaded.set(Loaded(PacScript(text, engine(), dns, log = log), clock(), text.length))
+            failure = null
             status = "loaded ${text.length} bytes"
         } catch (e: Exception) {
             status = "load failed: ${e.message}"
-            if (loaded.get() == null) throw IOException("PAC script could not be loaded from $source: ${e.message}", e)
+            if (loaded.get() == null) {
+                val err = IOException("PAC script could not be loaded from $source: ${e.message}", e)
+                failure = clock() to err
+                throw err
+            }
             log("PAC refresh failed, keeping the previous script: ${e.message}")
             loaded.set(loaded.get()!!.let { Loaded(it.script, clock(), it.bytes) })
         }
@@ -81,6 +89,7 @@ class PacProvider(
 
     private fun current(): PacScript {
         val l = loaded.get()
+        if (l == null) failure?.let { (at, err) -> if (clock() - at < failedLoadRetryMs) throw err }
         if (l == null || clock() - l.at > refreshMinutes.coerceAtLeast(1) * 60_000L) reload()
         return loaded.get()!!.script
     }

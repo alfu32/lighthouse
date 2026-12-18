@@ -12,6 +12,12 @@ fun interface OsProxyLookup { fun select(uri: URI): List<java.net.Proxy> }
 /** Evaluates a PAC script (FR-PROXY-04). Returns the raw `FindProxyForURL` result string or fails. */
 fun interface PacEvaluator { fun findProxyForUrl(url: String, host: String): Result<String> }
 
+/** A PAC script named by the operating system's proxy settings: [url] is for display (no credentials), [origin] says where it was read. */
+class SystemPacScript(val url: String, val origin: String, val evaluator: PacEvaluator)
+
+/** The system's PAC script right now, or null when the system names none. Must not throw; may block (detection, download). */
+fun interface SystemPacSource { fun current(): SystemPacScript? }
+
 object RealEnv : EnvLookup { override fun get(name: String): String? = System.getenv(name) }
 
 object JvmOsProxy : OsProxyLookup {
@@ -25,14 +31,16 @@ object JvmOsProxy : OsProxyLookup {
  *  - NONE: direct.
  *  - MANUAL: no-proxy list, else the configured proxy.
  *  - PAC: no-proxy list, else the PAC result (credentials from the settings).
- *  - SYSTEM: 1. OS/JVM selector (non-direct answer wins), 2. environment variables (`NO_PROXY` first, then scheme variable, then
- *    `ALL_PROXY`; lower case wins over upper case), 3. direct.
+ *  - SYSTEM: 0. the PAC script named by the system settings, if any (a usable answer decides; a script that cannot be loaded or
+ *    gives no usable answer is noted in the reason and the steps below apply), 1. OS/JVM selector (non-direct answer wins),
+ *    2. environment variables (`NO_PROXY` first, then scheme variable, then `ALL_PROXY`; lower case wins over upper case), 3. direct.
  */
 open class ProxyResolver(
     val settings: ProxySettings = ProxySettings.SYSTEM,
     private val env: EnvLookup = RealEnv,
     private val os: OsProxyLookup = JvmOsProxy,
     private val pac: PacEvaluator? = null,
+    private val systemPac: SystemPacSource? = null,
 ) {
     val pacEvaluator: PacEvaluator? get() = pac
     private val noProxy = NoProxyMatcher(settings.noProxy)
@@ -71,6 +79,21 @@ open class ProxyResolver(
         if (noProxy.matches(t.host, t.port)) return RouteDecision(listOf(ProxyRoute.Direct), "no-proxy list matches ${t.host}")
         // like browsers and the JDK's default nonProxyHosts: loopback is not sent to a system-configured proxy
         if (LOOPBACK.matches(t.host)) return RouteDecision(listOf(ProxyRoute.Direct), "loopback address (never proxied in system mode)")
+        var note = ""
+        val script = try { systemPac?.current() } catch (e: Exception) { note = "system PAC script failed (${e.message}); "; null }
+        if (script != null) {
+            // the same URL form as in PAC mode (see resolvePac)
+            val raw = script.evaluator.findProxyForUrl(t.toUri().toString(), t.host)
+            val answer = raw.fold({ r ->
+                try { parsePacResult(r) to r } catch (e: IllegalArgumentException) { note = "system PAC script ${script.url} returned an unusable result (${e.message}); "; null }
+            }, { note = "system PAC script failed (${it.message}); "; null })
+            if (answer != null) return RouteDecision(answer.first, "system PAC script ${script.url} (${script.origin}): result \"${answer.second.trim()}\"")
+        }
+        val d = resolveSystemFallback(t)
+        return if (note.isEmpty()) d else d.copy(reason = note + d.reason)
+    }
+
+    private fun resolveSystemFallback(t: ProxyTarget): RouteDecision {
         val osAnswer = runCatching { os.select(t.toUri()) }.getOrDefault(emptyList())
         val osRoutes = osAnswer.mapNotNull { p ->
             val a = p.address() as? java.net.InetSocketAddress

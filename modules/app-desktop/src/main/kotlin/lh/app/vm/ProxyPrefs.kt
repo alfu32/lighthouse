@@ -6,7 +6,10 @@ import lh.net.ProxyContext
 import lh.net.ProxyRoute
 import lh.net.ProxySettings
 import lh.net.ProxyTarget
+import lh.netcfg.OsSystemPacLookup
 import lh.netcfg.ProxyConfigStore
+import lh.netcfg.SystemPacInfo
+import lh.netcfg.SystemPacLookup
 import lh.netcfg.ProxyManager
 import lh.netcfg.ProxyTestResult
 import lh.netcfg.ProxyTester
@@ -20,7 +23,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class ProxyPrefs(cipher: SecretCipher?, dir: Path = AppDirs.home, log: (String) -> Unit = {}) : AutoCloseable {
     private val store = ProxyConfigStore(dir, cipher)
-    val manager = ProxyManager(log = log)
+    /** Reads the system's PAC address; replaceable (tests). Used by System mode and the Detect button. */
+    @Volatile var systemPacLookup: SystemPacLookup = OsSystemPacLookup()
+    val manager = ProxyManager(log = log, systemPacLookup = { systemPacLookup.detect() })
     private val _settings = MutableStateFlow(runCatching { store.load() }.getOrDefault(ProxySettings.SYSTEM))
     val settings: StateFlow<ProxySettings> = _settings
 
@@ -38,6 +43,9 @@ class ProxyPrefs(cipher: SecretCipher?, dir: Path = AppDirs.home, log: (String) 
         _settings.value = s
         manager.apply(s)
     }
+
+    /** What the system settings say about a PAC script, read now (not from the cache). Blocking: call off the UI thread. */
+    fun detectSystemPac(): SystemPacInfo = manager.systemPac.detect(refresh = true)
 
     /** Re-reads the PAC script now; the message says what happened. */
     fun reloadPac(): String = manager.reloadPac().fold({ it }, { "Reload failed: ${it.message}" })

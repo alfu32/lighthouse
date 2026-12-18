@@ -163,7 +163,10 @@ tasks.register<JavaExec>("proxyShots") {
     classpath = testRuntime
     mainClass.set("lh.app.ProxyScreenshotKt")
     jvmArgs("--enable-native-access=ALL-UNNAMED")
-    args(layout.projectDirectory.file("docs/proxy-settings.png").asFile.absolutePath, providers.gradleProperty("shot.theme").orElse("light").get())
+    // -Pshot.detect=true: the Detect button with a made-up system PAC address, written to docs/proxy-detect.png
+    val detect = providers.gradleProperty("shot.detect").orElse("false").get() == "true"
+    args(layout.projectDirectory.file(if (detect) "docs/proxy-detect.png" else "docs/proxy-settings.png").asFile.absolutePath,
+        providers.gradleProperty("shot.theme").orElse("light").get(), if (detect) "detect" else "")
 }
 
 // Fake MCP server and fake LLM providers for the MCP / AI editor tests (shared with proto-mcp, proto-ai and e2e).

@@ -193,8 +193,16 @@ class TitleBarGuiTest {
             val ws = f.find("titlebar-workspace") as WorkspaceLabel
             // laid out as well as painted: the width is compared below, so it must be the settled one
             await("painted") { ws.displayedText.startsWith("Demo") && ws.width > 0 }
+            // the bar is fitted in several passes after the window appears: take the width once it has stopped changing
             var fullWidth = 0
-            edt { fullWidth = ws.width }
+            var same = 0
+            val settleBy = System.nanoTime() + 10_000_000_000L
+            while (same < 5 && System.nanoTime() < settleBy) {
+                var w = 0
+                edt { w = ws.width }
+                if (w == fullWidth) same++ else { same = 0; fullWidth = w }
+                Thread.sleep(100)
+            }
             edt { f.frame.setSize(900, 800) }
             await("narrower and still readable or gone") { ws.width < fullWidth && (ws.displayedText.isEmpty() || ws.displayedText.contains("…") || ws.displayedText.length < ("Demo   " + f.root).length) }
             // the buttons stay inside the window area, not under the window buttons

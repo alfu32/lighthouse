@@ -186,6 +186,59 @@ class ProxyResolverTest {
         assertEquals(ProxyTarget("http", "::1", 80), ProxyTarget.parse("http://[::1]/"))
         assertNotNull(ProxyTarget("https", "::1", 443).toUri().host)
     }
+
+    // --- the system's PAC script (system mode only) ---
+    private fun sys(answer: Result<String>, calls: MutableList<String>? = null) =
+        SystemPacSource { SystemPacScript("http://pac.test/p.pac", "GNOME settings", PacEvaluator { u, _ -> calls?.add(u); answer }) }
+    private fun sysRes(src: SystemPacSource?, e: EnvLookup = noEnv, o: OsProxyLookup = noOs, np: List<String> = emptyList()) =
+        ProxyResolver(ProxySettings(ProxyMode.SYSTEM, noProxy = np), e, o, null, src)
+    private val osProxy = OsProxyLookup { listOf(Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("os.proxy", 8080))) }
+
+    @Test fun systemPacScriptDecidesBeforeOsSelectorAndEnvironment() {
+        val r = sysRes(sys(Result.success("PROXY a:1; DIRECT")), env("HTTPS_PROXY" to "http://env:1"), osProxy).resolve(https)
+        assertEquals("HTTP proxy a:1", r.first.label); assertEquals(2, r.routes.size)
+        assertEquals("system PAC script http://pac.test/p.pac (GNOME settings): result \"PROXY a:1; DIRECT\"", r.reason)
+        assertEquals(null, via(r.first).user, "proxies from the system script carry no credentials")
+    }
+
+    @Test fun systemPacScriptMayAnswerDirect() {
+        val r = sysRes(sys(Result.success("DIRECT")), env("HTTPS_PROXY" to "http://env:1"), osProxy).resolve(https)
+        assertEquals(ProxyRoute.Direct, r.first)
+    }
+
+    @Test fun failedSystemPacScriptFallsThroughWithANote() {
+        val fail = sysRes(sys(Result.failure(java.io.IOException("timed out"))), noEnv, osProxy).resolve(https)
+        assertEquals("os.proxy", via(fail.first).host)
+        assertTrue(fail.reason.startsWith("system PAC script failed (timed out); "), fail.reason)
+        assertTrue(fail.reason.endsWith("operating-system proxy settings"), fail.reason)
+        val env = sysRes(sys(Result.failure(java.io.IOException("x"))), env("HTTPS_PROXY" to "http://env:1")).resolve(https)
+        assertEquals("env", via(env.first).host)
+        val direct = sysRes(sys(Result.failure(java.io.IOException("x")))).resolve(https)
+        assertEquals(ProxyRoute.Direct, direct.first); assertTrue(direct.reason.startsWith("system PAC script failed"), direct.reason)
+        val unusable = sysRes(sys(Result.success("HTTPS only.example:1")), noEnv, osProxy).resolve(https)
+        assertEquals("os.proxy", via(unusable.first).host); assertTrue(unusable.reason.startsWith("system PAC script http://pac.test/p.pac returned an unusable result"), unusable.reason)
+        val thrown = sysRes({ throw IllegalStateException("boom") }, noEnv, osProxy).resolve(https)
+        assertEquals("os.proxy", via(thrown.first).host); assertTrue(thrown.reason.startsWith("system PAC script failed (boom)"), thrown.reason)
+    }
+
+    @Test fun noProxyListAndLoopbackBeatTheSystemScript() {
+        val calls = ArrayList<String>()
+        val r = sysRes(sys(Result.success("PROXY a:1"), calls), np = listOf(".corp"))
+        assertEquals(ProxyRoute.Direct, r.resolve(ProxyTarget("https", "git.corp", 443)).first)
+        assertEquals(ProxyRoute.Direct, r.resolve(ProxyTarget("http", "127.0.0.1", 80)).first)
+        assertEquals(ProxyRoute.Direct, r.resolve(ProxyTarget("http", "localhost", 80)).first)
+        assertTrue(calls.isEmpty(), "the script is not asked for those")
+    }
+
+    @Test fun noSystemScriptKeepsTheOldOrder() {
+        assertEquals("os.proxy", via(sysRes(SystemPacSource { null }, noEnv, osProxy).resolve(https).first).host)
+        assertEquals("env", via(sysRes(null, env("HTTPS_PROXY" to "http://env:1"), osProxy.let { OsProxyLookup { emptyList() } }).resolve(https).first).host)
+    }
+
+    @Test fun pacModeIgnoresTheSystemSourceAndStaysFailClosed() {
+        val r = ProxyResolver(ProxySettings(ProxyMode.PAC, pacSource = "x"), noEnv, noOs, { _, _ -> Result.failure(java.io.IOException("down")) }, sys(Result.success("PROXY a:1")))
+        assertFailsWith<ProxyResolutionException> { r.resolve(https) }
+    }
 }
 
 class JavaProxySelectorTest {
