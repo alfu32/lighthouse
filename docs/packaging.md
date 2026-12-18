@@ -248,8 +248,8 @@ channel (skipped silently without the secret). Promote with `snapcraft release l
 
 ## MSIX (Microsoft Store)
 
-Files: `Lighthouse-<version>-x64.msix`, `-arm64.msix`, `Lighthouse-<version>.msixbundle` (both) and `Lighthouse-<version>.msixupload` (the
-bundle in a zip; this is what Partner Center takes). They are **unsigned**: the Store signs what it publishes. An unsigned package cannot
+Files: `Lighthouse-<version>-x64.msix`, `-arm64.msix`, `Lighthouse-<version>.msixbundle` (both; this is what Partner Center
+takes. The Packages workflow also makes a `.msixupload`, the bundle in a zip, as a workflow artifact; it is not attached to releases). They are **unsigned**: the Store signs what it publishes. An unsigned package cannot
 be installed by double-clicking, and signing it with a private certificate would not honestly carry the Store publisher identity, so there is no
 sideload build.
 
@@ -267,7 +267,7 @@ Where it writes: user data goes to `%USERPROFILE%\.lighthouse` (outside AppData,
 library cache is `%LOCALAPPDATA%\lighthouse\native`, which a packaged app sees redirected to its package folder (writable, and DLLs load from it).
 Nothing is written next to the executable (the package folder is read-only).
 
-Owner steps: Partner Center > the reserved app "Lighthouse" > new submission > upload the `.msixupload`; check the age rating, privacy policy URL
+Owner steps: Partner Center > the reserved app "Lighthouse" > new submission > upload the `.msixbundle`; check the age rating, privacy policy URL
 and the store listing text; `runFullTrust` needs the "restricted capability" justification (a Java desktop app has no packaged-UWP alternative).
 For local development: `./gradlew :distribution:msixLayout` (on Windows after `:distribution:appImage`) then, in an elevated or developer-mode
 PowerShell, `Add-AppxPackage -Register modules\distribution\build\packaging\msix-layout\AppxManifest.xml` registers the unpacked layout without signing.
