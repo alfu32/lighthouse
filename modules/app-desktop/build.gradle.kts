@@ -112,7 +112,7 @@ tasks.register<Test>("guiTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     systemProperty("lh.gui.test", "true")
-    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.SentRequestGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest"); includeTestsMatching("lh.app.CollectionTreeGuiTest"); includeTestsMatching("lh.app.EditorMenusGuiTest"); includeTestsMatching("lh.app.FolderBaseUrlGuiTest"); includeTestsMatching("lh.app.EditorFontGuiTest"); includeTestsMatching("lh.app.TitleBarGuiTest"); includeTestsMatching("lh.app.BodyViewerGuiTest"); includeTestsMatching("lh.app.EditorLanguagesGuiTest"); includeTestsMatching("lh.app.VariablesGuiTest"); includeTestsMatching("lh.app.FileDialogsGuiTest"); includeTestsMatching("lh.app.SidebarGuiTest"); includeTestsMatching("lh.app.VariablePopoverGuiTest"); includeTestsMatching("lh.app.CompletionGuiTest"); includeTestsMatching("lh.app.proto.sql.SqlGuiTest"); includeTestsMatching("lh.app.proto.sql.SqlInheritGuiTest"); includeTestsMatching("lh.app.proto.sql.DriverDownloadGuiTest"); includeTestsMatching("lh.app.ProxyGuiTest"); includeTestsMatching("lh.app.CoffeeGuiTest"); includeTestsMatching("lh.app.ExamplesGuiTest") }
+    filter { includeTestsMatching("lh.app.MainFrameSmokeTest"); includeTestsMatching("lh.app.SettingsGuiTest"); includeTestsMatching("lh.app.proto.ProtoGuiTest"); includeTestsMatching("lh.app.proto.DesktopGapsGuiTest"); includeTestsMatching("lh.app.proto.SoapSocketIoMqttGuiTest"); includeTestsMatching("lh.app.TlsGuiTest"); includeTestsMatching("lh.app.GenAndIdpGuiTest"); includeTestsMatching("lh.app.VariableGuiTest"); includeTestsMatching("lh.app.SentRequestGuiTest"); includeTestsMatching("lh.app.session.SessionDesignerGuiTest"); includeTestsMatching("lh.app.CollectionTreeGuiTest"); includeTestsMatching("lh.app.EditorMenusGuiTest"); includeTestsMatching("lh.app.FolderBaseUrlGuiTest"); includeTestsMatching("lh.app.EditorFontGuiTest"); includeTestsMatching("lh.app.TitleBarGuiTest"); includeTestsMatching("lh.app.BodyViewerGuiTest"); includeTestsMatching("lh.app.EditorLanguagesGuiTest"); includeTestsMatching("lh.app.VariablesGuiTest"); includeTestsMatching("lh.app.FileDialogsGuiTest"); includeTestsMatching("lh.app.SidebarGuiTest"); includeTestsMatching("lh.app.VariablePopoverGuiTest"); includeTestsMatching("lh.app.CompletionGuiTest"); includeTestsMatching("lh.app.proto.sql.SqlGuiTest"); includeTestsMatching("lh.app.proto.sql.SqlInheritGuiTest"); includeTestsMatching("lh.app.proto.sql.DriverDownloadGuiTest"); includeTestsMatching("lh.app.ProxyGuiTest"); includeTestsMatching("lh.app.CoffeeGuiTest"); includeTestsMatching("lh.app.ExamplesGuiTest"); includeTestsMatching("lh.app.OAuthPanelGuiTest"); includeTestsMatching("lh.app.ConsoleGuiTest") }
     useJUnitPlatform()
 }
 
@@ -220,6 +220,17 @@ tasks.register<JavaExec>("examplesShots") {
     mainClass.set("lh.app.ExamplesScreenshotKt")
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     args(layout.projectDirectory.file("docs/examples-tab.png").asFile.absolutePath, providers.gradleProperty("shot.theme").orElse("light").get())
+}
+
+// Renders the OAuth 2.0 panel after a browser login against an in-process mock IdP: docs/oauth-panel.png
+//   xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew :app-desktop:oauthShots
+tasks.register<JavaExec>("oauthShots") {
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = testRuntime
+    mainClass.set("lh.app.OAuthScreenshotKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    args(layout.projectDirectory.file("docs/oauth-panel.png").asFile.absolutePath, providers.gradleProperty("shot.theme").orElse("light").get())
 }
 
 // Renders the SQL request, the connection helper and a failing statement: docs/sql-request.png, docs/sql-connection.png, docs/sql-error.png

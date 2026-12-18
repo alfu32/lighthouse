@@ -16,3 +16,24 @@ interface ScriptEngine : AutoCloseable {
     fun registerHostFunction(name: String, fn: HostFunction)
     suspend fun run(input: ScriptInput): ScriptResult
 }
+
+/**
+ * One line a script wrote with `console.*`, tagged with where it came from. The runner reports it as the text of an `ExecEvent.Log`
+ * of level `console`: `post-response (request) [warn] text` (the level is left out for `console.log`; the part in parentheses is the
+ * script's origin: `collection`, a folder path or `request`). Reports keep that text; [display] is how the desktop and `lh run` show it.
+ */
+object ConsoleLine {
+    val LEVELS = setOf("log", "info", "warn", "error", "debug")
+    private val PHASES = listOf("pre-request", "post-response", "tests")
+    private val FORMAT = Regex("^(${PHASES.joinToString("|")}) \\((.*?)\\) (?:\\[(info|warn|error|debug)] )?(.*)$", RegexOption.DOT_MATCHES_ALL)
+
+    class Parsed(val phase: String, val origin: String, val level: String, val message: String)
+
+    /** [raw] is what the script engine collected: `text` for `console.log`, `[level] text` for the others. */
+    fun format(phase: String, origin: String, raw: String): String = "$phase ($origin) $raw"
+
+    fun parse(text: String): Parsed? = FORMAT.matchEntire(text)?.let { Parsed(it.groupValues[1], it.groupValues[2], it.groupValues[3].ifEmpty { "log" }, it.groupValues[4]) }
+
+    /** `console.warn [post-response · request] text`; null when [text] is not a script console line. Lines after the first are indented by [indent]. */
+    fun display(text: String, indent: String = "  "): String? = parse(text)?.let { "console.${it.level} [${it.phase} · ${it.origin}] ${it.message.replace("\n", "\n$indent")}" }
+}

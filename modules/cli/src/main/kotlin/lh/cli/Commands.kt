@@ -50,7 +50,7 @@ class Run : CliktCommand() {
     private val seed by option("--seed", help = "seed for dynamic variables").long()
     private val trust by option("--trust", help = "trust the collection: scripts run and SQL requests may open files outside it and, with allowCodeExecution, use database features that run code (or set LH_TRUST=1)").flag()
     private val secretsFile by option("--secrets-file", help = "KEY=VALUE file with CI secrets (also LH_SECRET_<NAME> env vars)").path(mustExist = true, canBeDir = false)
-    private val oauthCallbackUrl by option("--oauth-callback-url", help = "redirected URL for the authorization code flow without a browser")
+    private val oauthCallbackUrl by option("--oauth-callback-url", help = "redirected URL for the authorization code flow without a browser; `-` prints the authorization URL and reads the redirected URL from standard input")
     private val openBrowser by option("--open-browser", help = "open the system browser for interactive OAuth").flag()
     private val insecure by option("--insecure", "-k", help = "do not verify TLS certificates (or LH_TLS_INSECURE=1); reports carry a warning").flag()
     private val cacert by option("--cacert", help = "extra trusted certificate file or directory: PEM, DER, PKCS#7, PKCS#12, JKS (repeatable; or LH_CACERT)").path().multiple()

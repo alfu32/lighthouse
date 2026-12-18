@@ -9,7 +9,7 @@ I.errString = e => (e && e.name ? e.name + ': ' + e.message + (e.stack ? '\n' + 
 (() => {
   const base = g.console; let indent = '';
   const orig = {}; for (const l of ['log', 'info', 'warn', 'error', 'debug']) orig[l] = base[l];
-  const wrap = lvl => (...a) => { const f = orig[lvl]; if (!indent) return f(...a); f(indent + a.map(x => typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch { return String(x); } })()).join(' ')); };
+  const wrap = lvl => (...a) => { const f = orig[lvl]; if (!indent) return f(...a); f(indent + base.__fmt(a)); };
   for (const l of ['log', 'info', 'warn', 'error', 'debug']) base[l] = wrap(l);
   const timers = new Map();
   base.group = (...a) => { if (a.length) base.log(...a); indent += '  '; };

@@ -132,8 +132,9 @@ class ScriptSessionHooks(
                 aiToolCall = call.aiToolCall?.let { t -> lh.script.api.AiToolCallInfo(t.id, t.name, runCatching { kotlinx.serialization.json.Json.parseToJsonElement(t.argumentsJson) }.getOrNull(), t.argumentsJson) },
             )
             val o = session.run(src.code, context, trusted = true, sourceName = src.origin)
-            console += o.console
-            o.unhandledErrors.forEach { console += "unhandled error in script: $it" }
+            val phaseLabel = when (call.phase) { ScriptPhase.PRE_REQUEST -> "pre-request"; ScriptPhase.POST_RESPONSE -> "post-response"; ScriptPhase.TESTS -> "tests" }
+            o.console.forEach { console += lh.script.ConsoleLine.format(phaseLabel, src.origin, it) }
+            o.unhandledErrors.forEach { console += lh.script.ConsoleLine.format(phaseLabel, src.origin, "[error] unhandled error in script: $it") }
             for (t in o.tests) {
                 if (t.skipped) console += "test skipped: ${t.name}" else tests += ScriptTest(t.name, t.passed, t.error)
             }

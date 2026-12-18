@@ -157,10 +157,12 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
                 out += ExecEvent.Sent(runCatching { body?.contentLength() ?: 0L }.getOrDefault(-1L).coerceAtLeast(0))
                 sentReported = true
             }
-            val headers = factory.headers(url, dropSensitive).let { h ->
-                if (body == null) h.newBuilder().removeAll("Content-Type").removeAll("Content-Length").build() else h
+            val typed = factory.headers(url, dropSensitive).let { h ->
+                if (body == null) h.newBuilder().removeAll("Content-Type").build() else h
             }
-            val call = http.newCall(factory.build(url, method, body, headers, collector, exchanges))
+            val prepared = ConnectionHeaders.prepare(typed.map { it.first to it.second }, body?.let { runCatching { it.contentLength() }.getOrDefault(-1L) }?.takeIf { it >= 0 } ?: if (body == null) 0L else null)
+            val headers = okhttp3.Headers.Builder().apply { prepared.headers.forEach { (k, v) -> addUnsafeNonAscii(k, v) } }.build()
+            val call = http.newCall(factory.build(url, method, body, headers, collector, exchanges, HeaderPlan(prepared.headers, prepared.notes)))
             calls.current = call
             val response = call.execute()
             val status = response.code
@@ -256,7 +258,7 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
         }
     }
 
-    private fun describe(e: Throwable): String = when (e) {
+    private fun describe(e: Throwable): String = connectionLost(e) ?: when (e) {
         is UnknownHostException -> "Could not resolve host: ${e.message}"
         is SocketTimeoutException -> "Request timed out: ${e.message}"
         is ConnectException -> "Connection failed: ${e.message}"
@@ -269,6 +271,25 @@ class HttpEngine(val config: HttpEngineConfig = HttpEngineConfig()) : ProtocolEn
     }
 
     private companion object {
+        /** Plain words for a connection that ended unexpectedly (a bare `java.io.EOFException`, "unexpected end of stream", resets); null for other errors. */
+        fun connectionLost(e: Throwable): String? {
+            val chain = generateSequence(e) { it.cause?.takeIf { c -> c !== it } }.take(8).toList()
+            val msg = e.message.orEmpty()
+            return when {
+                chain.any { it is javax.net.ssl.SSLException } -> null
+                e is java.net.ProtocolException && msg.startsWith("unexpected end of stream") ->
+                    "The server closed the connection while sending the response body, so the body is incomplete."
+                e is java.io.EOFException && msg.contains("ZLIB", true) -> "The compressed response body ended early ($msg)."
+                e is java.util.zip.ZipException -> "The response body could not be decompressed ($msg)."
+                msg.startsWith("unexpected end of stream") || e is java.io.EOFException || chain.any { it is java.io.EOFException } ->
+                    "The server closed the connection before sending a response. It may have dropped an idle connection, or rejected the request; try sending again."
+                e is okhttp3.internal.http2.StreamResetException -> "The server reset the HTTP/2 stream (${msg.removePrefix("stream was reset: ")}) before the response was complete."
+                e is java.net.SocketException && (msg.contains("reset", true) || msg.contains("broken pipe", true)) ->
+                    "The connection was closed by the server while the request was being sent (${msg.trim()})."
+                else -> null
+            }
+        }
+
         fun basePolicy(cfg: HttpEngineConfig): TlsPolicy {
             val p = cfg.trust ?: TlsPolicy.DEFAULT
             return p.copy(

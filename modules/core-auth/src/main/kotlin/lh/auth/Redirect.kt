@@ -7,6 +7,7 @@ import java.net.InetSocketAddress
 import java.net.URI
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeout
 
 /** Where the authorization server sends the user agent back to (FR-OAUTH-03). */
@@ -45,9 +46,11 @@ class LoopbackRedirectListener private constructor(
     private val server: HttpServer,
     private val path: String,
     private val timeoutMs: Long,
+    /** Host name put into the redirect URI: `127.0.0.1`, `[::1]` or `localhost` (the socket is always bound to loopback only). */
+    advertisedHost: String,
 ) : RedirectSource {
     private val result = CompletableDeferred<Map<String, String>>()
-    override val redirectUri: String = "http://${server.address.address.let { if (it is java.net.Inet6Address) "[::1]" else "127.0.0.1" }}:${server.address.port}$path"
+    override val redirectUri: String = "http://$advertisedHost:${server.address.port}$path"
 
     init {
         server.createContext("/") { ex -> handle(ex) }
@@ -57,13 +60,21 @@ class LoopbackRedirectListener private constructor(
     private fun handle(ex: HttpExchange) {
         ex.use {
             if (ex.requestURI.path != path) { respond(ex, 404, "Not found"); return }
-            val first = result.complete(parseQuery(ex.requestURI.rawQuery))
-            respond(ex, 200, if (first) "Authorization received. You can close this window." else "Already handled.")
+            val params = parseQuery(ex.requestURI.rawQuery)
+            // a bare visit (a prefetch, someone opening the address) must not end the wait
+            if (params.isEmpty()) { respond(ex, 400, "This address receives the result of a sign-in. It was opened without one."); return }
+            val first = result.complete(params)
+            val failed = params["error"]
+            respond(ex, 200, when {
+                !first -> "Already handled."
+                failed != null -> "Sign-in failed: $failed. Return to Lighthouse for details; you can close this window."
+                else -> "Sign-in finished. You can close this window and return to Lighthouse."
+            })
         }
     }
 
     private fun respond(ex: HttpExchange, code: Int, text: String) {
-        val bytes = "<html><body><p>$text</p></body></html>".toByteArray()
+        val bytes = "<html><head><title>Lighthouse</title></head><body><p>${text.replace("&", "&amp;").replace("<", "&lt;")}</p></body></html>".toByteArray()
         ex.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
         ex.sendResponseHeaders(code, bytes.size.toLong())
         ex.responseBody.use { it.write(bytes) }
@@ -78,11 +89,16 @@ class LoopbackRedirectListener private constructor(
     override fun close() = server.stop(0)
 
     companion object {
-        /** [port] 0 picks a free port. Only loopback hosts are accepted. */
+        /**
+         * [port] 0 picks a free port. Only loopback hosts are accepted. With host `localhost` the redirect URI says `localhost`
+         * (some providers accept only that spelling) while the socket is bound to 127.0.0.1.
+         */
         fun start(port: Int = 0, path: String = "/callback", timeoutMs: Long = 300_000, host: String = "127.0.0.1"): LoopbackRedirectListener {
-            val addr = InetAddress.getByName(host)
+            val named = host.removePrefix("[").removeSuffix("]").lowercase()
+            val addr = if (named == "localhost") InetAddress.getByAddress("localhost", byteArrayOf(127, 0, 0, 1)) else InetAddress.getByName(host)
             require(addr.isLoopbackAddress) { "Redirect listener must bind to loopback, got $host" }
-            return LoopbackRedirectListener(HttpServer.create(InetSocketAddress(addr, port), 0), path, timeoutMs)
+            val label = if (named == "localhost") "localhost" else if (addr is java.net.Inet6Address) "[::1]" else "127.0.0.1"
+            return LoopbackRedirectListener(HttpServer.create(InetSocketAddress(addr, port), 0), path, timeoutMs, label)
         }
     }
 }
@@ -94,4 +110,20 @@ class ManualRedirectSource(override val redirectUri: String, private val supplie
         val query = if (pasted.contains('?')) URI(pasted).rawQuery else pasted.removePrefix("?")
         return parseQuery(query)
     }
+}
+
+/**
+ * Waits for the loopback listener and for a pasted redirect URL at the same time (the desktop app offers both): whichever
+ * arrives first wins. The redirect URI sent to the provider is the listener's.
+ */
+class EitherRedirectSource(private val listener: RedirectSource, private val pasted: suspend () -> String) : RedirectSource {
+    override val redirectUri: String get() = listener.redirectUri
+    override suspend fun awaitCallback(): Map<String, String> = kotlinx.coroutines.coroutineScope {
+        val a = async { listener.awaitCallback() }
+        val b = async { ManualRedirectSource(redirectUri, pasted).awaitCallback() }
+        try {
+            kotlinx.coroutines.selects.select<Map<String, String>> { a.onAwait { it }; b.onAwait { it } }
+        } finally { a.cancel(); b.cancel() }
+    }
+    override fun close() = listener.close()
 }

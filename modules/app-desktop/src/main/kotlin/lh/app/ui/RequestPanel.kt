@@ -101,7 +101,9 @@ class RequestPanel(
     private val apiName = JTextField(); private val apiValue = JTextField()
     private val apiLocation = JComboBox(arrayOf("header", "query", "cookie"))
     private val oauthModel = lh.app.vm.OAuthTabModel(controller, tab)
-    private val oauthForm = OAuthForm(tab)
+    private val oauthForm = OAuthForm(tab) { issuer, done ->
+        controller.scope.launch { val r = runCatching { oauthModel.discover(issuer) }; javax.swing.SwingUtilities.invokeLater { done(r) } }
+    }
     private val oauthTokens = OAuthTokenPanel(controller, oauthModel)
     private val inheritedOauthTokens = OAuthTokenPanel(controller, oauthModel)
     private val inheritNote = JLabel("Uses the auth defined by the folder or collection.", JLabel.CENTER)

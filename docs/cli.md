@@ -140,7 +140,8 @@ Options:
                                   and, with allowCodeExecution, use database features that run code (or set
                                   LH_TRUST=1)
   --secrets-file=<path>           KEY=VALUE file with CI secrets (also LH_SECRET_<NAME> env vars)
-  --oauth-callback-url=<text>     redirected URL for the authorization code flow without a browser
+  --oauth-callback-url=<text>     redirected URL for the authorization code flow without a browser; `-` prints
+                                  the authorization URL and reads the redirected URL from standard input
   --open-browser                  open the system browser for interactive OAuth
   -k, --insecure                  do not verify TLS certificates (or LH_TLS_INSECURE=1); reports carry a
                                   warning

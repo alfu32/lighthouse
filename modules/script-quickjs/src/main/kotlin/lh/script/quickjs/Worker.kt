@@ -310,9 +310,41 @@ internal class Worker(private val scope: CoroutineScope) {
 (function (g) {
   const log = g.__lh_log, call = g.__lh_call;
   delete g.__lh_log; delete g.__lh_call;
-  const fmt = v => { if (typeof v === 'string') return v; try { const s = JSON.stringify(v); return s === undefined ? String(v) : s; } catch (e) { return String(v); } };
-  const mk = lvl => (...a) => { log(lvl, a.map(fmt).join(' ')); };
+  // one argument as text: strings as they are, errors as "Name: message", objects as JSON (circular and BigInt values do not throw)
+  const json = v => {
+    try { return JSON.stringify(v, (k, x) => typeof x === 'bigint' ? x.toString() + 'n' : x); } catch (e) {}
+    const seen = [];
+    try { return JSON.stringify(v, (k, x) => { if (typeof x === 'bigint') return x.toString() + 'n'; if (x !== null && typeof x === 'object') { if (seen.includes(x)) return '[Circular]'; seen.push(x); } return x; }); } catch (e) { return String(v); }
+  };
+  const fmt = v => {
+    if (typeof v === 'string') return v;
+    if (v instanceof Error) return (v.name || 'Error') + ': ' + v.message;
+    if (typeof v === 'bigint') return v.toString() + 'n';
+    if (typeof v === 'function' || typeof v === 'symbol' || v === undefined) return String(v);
+    const s = json(v);
+    return s === undefined ? String(v) : s;
+  };
+  // printf style first argument (%s %d %i %f %j %o %O %%) as in Node, remaining arguments joined by a space
+  const fmtAll = a => {
+    if (a.length > 1 && typeof a[0] === 'string' && /%[sdifjoO%]/.test(a[0])) {
+      let i = 1;
+      const head = a[0].replace(/%([sdifjoO%])/g, (m, c) => {
+        if (c === '%') return '%';
+        if (i >= a.length) return m;
+        const v = a[i++];
+        if (c === 's') return fmt(v);
+        if (c === 'd') return String(Number(v));
+        if (c === 'i') return String(parseInt(v, 10));
+        if (c === 'f') return String(parseFloat(v));
+        return fmt(v);
+      });
+      return [head].concat(a.slice(i).map(fmt)).join(' ');
+    }
+    return a.map(fmt).join(' ');
+  };
+  const mk = lvl => (...a) => { log(lvl, fmtAll(a)); };
   g.console = { log: mk('log'), info: mk('info'), warn: mk('warn'), error: mk('error'), debug: mk('debug') };
+  Object.defineProperty(g.console, '__fmt', { value: fmtAll, enumerable: false });
   for (const name of __HOSTS__) {
     const parts = name.split('.'); let o = g;
     for (let i = 0; i < parts.length - 1; i++) { o = (o[parts[i]] ??= {}); }

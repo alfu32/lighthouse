@@ -45,6 +45,7 @@ AC (FR-WS-09): importing the conformance corpus yields collections where each re
 | FR-HTTP-13 | HTTP/3 (QUIC) as an option when the engine supports it. | P2 | R3 |
 | FR-HTTP-14 | Request diff: compare two responses or a response against a saved example. | P2 | R2 |
 | FR-HTTP-15 | Sent-request view: every network exchange of a send (redirect hops, Digest/NTLM challenge rounds) with the request as written to the wire (engine-added headers, cookies, body capped at 1 MiB) and its response head; desktop Request tab (raw text, copy, copy as curl, reveal secrets, per-hop selector, "not sent" reason), `lh run -v`, JSON report `exchanges` (`--report-bodies`), `lh.request.sent`. Secrets masked everywhere but the desktop's reveal toggle. | P1 | R2 |
+| FR-HTTP-18 | **Client-managed request headers.** `Content-Length` / `Transfer-Encoding` are set from the body (typed values dropped); `Connection`, `Keep-Alive`, `Proxy-Connection`, `Upgrade` and non-`trailers` `TE` are sent on HTTP/1.1 and not on HTTP/2; a typed `Host` is honoured (HTTP/2: `:authority`) while the connection and TLS name stay the URL's. Each dropped or changed header is noted in the sent-request view; the header editor hints; a stale pooled connection is retried and a closed connection is reported in plain words (docs/protocols.md). | P1 | R2 |
 
 ### 2.1 TLS server trust (FR-TLS)
 
@@ -128,6 +129,9 @@ User guide with YAML examples: [docs/auth.md](../auth.md).
 | FR-OAUTH-10 | **Headless OAuth**: in CLI, client-credentials/refresh/device flows work unattended; auth-code flow supports pre-seeded refresh token, `--oauth-callback-url` paste, or loopback if a browser is available. | P0 | R1 |
 | FR-OAUTH-11 | Flow trace view: every HTTP exchange of the flow (authorize URL, token request/response) visible and redacted-copyable. | P1 | R1 |
 | FR-OAUTH-12 | Mock IdP (see FR-MOCK-IDP) to test flows without an external provider. | P0 | R2 |
+| FR-OAUTH-13 | **Redirect URL in the panel**: for browser grants the form shows the URL to register at the provider (read-only, with Copy), a "Use a fixed port" action while the port would be random, and says when the redirect is not a loopback address (paste-back). `localhost` in `redirect_uri` is sent as typed. The loopback page says whether sign-in finished or failed, and a visit without a result does not end the wait. | P0 | R1 |
+| FR-OAUTH-14 | **OIDC login check**: an authorization-code login with the `openid` scope sends a `nonce` and, with an `issuer`, validates the ID token (signature against the JWKS, `iss`, `aud`/`azp`, `exp`/`nbf`, `nonce`, `at_hash`/`c_hash`) before the login succeeds (`validate_id_token: false` skips it). The panel states type, expiry, scopes, refresh, who signed in and the signature/claims result of the ID token and of a JWT access token. Discover fills blank endpoints from the issuer. | P0 | R1 |
+| FR-OAUTH-15 | **Paste-back everywhere**: the desktop offers "paste the redirected URL" while a browser login waits (also for non-loopback redirects); `lh run --oauth-callback-url -` prints the authorization URL and reads the redirected URL from standard input. | P0 | R1 |
 
 AC (FR-OAUTH-03): with PKCE enabled, the authorize URL contains `code_challenge` and `code_challenge_method=S256`; the token request contains the matching `code_verifier`; the flow completes against the mock IdP in an automated test with a scripted browser client.
 
@@ -144,7 +148,7 @@ Engine: **QuickJS** (ES2023, modules, promises, async/await) via embedded native
 | FR-JS-05 | Bundled `require()` modules (offline, pinned): `lodash`, `crypto-js`, `dayjs`, `uuid`, `ajv`, `chai`, `xml2js`-equivalent, `csv-parse`, `cheerio`-like HTML parse (P1), `buffer`, `url`, `querystring`, `atob/btoa`, `TextEncoder/Decoder`, WebCrypto subset (digest, HMAC, RSA/EC sign, AES). User-provided local JS files via `require('./lib.js')` inside the collection folder. | P0 | R1 |
 | FR-JS-06 | Async support: `await lh.sendRequest(...)`, `setTimeout`, `setInterval` (bounded), `fetch`-compatible global backed by the HTTP engine (honors proxy/TLS/cookie settings). | P0 | R1 |
 | FR-JS-07 | Sandbox: no filesystem, process, or raw network access except through explicit APIs; per-script limits (default 30 s CPU/wall, 128 MB heap, 1 MB stack) configurable; infinite loops interrupted and reported with line number. | P0 | R1 |
-| FR-JS-08 | Script console: `console.log/warn/error/table`, shown in a Console pane (GUI) and stdout/JSON (CLI), with source file/line. | P0 | R1 |
+| FR-JS-08 | Script console: `console.log/warn/error/table`, shown in a Console pane (GUI, title counts the lines of the last send) and stdout/JSON (CLI), each line with level, phase and script origin; objects as JSON, `%s`-style formats; masked like all logs (docs/scripts.md). | P0 | R1 |
 | FR-JS-09 | Script editor: syntax highlight, completion for `lh/pm/bru` APIs, lint errors, "run script only" against last response. | P0 | R1 |
 | FR-JS-10 | Debugging: breakpoints/step is **not** required; `console` + exceptions with stack traces mapped to source. Optional DAP bridge. | P2 | R3 |
 | FR-JS-11 | **Declarative tests**: assertion table (status, header, JSONPath, body contains, response time, schema) usable without writing code. | P0 | R1 |

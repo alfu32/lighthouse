@@ -47,7 +47,8 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
     private val trailersTab by lazy { JScrollPane(JTable(trailersModel).apply { name = "response-trailers"; isEnabled = false; rowHeight = 22 }) }
     private val cookiesModel = DefaultTableModel(arrayOf("Cookie", "Value", "Attributes"), 0)
     private val timingBars = TimingBars()
-    private val consoleArea = JTextArea().apply { isEditable = false; font = Themes.monospace(12) }
+    private val consoleArea = JTextArea().apply { name = "console-area"; isEditable = false; font = Themes.monospace(12) }
+    private val consoleScroll = JScrollPane(consoleArea)
     private val errorArea = JTextArea().apply { isEditable = false; lineWrap = true; wrapStyleWord = true; font = Themes.monospace(12); foreground = Color(0xcf222e) }
     private val noticeLabel = JLabel(" ").apply { foreground = Color(0x9a6700) }
     private val proxyText = JLabel(" ").apply { name = "proxy-failure"; foreground = Color(0xcf222e) }
@@ -142,7 +143,7 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
             columnModel.getColumn(0).apply { maxWidth = 28; preferredWidth = 28 }
             preferredScrollableViewportSize = Dimension(400, 80)
         }))
-        tabs.addTab("Console", JScrollPane(consoleArea))
+        tabs.addTab("Console", consoleScroll)
         tabs.addTab("Request", sentRequest)
         return JPanel(BorderLayout()).apply { add(tabs, BorderLayout.CENTER) }
     }
@@ -151,8 +152,8 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
 
     private fun render(state: ResponseState) {
         when (state) {
-            ResponseState.Idle -> { hostExamplesIn(idleTabs); saveExample.isVisible = false; bodyViewer.show(null); statusLabel.text = " "; metaLabel.text = " "; truncatedLabel.text = " "; current = null; show("idle") }
-            is ResponseState.Sending -> { saveExample.isVisible = false; statusLabel.text = "Sending…"; statusLabel.foreground = Themes.muted(); metaLabel.text = " "; truncatedLabel.text = " "; show("sending") }
+            ResponseState.Idle -> { tabs.setTitleAt(tabs.indexOfComponent(consoleScroll), "Console"); hostExamplesIn(idleTabs); saveExample.isVisible = false; bodyViewer.show(null); statusLabel.text = " "; metaLabel.text = " "; truncatedLabel.text = " "; current = null; show("idle") }
+            is ResponseState.Sending -> { tabs.setTitleAt(tabs.indexOfComponent(consoleScroll), "Console"); saveExample.isVisible = false; statusLabel.text = "Sending…"; statusLabel.foreground = Themes.muted(); metaLabel.text = " "; truncatedLabel.text = " "; show("sending") }
             is ResponseState.Failed -> {
                 saveExample.isVisible = false
                 statusLabel.text = "Error"; statusLabel.foreground = Themes.statusColor(500); metaLabel.text = " "; truncatedLabel.text = " "
@@ -196,13 +197,16 @@ class ResponsePanel(private val controller: AppController, private val tab: Requ
                 if (v.trailers.isNotEmpty()) tabs.setTitleAt(tabs.indexOfComponent(trailersTab), "Trailers (${v.trailers.size})")
                 cookiesModel.setDataVector(v.cookies.map { arrayOf<Any>(it.name, it.value, it.attributes) }.toTypedArray(), arrayOf<Any>("Cookie", "Value", "Attributes"))
                 timingBars.set(v.timings)
+                // script output (console.log, ...) shows level and source; the tab title counts those lines for this send only
+                val scriptLines = v.logs.count { lh.script.ConsoleLine.parse(it.removePrefix("[console] ")) != null }
                 val notes = buildList {
-                    addAll(v.logs)
+                    addAll(v.logs.map { l -> l.removePrefix("[console] ").let { t -> lh.script.ConsoleLine.display(t, "    ") ?: l } })
                     if (v.redirects.isNotEmpty()) add("Redirect chain: " + v.redirects.joinToString("  →  "))
                     state.prepared.unresolved.takeIf { it.isNotEmpty() }?.let { add("Unresolved variables: ${it.joinToString()}") }
                     addAll(state.prepared.warnings)
                 }
                 consoleArea.text = notes.joinToString("\n")
+                tabs.setTitleAt(tabs.indexOfComponent(consoleScroll), if (scriptLines == 0) "Console" else "Console ($scriptLines)")
                 testsModel.setDataVector(state.tests.map { arrayOf<Any>(if (it.passed) "✓" else "✗", it.name, it.message.orEmpty()) }.toTypedArray(), arrayOf<Any>("", "Test", "Message"))
                 tabs.setTitleAt(4, if (state.tests.isEmpty()) "Tests" else "Tests (${state.tests.count { it.passed }}/${state.tests.size})")
                 if (state.tests.any { !it.passed }) tabs.setForegroundAt(4, Themes.statusColor(500)) else tabs.setForegroundAt(4, null)

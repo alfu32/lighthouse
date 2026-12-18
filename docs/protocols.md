@@ -590,6 +590,34 @@ Not covered: MCP, Socket.IO, MQTT, gRPC and raw sockets have no HTTP exchange to
 proxy `CONNECT` request is not visible to the HTTP client (the proxy appears as `via`). The AI request is masked inside
 the engine, so "Reveal secrets" cannot show its provider key, and a WebSocket upgrade is rebuilt from the response (no body).
 
+## Headers the client manages
+
+Some request headers describe the connection or the framing of the message, not the request. You can type them (a header
+table is the place to test how a server reacts), and the client treats each one by a fixed rule, the same for `lh run`:
+
+| Header | HTTP/1.1 | HTTP/2 |
+|---|---|---|
+| `Content-Length`, `Transfer-Encoding` | Not sent as typed. The client sets the framing from the body, so a wrong value cannot desynchronise the connection (and a typed `Transfer-Encoding: chunked` on a GET no longer makes the request wait for a body that never comes). A `Content-Length` equal to the real size is dropped without a note. | Same. |
+| `Connection` | Sent as typed. `Connection: close` is honoured: the connection is closed after the response and the next request opens a new one. | Not sent (HTTP/2 has no connection headers). |
+| `Keep-Alive`, `Proxy-Connection`, `Upgrade` | Sent as typed. | Not sent. |
+| `TE` | Sent as typed. | Sent only as `TE: trailers`, otherwise not sent. |
+| `Host` | Sent as typed. The request still goes to the address of the URL, so this tests virtual hosts. | Becomes the `:authority` of the request. The connection still goes to the URL's address. |
+| `Accept-Encoding` | Sent as typed. Bodies compressed with gzip, deflate or br are still shown decoded. | Same. |
+| `Expect: 100-continue` | Sent as typed; the body follows after the server's `100 Continue`. A server that never answers makes the request time out. | Same. |
+
+The TLS server name (SNI) and the certificate host check always use the host of the URL, whatever `Host` says.
+Whether a request used HTTP/1.1 or HTTP/2 is shown in the **Request** tab.
+
+Whenever the client dropped or changed something you typed, the Request tab (and the Console tab; `lh run -v` prints it as `* note:` lines) says so with one note per header, for example `# Note: Connection: keep-alive was not sent: HTTP/2 has no connection
+headers.` The headers listed above the note are the ones that really went on the wire. In the header editor a muted line under
+the table explains the rule as soon as you type one of these names.
+
+An HTTP/1.1 connection the server closed while it sat idle in the pool is replaced by a fresh one automatically. If the server
+hangs up without answering on a fresh connection, the error reads "The server closed the connection before sending a
+response" (not a bare `EOFException`). The SSE client applies the `Content-Length` / `Transfer-Encoding` rule too; WebSocket,
+Socket.IO, MCP, AI and GraphQL-over-WebSocket requests build their own handshake headers and pass typed headers through
+unchanged; GraphQL and SOAP over HTTP go through the same engine as above.
+
 ## A request file that cannot be read
 
 The IDE opens a collection even when one file is malformed. `lh run` runs the readable requests but prints

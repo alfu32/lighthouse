@@ -1,6 +1,8 @@
 package lh.app.vm
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import lh.auth.BrowserLauncher
 import lh.auth.EncryptedFileTokenStore
@@ -39,6 +41,11 @@ class OAuthService(
         private set
 
     private val _prompt = MutableStateFlow<String?>(null)
+    private val _awaitingRedirect = MutableStateFlow(false)
+    /** True while a browser login waits for the redirect: the panel then offers "paste the redirected URL". */
+    val awaitingRedirect: StateFlow<Boolean> = _awaitingRedirect
+    @Volatile private var pasted = CompletableDeferred<String>()
+
     /** What the user must do right now (open this URL, enter this device code). Null when nothing is pending. */
     val prompt: StateFlow<String?> = _prompt
 
@@ -53,11 +60,75 @@ class OAuthService(
         TracingHttp(EngineTokenHttp(engine, tls = tls ?: runCatching { tlsPolicy(collection) }.getOrNull()), trace)
 
     /** Runtime used by the runner for requests: shares store, trace and prompt with the auth tab. */
-    fun runtime(collection: String): OAuthRuntime = OAuthRuntime(http(collection), collection, store, browser, prompt = { _prompt.value = it })
+    fun runtime(collection: String): OAuthRuntime {
+        val paste = CompletableDeferred<String>().also { pasted = it }
+        return OAuthRuntime(http(collection), collection, store, browser, prompt = ::show, manualCallback = { paste.await() })
+    }
 
-    fun newTrace() { trace = FlowTrace(); _prompt.value = null }
+    private fun show(text: String) {
+        when {
+            // the "waiting" line follows the authorization URL: keep both
+            text.startsWith(OAuthRuntime.WAITING_PROMPT) -> _prompt.update { (it ?: "") + "\n" + text }
+            else -> { _prompt.value = text; _awaitingRedirect.value = text.startsWith(OAuthRuntime.AUTHORIZE_PROMPT) }
+        }
+    }
 
-    fun clearPrompt() { _prompt.value = null }
+    /** The redirected URL (or only its query) copied from the browser, for a provider that sends the browser somewhere this machine does not listen. */
+    fun pasteRedirect(url: String): Boolean = url.isNotBlank() && pasted.complete(url.trim())
+
+    fun newTrace() { trace = FlowTrace(); clearPrompt() }
+
+    fun clearPrompt() { _prompt.value = null; _awaitingRedirect.value = false }
+
+    /** OIDC discovery for the form's Discover button; the call appears in the flow trace like any other. */
+    suspend fun discover(collection: String, issuer: String, tls: lh.model.TlsPolicy? = null): lh.auth.ProviderMetadata =
+        OidcDiscovery(http(collection, tls)).discover(issuer.trim(), forceRefresh = true)
+
+    /** What was checked on a token: [ok] null = not checked. */
+    data class TokenCheck(val ok: Boolean?, val text: String)
+
+    /**
+     * Checks the signature (and, for the ID token, issuer, audience, expiry and `at_hash`) of the JWTs in [t] against the provider's JWKS.
+     * The `nonce` is checked during the login itself, not here. Keys: "Access token", "ID token".
+     */
+    suspend fun checkTokens(collection: String, raw: Map<String, String>, t: TokenSet, tls: lh.model.TlsPolicy? = null): Map<String, TokenCheck> {
+        val out = linkedMapOf<String, TokenCheck>()
+        fun isJwt(s: String) = s.count { it == '.' } == 2
+        val jwts = listOf("Access token" to t.accessToken, "ID token" to t.idToken).filter { (_, v) -> v != null && isJwt(v) }
+        if (jwts.isEmpty()) return out
+        val issuer = raw["issuer"]?.takeIf(String::isNotEmpty)
+        if (issuer == null) {
+            jwts.forEach { (l, _) -> out[l] = TokenCheck(null, "Signature not checked: set the Issuer so the provider's signing keys (JWKS) can be fetched.") }
+            return out
+        }
+        val h = http(collection, tls)
+        val meta = try { OidcDiscovery(h).discover(issuer) } catch (e: Exception) {
+            jwts.forEach { (l, _) -> out[l] = TokenCheck(null, "Signature not checked: discovery of $issuer failed (${e.oauthMessage()}).") }
+            return out
+        }
+        val validator = lh.auth.IdTokenValidator(lh.auth.JwksCache(h))
+        for ((label, token) in jwts) {
+            token!!
+            out[label] = try {
+                if (label == "ID token") {
+                    val r = validator.validate(token, lh.auth.IdTokenParams(meta.issuer, raw["client_id"].orEmpty(), meta.jwksUri, accessToken = t.accessToken))
+                    val kid = r.header?.get("kid")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                    val alg = r.header?.get("alg")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                    val sig = if (r.signatureVerified) "Signature verified against the provider's JWKS ($alg${kid?.let { ", key id $it" }.orEmpty()})."
+                        else "Signature NOT verified: ${r.errors.firstOrNull { "signature" in it || "key" in it || "jwks" in it || "algorithm" in it } ?: "unknown reason"}."
+                    val others = r.errors.filterNot { "signature" in it || "no matching signing key" in it || "jwks" in it || "algorithm" in it }
+                    if (r.valid) TokenCheck(true, "$sig Issuer, audience and expiry are as expected; the nonce was checked at login.")
+                    else TokenCheck(false, (listOf(sig) + others.map { "FAILED: $it." }).joinToString(" "))
+                } else {
+                    val r = validator.verifySignatureOnly(token, meta.jwksUri)
+                    val kid = r.header?.get("kid")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                    if (r.valid) TokenCheck(true, "Signature verified against the provider's JWKS (${(r.header?.get("alg") as? kotlinx.serialization.json.JsonPrimitive)?.content}${kid?.let { ", key id $it" }.orEmpty()}). Claims such as audience and expiry are for the API to enforce.")
+                    else TokenCheck(false, "Signature NOT verified: ${r.errors.joinToString("; ")}.")
+                }
+            } catch (e: Exception) { TokenCheck(null, "Signature not checked: ${e.oauthMessage()}.") }
+        }
+        return out
+    }
 
     data class Resolved(val key: TokenKey, val config: OAuthConfig, val grant: String)
 

@@ -51,6 +51,35 @@ class QuickJsScriptEngineTest {
         assertEquals(listOf("a 1 {\"x\":2}", "[warn] careful", "[error] bad"), r.console)
     }
 
+    @Test fun consoleRendersObjectsErrorsAndFormatSpecifiersSensibly() = withEngine { e ->
+        val r = e.eval("""
+            console.log({a: 1, nested: {b: [1, 2]}});
+            console.log('%s is %d years and %i, %f, %j %%', 'Ann', 42.5, 7.9, '1.5', {k: 1}, 'rest', {z: 1});
+            console.log(new Error('boom'));
+            console.log(null, undefined, true, 12n, [1, 'a']);
+            const c = {name: 'c'}; c.self = c; console.log(c);
+            console.log('100% sure', 'x');
+            console.log('%s', 'only');
+            console.log(() => 1);
+            7
+        """.trimIndent())
+        r.assertOk("7")
+        assertEquals(
+            listOf(
+                "{\"a\":1,\"nested\":{\"b\":[1,2]}}",
+                "Ann is 42.5 years and 7, 1.5, {\"k\":1} % rest {\"z\":1}",
+                "Error: boom",
+                "null undefined true 12n [1,\"a\"]",
+                "{\"name\":\"c\",\"self\":\"[Circular]\"}",
+                "100% sure x",
+                "only",
+                "() => 1",
+            ),
+            r.console,
+        )
+        assertFalse(r.console.any { "[object Object]" in it })
+    }
+
     @Test fun bindingsAreVisibleAsObjectAndGlobals() = withEngine { e ->
         e.eval("bindings.env + ':' + env + ':' + n", """{"env":"dev","n":5}""").assertOk("\"dev:dev:5\"")
         val bad = e.eval("1", "{not json")

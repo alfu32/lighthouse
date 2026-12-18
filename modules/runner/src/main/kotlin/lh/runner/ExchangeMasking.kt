@@ -18,7 +18,7 @@ object ExchangeMasking {
             body, q.bodySize, q.bodyTruncated, q.via,
         )
         val head = ex.response?.let { h -> ReceivedHead(h.httpVersion, h.status, h.statusText, h.headers.map { (k, v) -> k to r.redactHeader(k, v) }) }
-        return Exchange(ex.index, request, head, ex.error?.let(r::redact), if (keepRaw) ex.copy(unmasked = null) else null)
+        return Exchange(ex.index, request, head, ex.error?.let(r::redact), if (keepRaw) ex.copy(unmasked = null) else null, ex.notes.map(r::redact))
     }
 
     fun mask(list: List<Exchange>, r: Redactor, keepRaw: Boolean): List<Exchange> = list.map { mask(it, r, keepRaw) }

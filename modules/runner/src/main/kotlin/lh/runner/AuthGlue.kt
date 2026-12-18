@@ -8,7 +8,11 @@ import lh.auth.ClientAuthMethod
 import lh.auth.ClientCredentials
 import lh.auth.EncryptedFileTokenStore
 import lh.auth.FlowEvent
+import lh.auth.EitherRedirectSource
+import lh.auth.IdTokenCheck
+import lh.auth.IdTokenValidator
 import lh.auth.InMemoryTokenStore
+import lh.auth.JwksCache
 import lh.auth.LoopbackRedirectListener
 import lh.auth.ManualRedirectSource
 import lh.auth.NoBrowserLauncher
@@ -107,7 +111,7 @@ class EngineTokenHttp(
  * | `username`, `password` | password grant |
  * | `access_token` | static token used as is when no `grant_type` is set |
  * | `token_placement` | `header` (default) or `query`; `token_header_prefix` default `Bearer`; `token_query_param` default `access_token` |
- * | extras | `issuer`, `device_authorization_url`, `audience`, `resource`, `refresh_token`, `assertion`, `client_auth_method` (`client_secret_basic`, `client_secret_post`, `client_secret_jwt`, `private_key_jwt`, `none`), `private_key` (PKCS#8 PEM or private JWK, for `private_key_jwt`), `client_assertion_alg` (default by key type: RS256 / ES256), `client_assertion_kid`, `client_assertion_audience` (default: the token endpoint), `extra_token_params` / `extra_authorize_params` (`k=v&k2=v2`), `id` (token cache id), `user` (token cache user, default `default`), `nonce` |
+ * | extras | `validate_id_token` (`false` skips the ID token check of an OIDC login), `issuer`, `device_authorization_url`, `audience`, `resource`, `refresh_token`, `assertion`, `client_auth_method` (`client_secret_basic`, `client_secret_post`, `client_secret_jwt`, `private_key_jwt`, `none`), `private_key` (PKCS#8 PEM or private JWK, for `private_key_jwt`), `client_assertion_alg` (default by key type: RS256 / ES256), `client_assertion_kid`, `client_assertion_audience` (default: the token endpoint), `extra_token_params` / `extra_authorize_params` (`k=v&k2=v2`), `id` (token cache id), `user` (token cache user, default `default`), `nonce` |
  */
 object OAuthConfigMapper {
     class Resolved(
@@ -226,8 +230,10 @@ class OAuthRuntime(
     private val browser: BrowserLauncher = NoBrowserLauncher,
     /** Receives instructions for the human (authorize URL, device code). The CLI prints these to stderr. */
     private val prompt: (String) -> Unit = {},
-    /** Supplies the redirected URL (or its query) for the authorization code flow without a browser. */
+    /** Supplies the redirected URL (or its query) for the authorization code flow without a browser. Replaces the loopback listener. */
     private val pasteCallback: (suspend () -> String)? = null,
+    /** Like [pasteCallback], but offered in addition to the loopback listener (the desktop's "paste the redirected URL"); needed for a non-loopback `redirect_uri`. */
+    private val manualCallback: (suspend () -> String)? = null,
     allowInsecure: Boolean = false,
     clock: Clock = Clock.systemUTC(),
 ) {
@@ -236,11 +242,13 @@ class OAuthRuntime(
     private val discovery = OidcDiscovery(http, clock, allowInsecure = allowInsecure)
     private val refreshUrls = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val manager = TokenManager(store, UrlAwareRefresher(flows, refreshUrls), clock)
+    private val jwks = JwksCache(http, clock, allowInsecure = allowInsecure)
+    private val idTokens = IdTokenValidator(jwks, clock)
 
     class Applied(val placement: String, val headerPrefix: String, val queryParam: String, val token: TokenSet)
 
     /** True when this run can send a person to a browser (a launcher or a pasted callback is configured): authorization-code grants are possible. */
-    val interactive: Boolean = browser !== NoBrowserLauncher || pasteCallback != null
+    val interactive: Boolean = browser !== NoBrowserLauncher || pasteCallback != null || manualCallback != null
 
     /** A stored or refreshable token for [raw] (no grant is run, nothing interactive happens); null when there is none. */
     suspend fun cachedToken(raw: Map<String, String>): Applied? {
@@ -310,31 +318,50 @@ class OAuthRuntime(
             "device_code" -> collectFlow(flows.deviceAuthorization(r.config))
             "authorization_code" -> {
                 val redirect: RedirectSource = redirectFor(r)
+                // OpenID Connect (the `openid` scope): a nonce goes into the request and the ID token that comes back is validated
+                val oidc = "openid" in r.config.scopes
+                val nonce = raw["nonce"]?.takeIf(String::isNotEmpty) ?: if (oidc) java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(16).also(SecureRandom()::nextBytes)) else null
+                val check = if (oidc) idTokenCheck(r) else null
                 try {
-                    collectFlow(flows.authorizationCode(r.config, redirect, browser, r.pkce, nonce = raw["nonce"]?.takeIf(String::isNotEmpty), extraAuthorizeParams = emptyList()))
+                    collectFlow(flows.authorizationCode(r.config, redirect, browser, r.pkce, nonce = nonce, extraAuthorizeParams = emptyList(), idTokenCheck = check))
                 } finally { (redirect as? AutoCloseable)?.close() }
             }
             else -> throw OAuthException("unsupported", "grant ${r.grant}")
         }
     }
 
+    /**
+     * The ID token check of an OpenID Connect login: signature against the provider's JWKS, `iss`, `aud`, `exp`, `nonce`, `at_hash`.
+     * Needs `issuer` (for the JWKS address and the expected `iss`); without it, or with `validate_id_token: false`, nothing is checked.
+     */
+    private suspend fun idTokenCheck(r: OAuthConfigMapper.Resolved): IdTokenCheck? {
+        val issuer = r.raw["issuer"]?.takeIf(String::isNotEmpty) ?: return null
+        if (r.raw["validate_id_token"]?.equals("false", true) == true) return null
+        val meta = discovery.discover(issuer)
+        return idTokens.checker(meta.issuer, r.config.client.clientId, meta.jwksUri)
+    }
+
     private fun redirectFor(r: OAuthConfigMapper.Resolved): RedirectSource {
         val uri = r.redirectUri
         pasteCallback?.let { return ManualRedirectSource(uri ?: "http://127.0.0.1/callback", it) }
-        if (uri == null) return LoopbackRedirectListener.start()
+        if (uri == null) return listenerWith(LoopbackRedirectListener.start())
         val u = URI(uri)
         val host = u.host?.lowercase()
         if (host == "127.0.0.1" || host == "localhost" || host == "[::1]" || host == "::1") {
-            return LoopbackRedirectListener.start(port = if (u.port > 0) u.port else 0, path = u.rawPath?.ifEmpty { "/callback" } ?: "/callback")
+            return listenerWith(LoopbackRedirectListener.start(port = if (u.port > 0) u.port else 0, path = u.rawPath?.ifEmpty { "/callback" } ?: "/callback", host = host))
         }
+        manualCallback?.let { return ManualRedirectSource(uri, it) }
         throw OAuthException("invalid_config", "redirect_uri $uri is not loopback; pass the redirected URL with --oauth-callback-url")
     }
+
+    private fun listenerWith(l: LoopbackRedirectListener): RedirectSource = manualCallback?.let { EitherRedirectSource(l, it) } ?: l
 
     private suspend fun collectFlow(flow: kotlinx.coroutines.flow.Flow<FlowEvent>): TokenSet {
         var tokens: TokenSet? = null
         flow.collect { e ->
             when (e) {
-                is FlowEvent.AuthorizeUrl -> prompt("Open this URL to authorize:\n  ${e.url}")
+                is FlowEvent.AuthorizeUrl -> prompt("$AUTHORIZE_PROMPT\n  ${e.url}")
+                is FlowEvent.AwaitingRedirect -> if (pasteCallback == null) prompt("$WAITING_PROMPT ${e.redirectUri}")
                 is FlowEvent.DevicePrompt -> prompt("To sign in, open ${e.verificationUriComplete ?: e.verificationUri} and enter code ${e.userCode}")
                 is FlowEvent.Info -> prompt(e.message)
                 is FlowEvent.Completed -> tokens = e.tokens
@@ -347,6 +374,11 @@ class OAuthRuntime(
     private fun FlowEvent.tokens(): TokenSet = (this as? FlowEvent.Completed)?.tokens ?: throw OAuthException("no_result", "flow ended without tokens")
 
     companion object {
+        /** Start of the prompt that carries the authorization URL (the desktop shows its paste-back field while this is pending). */
+        const val AUTHORIZE_PROMPT = "Open this URL to authorize:"
+        /** Start of the prompt that names the address the browser is sent back to. */
+        const val WAITING_PROMPT = "Waiting for the browser to return to"
+
         /**
          * Token store for a collection: AES-GCM file store under `.lighthouse/tokens.enc` when a master key is
          * available (`LH_MASTER_KEY`), in-memory otherwise. The per-collection salt lives next to it.

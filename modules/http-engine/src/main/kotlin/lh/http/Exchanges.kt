@@ -4,6 +4,7 @@ import lh.exec.Exchange
 import lh.exec.Exchanges
 import lh.exec.ReceivedHead
 import lh.exec.SentRequest
+import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType
 import okhttp3.Protocol
@@ -36,18 +37,25 @@ class ExchangeInterceptor : Interceptor {
         val original = req.body
         val toSend = if (original == null) req else req.newBuilder().method(req.method, CapturingBody(original, capture)).build()
         val proxy = chain.connection()?.route()?.proxy?.takeIf { it.type() != java.net.Proxy.Type.DIRECT }?.address()?.toString()?.removePrefix("/")
-        val version = versionOf(chain.connection()?.protocol() ?: Protocol.HTTP_1_1)
+        val protocol = chain.connection()?.protocol() ?: Protocol.HTTP_1_1
+        val version = versionOf(protocol)
+        val plan = req.tag(HeaderPlan::class.java)
+        val authority = req.url.let { if (it.port == HttpUrl.defaultPort(it.scheme)) it.host else "${it.host}:${it.port}" }
+        val notes = if (plan == null) emptyList() else plan.notes +
+            if (protocol == Protocol.HTTP_2) ConnectionHeaders.http2Notes(plan.typed, authority) else ConnectionHeaders.http1Notes(plan.typed, authority)
+        // what HTTP/2 puts on the wire has no connection headers (OkHttp drops them, also the Connection: Keep-Alive it adds itself)
+        fun wireHeaders(): List<Pair<String, String>> = req.headers.map { it.first to it.second }.let { if (protocol == Protocol.HTTP_2) ConnectionHeaders.forHttp2(it) else it }
         fun sent() = SentRequest(
-            req.method, req.url.toString(), version, req.headers.map { it.first to it.second },
+            req.method, req.url.toString(), version, wireHeaders(),
             capture.bytes(), capture.total, capture.altered, proxy,
         )
         val resp = try {
             chain.proceed(toSend)
         } catch (e: IOException) {
-            log.add { Exchange(it, sent(), null, e.message ?: e.javaClass.simpleName) }
+            log.add { Exchange(it, sent(), null, e.message ?: e.javaClass.simpleName, notes = notes) }
             throw e
         }
-        log.add { Exchange(it, sent(), ReceivedHead(versionOf(resp.protocol), resp.code, resp.message, resp.headers.map { h -> h.first to h.second })) }
+        log.add { Exchange(it, sent(), ReceivedHead(versionOf(resp.protocol), resp.code, resp.message, resp.headers.map { h -> h.first to h.second }), notes = notes) }
         return resp
     }
 

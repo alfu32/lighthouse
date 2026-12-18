@@ -200,7 +200,7 @@ object RunService {
                 EngineTokenHttp(engines.getValue("http"), tls = basePolicy), collection.config.name, OAuthRuntime.storeFor(collection.root, environment),
                 browser = (if (cfg.openBrowser) SystemBrowserLauncher else NoBrowserLauncher).let { b -> idp?.let { MockIdpBrowser(it, b) } ?: b },
                 prompt = { err.println(it) },
-                pasteCallback = cfg.oauthCallbackUrl?.let { url -> { url } },
+                pasteCallback = cfg.oauthCallbackUrl?.let { url -> if (url == "-") ({ pasteFromStdin(err) }) else ({ url }) },
                 allowInsecure = environment["LH_OAUTH_ALLOW_INSECURE"] == "1",
             )
             val options = RunOptions(
@@ -261,6 +261,7 @@ object RunService {
                     h.headers.forEach { (k, v) -> append("< $k: $v\n") }
                     append("<\n")
                 } else append("* no response: ${x.error ?: "none received"}\n")
+                x.notes.forEach { append("* note: $it\n") }
             }
         }
         synchronized(err) { err.print(text); err.flush() }
@@ -290,4 +291,10 @@ object RunService {
             }
         }
     }
+}
+
+/** `--oauth-callback-url -`: the redirected URL is typed or piped in after the authorization URL has been printed (its `state` is only known to this run). */
+internal suspend fun pasteFromStdin(err: java.io.PrintStream): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    err.println("Open the URL above, log in, then paste the address the browser ends up at (the redirected URL) and press Enter:")
+    System.`in`.bufferedReader().readLine() ?: throw lh.auth.OAuthException("no_callback", "no redirected URL was given on standard input")
 }

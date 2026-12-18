@@ -215,7 +215,10 @@ class SseClient(
             val hs = spec.headers.filter { it.enabled && it.key.isNotBlank() }
             fun has(n: String) = hs.any { it.key.equals(n, ignoreCase = true) }
             val h = Headers.Builder()
-            for (kv in hs) h.addUnsafeNonAscii(kv.key.trim(), kv.value)
+            // Content-Length / Transfer-Encoding belong to the client (same rule as the http engine)
+            val prepared = lh.http.ConnectionHeaders.prepare(hs.map { it.key to it.value }, if (spec.body is Body.None) 0L else null)
+            prepared.notes.forEach { out.send(SseSignal.Warning(it)) }
+            for ((k, v) in prepared.headers) h.addUnsafeNonAscii(k.trim(), v)
             if (!has("Accept")) h.add("Accept", "text/event-stream")
             if (!has("Cache-Control")) h.add("Cache-Control", "no-cache")
             var body: RequestBody? = body(hs.firstOrNull { it.key.equals("Content-Type", true) }?.value)

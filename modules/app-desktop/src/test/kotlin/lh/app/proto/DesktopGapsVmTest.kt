@@ -249,10 +249,10 @@ class DesktopGapsVmTest {
                 model.connect()
                 model.state.await("open again") { it is WsState.Open }
                 assertEquals("pre", assertNotNull(server.upgrade()).headers["X-From-Script"])
-                scripts.log.await("welcome handled") { l -> l.any { "#1 console: msg welcome" in it } && l.any { "PASS non-empty" in it } && l.any { "FAIL not welcome" in it } }
-                assertTrue(scripts.log.value.any { "pre-request: pre ran" in it }, scripts.log.value.toString())
+                scripts.log.await("welcome handled") { l -> l.any { "#1 console: post-response (request) msg welcome" in it } && l.any { "PASS non-empty" in it } && l.any { "FAIL not welcome" in it } }
+                assertTrue(scripts.log.value.any { "pre-request: pre-request (request) pre ran" in it }, scripts.log.value.toString())
                 assertTrue(model.send("hello"))
-                scripts.log.await("echo handled") { l -> l.any { "#2 console: msg echo:hello" in it } && l.count { "PASS not welcome" in it } == 1 }
+                scripts.log.await("echo handled") { l -> l.any { "#2 console: post-response (request) msg echo:hello" in it } && l.count { "PASS not welcome" in it } == 1 }
                 assertEquals("echo:hello", f.controller.sessionVars.runtime()["last"], "variables set by the message script reach the app's runtime scope")
 
                 // switched off: nothing runs
@@ -285,7 +285,7 @@ class DesktopGapsVmTest {
                     onReceived = { e, i -> scripts.onMessage(e.data, e.atMs, i) })
                 model.connect()
                 model.events.await("three events") { it.size == 3 }
-                scripts.log.await("three script runs") { l -> (1..3).all { n -> l.any { "#$n console: n=$n col=from-pre" in it } } }
+                scripts.log.await("three script runs") { l -> (1..3).all { n -> l.any { "#$n console: post-response (request) n=$n col=from-pre" in it } } }
                 assertEquals("from-pre", server.seen.last().headers["x-collection"])
                 model.close()
             }

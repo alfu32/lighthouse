@@ -25,6 +25,8 @@ data class TokenView(
     val claims: String?,
     val times: List<Triple<String, String, String>>,
     val timeStatus: TimeStatus,
+    /** What was checked on the signature and claims, when it has been; null while the check runs or when there is nothing to check. */
+    val check: OAuthService.TokenCheck? = null,
 )
 
 sealed interface OAuthStatus {
@@ -43,7 +45,36 @@ data class OAuthUiState(
     /** Redacted exchange log of the last flow. */
     val trace: String = "",
     val configured: Boolean = false,
+    /** Signature/claims checks of the JWTs in [tokens], by token label ("Access token", "ID token"). */
+    val checks: Map<String, OAuthService.TokenCheck> = emptyMap(),
+    /** A browser login is waiting for the redirect: "paste the redirected URL" is possible. */
+    val awaitingRedirect: Boolean = false,
 ) {
+    /** The readable result of a login: type, expiry, scopes, refresh, who signed in and what was verified. */
+    val details: String
+        get() = tokens?.let { t ->
+            buildList {
+                add("Token type: ${t.tokenType}")
+                add("Expires: " + (t.expiresAt?.let { e -> summaryExpiry(e) } ?: "no expiry reported"))
+                add("Scopes: " + (t.scope ?: "not reported by the provider (it grants what was requested)"))
+                add("Refresh token: " + if (t.refreshToken != null) "yes, used automatically shortly before the access token expires" else "no, a new login is needed after expiry")
+                t.idToken?.let { id ->
+                    val c = TokenInspector.inspect(id).claims
+                    fun claim(k: String) = (c?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.content
+                    val who = claim("name") ?: claim("preferred_username") ?: claim("email") ?: claim("sub")
+                    if (who != null) add("Signed in as: $who" + (claim("sub")?.takeIf { it != who }?.let { " (sub $it)" } ?: ""))
+                }
+                checks["ID token"]?.let { add("ID token: " + it.text) }
+                checks["Access token"]?.let { add("Access token: " + it.text) }
+            }.joinToString("\n")
+        }.orEmpty()
+
+    private fun summaryExpiry(epochMs: Long): String {
+        val d = Duration.between(Instant.now(), Instant.ofEpochMilli(epochMs))
+        val rel = if (d.isNegative) "expired ${formatDuration(d.negated())} ago" else "in ${formatDuration(d)}"
+        return "$rel (${Instant.ofEpochMilli(epochMs)})"
+    }
+
     val summary: String
         get() = tokens?.let { t ->
             val exp = t.expiresAt?.let { e ->
@@ -73,8 +104,15 @@ class OAuthTabModel(private val controller: AppController, private val tab: Requ
     @Volatile private var job: Job? = null
 
     private val promptJob = controller.scope.launch { controller.oauth.prompt.collect { p -> _state.update { it.copy(prompt = p) } } }
+    private val awaitingJob = controller.scope.launch { controller.oauth.awaitingRedirect.collect { a -> _state.update { it.copy(awaitingRedirect = a) } } }
 
-    fun close() { promptJob.cancel(); job?.cancel() }
+    fun close() { promptJob.cancel(); awaitingJob.cancel(); job?.cancel() }
+
+    /** Hands the redirected URL (or its query) pasted by the user to the waiting login. */
+    fun pasteRedirect(url: String): Boolean = controller.oauth.pasteRedirect(url)
+
+    /** OIDC discovery for the issuer in the form: the endpoints and supported scopes, or the reason it failed. */
+    suspend fun discover(issuer: String): lh.auth.ProviderMetadata = controller.oauth.discover(collection(), issuer, policy())
 
     /** The effective OAuth settings with variables resolved; null when the tab does not use OAuth 2.0. */
     fun rawConfig(): Map<String, String>? {
@@ -94,31 +132,41 @@ class OAuthTabModel(private val controller: AppController, private val tab: Requ
     /** Loads the stored token (if any) without contacting the server. */
     fun load(): Job = launch("Looking up the stored token", quiet = true) { raw ->
         val t = controller.oauth.stored(collection(), raw, policy())
-        _state.update { it.copy(tokens = t, views = t?.let(::views).orEmpty(), status = if (t != null) OAuthStatus.Ok("Stored token found.") else OAuthStatus.Idle) }
+        _state.update { it.copy(tokens = t, views = t?.let(::views).orEmpty(), checks = emptyMap(), status = if (t != null) OAuthStatus.Ok("Stored token found.") else OAuthStatus.Idle) }
+        if (t != null) checked(t, raw)
     }
 
     /** Uses the stored token when valid, refreshes it when expired, and otherwise runs the full flow (browser, device code, ...). */
     fun getToken(): Job = launch("Getting a token") { raw ->
         controller.oauth.newTrace()
         val t = controller.oauth.acquire(collection(), raw, policy())
-        done(t, "Token ready.")
+        done(t, "Token ready.", raw)
     }
 
     /** Throws the stored token away and runs the full flow again. */
-    fun newToken(): Job = launch("Requesting a new token") { raw -> done(controller.oauth.reauthorize(collection(), raw, policy()), "New token obtained.") }
+    fun newToken(): Job = launch("Requesting a new token") { raw -> done(controller.oauth.reauthorize(collection(), raw, policy()), "New token obtained.", raw) }
 
-    fun refresh(): Job = launch("Refreshing the token") { raw -> done(controller.oauth.refresh(collection(), raw, policy()), "Token refreshed.") }
+    fun refresh(): Job = launch("Refreshing the token") { raw -> done(controller.oauth.refresh(collection(), raw, policy()), "Token refreshed.", raw) }
 
     fun clear(): Job = launch("Removing the stored token") { raw ->
         controller.oauth.forget(collection(), raw, policy())
-        _state.update { it.copy(tokens = null, views = emptyList(), status = OAuthStatus.Ok("Stored token removed.")) }
+        _state.update { it.copy(tokens = null, views = emptyList(), checks = emptyMap(), status = OAuthStatus.Ok("Stored token removed.")) }
     }
 
     fun cancel() { job?.cancel(); controller.oauth.clearPrompt(); _state.update { it.copy(status = OAuthStatus.Idle, prompt = null) } }
 
-    private fun done(t: TokenSet, message: String) {
+    private suspend fun done(t: TokenSet, message: String, raw: Map<String, String>) {
         controller.oauth.clearPrompt()
-        _state.update { it.copy(tokens = t, views = views(t), status = OAuthStatus.Ok(message), prompt = null, trace = controller.oauth.trace.toText()) }
+        _state.update { it.copy(tokens = t, views = views(t), checks = emptyMap(), status = OAuthStatus.Ok(message), prompt = null, trace = controller.oauth.trace.toText()) }
+        checked(t, raw)
+    }
+
+    /** Verifies the JWTs of [t] against the provider's keys and shows the outcome; a failing check never hides the token. */
+    private suspend fun checked(t: TokenSet, raw: Map<String, String>) {
+        val checks = runCatching { controller.oauth.checkTokens(collection(), raw, t, policy()) }.getOrDefault(emptyMap())
+        _state.update { st ->
+            if (st.tokens !== t) st else st.copy(checks = checks, views = st.views.map { v -> v.copy(check = checks[v.label]) }, trace = controller.oauth.trace.toText())
+        }
     }
 
     private fun launch(what: String, quiet: Boolean = false, block: suspend (Map<String, String>) -> Unit): Job {

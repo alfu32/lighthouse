@@ -86,9 +86,9 @@ internal class RequestFactory(private val cfg: HttpEngineConfig, private val spe
         }
     }
 
-    fun build(url: HttpUrl, method: String, body: RequestBody?, headers: Headers, collector: TimingCollector, log: ExchangeLog): Request =
+    fun build(url: HttpUrl, method: String, body: RequestBody?, headers: Headers, collector: TimingCollector, log: ExchangeLog, plan: HeaderPlan? = null): Request =
         Request.Builder().url(url).headers(headers).method(method, body)
-            .tag(TimingCollector::class.java, collector).tag(ExchangeLog::class.java, log).build()
+            .tag(TimingCollector::class.java, collector).tag(ExchangeLog::class.java, log).tag(HeaderPlan::class.java, plan).build()
 }
 
 private val BODY_REQUIRED = setOf("POST", "PUT", "PATCH", "PROPPATCH", "REPORT")

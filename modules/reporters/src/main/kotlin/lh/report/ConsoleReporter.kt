@@ -31,7 +31,8 @@ class ConsoleReporter(private val ansi: Boolean = false) : Reporter {
                 }
                 if (i.messages.size > CONSOLE_MESSAGES) append("      ... ${i.messages.size - CONSOLE_MESSAGES} more (see the json report)\n")
             }
-            i.logs.forEach { append("      > $it\n") }
+            // script console output: marked with its level and source, under the request it belongs to (multi-line text stays indented)
+            i.logs.forEach { l -> append("      > ${l.removePrefix("[console] ").let { t -> lh.script.ConsoleLine.display(t, "        ") ?: l }}\n") }
         }
         append("\n")
         append("Requests: ${report.items.size}  Tests: ${report.totalTests}  ")

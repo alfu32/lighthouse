@@ -76,6 +76,29 @@ shows the rest, "Request scripts" adds requests that have scripts).
   words are merged into one list ordered by how well they match what is typed. Ctrl+Space is often taken by the input-method switcher.
 * Closing a collection removes its node from the Scripts tree and closes its library tabs.
 
+## Console output
+
+`console.log`, `console.info`, `console.warn`, `console.error` and `console.debug` (and `group`, `table`, `dir`, `assert`, `time`) write
+to the script console of the request that ran the script. Nothing is printed to a terminal while a script runs in the desktop app.
+
+* **Format.** Arguments are joined by a space. Strings stay as they are, objects and arrays become JSON, errors print as
+  `Name: message`, circular references print as `[Circular]`. A first argument with `%s`, `%d`, `%i`, `%f`, `%j`, `%o`, `%O` or `%%`
+  is a format string, as in Node.
+* **Desktop.** The **Console** tab of the response lists them, each line as `console.warn [post-response · request] text`: the level, the
+  phase (`pre-request`, `post-response`, `tests`) and where the script lives (`collection`, a folder path or `request`). When scripts
+  wrote anything, the tab title shows the count, `Console (3)`; a new send starts over (the tab is empty again when the scripts
+  write nothing). The tab also lists notes of the client (redirects, dropped headers, unresolved variables) without the `console.` mark.
+* **`lh run`.** The default console reporter prints the lines under the request they belong to, indented and marked with `>` and the
+  same `console.warn [phase · source]` text, on stdout, in the order they were written. Continuation lines of a multi-line message
+  are indented. Nothing extra is needed; the lines are always printed. The JSON report has them in the item's `logs` array
+  (`[console] post-response (request) [warn] careful`), JUnit puts them in `system-out`, and HTML in a "console" section. The `tap` and
+  `github` reporters have no place for log text and leave them out, so their output stays machine-readable.
+* **Secrets.** Console lines are masked before they leave the runner, the same way logs and reports are: the values of secret variables
+  (also secrets from `--secrets-file`, `LH_SECRET_*`, vault references a script resolved) appear as `****` in the Console tab, the console
+  reporter and every report file.
+* **Scripts that did not run.** An untrusted collection runs no scripts, so there is no console output; the run says
+  `scripts skipped: collection is not trusted`.
+
 ## Headless runs
 
 `lh run` uses the `_scripts/` folders of the collection automatically (they are part of it). The global folder is **never** read

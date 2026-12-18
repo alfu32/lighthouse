@@ -141,7 +141,8 @@ class JwksCache(
     }
 }
 
-data class IdTokenResult(val valid: Boolean, val errors: List<String>, val header: JsonObject?, val claims: JsonObject?)
+/** [signatureVerified] is true only when the signature was checked against a key of the provider's JWKS (or the HMAC secret) and matched. */
+data class IdTokenResult(val valid: Boolean, val errors: List<String>, val header: JsonObject?, val claims: JsonObject?, val signatureVerified: Boolean = false)
 
 data class IdTokenParams(
     val issuer: String, val clientId: String, val jwksUri: String?,
@@ -173,8 +174,9 @@ class IdTokenValidator(
         val header = Json.parseToJsonElement(jwt.header.toString()).jsonObject
         val claims = Json.parseToJsonElement(jwt.payload.toString()).jsonObject
         val isHmac = alg.name.startsWith("HS")
+        var signatureOk = false
         if (alg !in allowedAlgs && !(isHmac && hmacSecret != null)) errors += "algorithm ${alg.name} not allowed"
-        else if (!verifySignature(jwt, p, isHmac, errors)) { /* error recorded */ }
+        else signatureOk = verifySignature(jwt, p, isHmac, errors)
 
         val now = clock.instant()
         if (claims["iss"]?.str() != p.issuer) errors += "iss mismatch (got ${claims["iss"]?.str()})"
@@ -194,7 +196,19 @@ class IdTokenValidator(
         }
         p.accessToken?.let { at -> claims["at_hash"]?.str()?.let { if (it != halfHash(at, alg)) errors += "at_hash mismatch" } }
         p.code?.let { c -> claims["c_hash"]?.str()?.let { if (it != halfHash(c, alg)) errors += "c_hash mismatch" } }
-        return IdTokenResult(errors.isEmpty(), errors, header, claims)
+        return IdTokenResult(errors.isEmpty(), errors, header, claims, signatureOk)
+    }
+
+    /** Signature only (for a JWT access token, whose `aud` is the API and not this client): checks the algorithm and the JWKS signature, nothing else. */
+    suspend fun verifySignatureOnly(token: String, jwksUri: String?): IdTokenResult {
+        val jwt = try { SignedJWT.parse(token) } catch (e: Exception) { return IdTokenResult(false, listOf("not a signed JWT: ${e.message}"), null, null) }
+        val header = Json.parseToJsonElement(jwt.header.toString()).jsonObject
+        val claims = Json.parseToJsonElement(jwt.payload.toString()).jsonObject
+        val errors = mutableListOf<String>()
+        val alg = jwt.header.algorithm
+        val ok = if (alg !in allowedAlgs) { errors += "algorithm ${alg.name} not allowed"; false }
+        else verifySignature(jwt, IdTokenParams("", "", jwksUri), false, errors)
+        return IdTokenResult(ok, errors, header, claims, ok)
     }
 
     private suspend fun verifySignature(jwt: SignedJWT, p: IdTokenParams, isHmac: Boolean, errors: MutableList<String>): Boolean {

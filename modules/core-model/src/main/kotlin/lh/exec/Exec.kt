@@ -87,6 +87,8 @@ data class Exchange(
      * "Reveal secrets". Reports, scripts and the CLI never read it.
      */
     val unmasked: Exchange? = null,
+    /** What the client changed about the typed request, one sentence each (a header it dropped or replaced); shown with the sent request. */
+    val notes: List<String> = emptyList(),
 )
 
 object Exchanges {

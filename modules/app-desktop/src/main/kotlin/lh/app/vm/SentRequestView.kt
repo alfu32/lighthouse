@@ -48,6 +48,7 @@ class SentRequestView(
         append(requestText(x)); append("\n\n")
         val r = x.response
         if (r != null) append(responseHead(r)) else append("(no response received${x.error?.let { ": $it" }.orEmpty()})")
+        if (x.notes.isNotEmpty()) { append("\n\n"); append(x.notes.joinToString("\n") { "# Note: $it" }) }
     }
 
     /** One exchange as the client wrote it: request line, headers, blank line, body. */
@@ -100,9 +101,10 @@ class SentRequestView(
     }
 
     /** One line per hop for the Console tab. */
-    fun consoleLines(): List<String> = exchanges.map { x ->
+    fun consoleLines(): List<String> = exchanges.flatMap { x ->
         val q = x.request
-        "→ ${x.index}: ${q.method} ${q.url} ${q.httpVersion} → ${x.response?.let { "${it.status} ${it.statusText}".trim() } ?: "no response${x.error?.let { e -> " ($e)" }.orEmpty()}"}"
+        listOf("→ ${x.index}: ${q.method} ${q.url} ${q.httpVersion} → ${x.response?.let { "${it.status} ${it.statusText}".trim() } ?: "no response${x.error?.let { e -> " ($e)" }.orEmpty()}"}") +
+            x.notes.map { "   note: $it" }
     }
 
     companion object {

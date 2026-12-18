@@ -54,6 +54,8 @@ class KeyValueEditor(
     private val formatBox = JComboBox(KeyValueText.formatsFor(kind).toTypedArray()).apply { name = "kv-format"; isVisible = kind == KvKind.VARIABLES; toolTipText = "Text syntax" }
     private val statusLabel = JLabel(" ")
     private val cards = JPanel(CardLayout())
+    /** Headers only: what the client does with the connection-level headers the rows contain (Host, Connection, Content-Length, ...). Muted, never blocking. */
+    private val hintLabel = JLabel(" ").apply { name = "kv-hint"; isVisible = false }
 
     private var rows: List<KeyValue> = emptyList()
     private var session = KeyValueTextSession(kind)
@@ -76,8 +78,9 @@ class KeyValueEditor(
         cards.add(tableView, "table")
         cards.add(textEditor, "text")
         add(cards, BorderLayout.CENTER)
+        if (kind == KvKind.HEADERS) add(hintLabel, BorderLayout.SOUTH)
 
-        tableView.onChange = { r -> rows = r; onChange(r) }
+        tableView.onChange = { r -> rows = r; updateHint(); onChange(r) }
         textEditor.onTextChanged = { t -> if (!applying) textEdited(t) }
         tableButton.addActionListener { if (!requestMode(false)) refreshButtons() }
         textButton.addActionListener { requestMode(true) }
@@ -90,6 +93,7 @@ class KeyValueEditor(
     /** Programmatic update (never calls [onChange]). */
     fun setRows(list: List<KeyValue>) {
         rows = list
+        updateHint()
         tableView.setRows(list)
         if (textMode) {
             if (session.external(list)) showText()
@@ -195,10 +199,23 @@ class KeyValueEditor(
         renderIssues()
         if (committed != null) {
             rows = committed
+            updateHint()
             tableView.setRows(committed)
             onChange(committed)
         }
     }
+
+    /** The hint line: one sentence per managed header among the enabled rows (see [lh.http.ConnectionHeaders.hint]); hidden when there is none. */
+    private fun updateHint() {
+        if (kind != KvKind.HEADERS) return
+        val hints = rows.filter { it.enabled && it.key.isNotBlank() }.mapNotNull { r -> lh.http.ConnectionHeaders.hint(r.key)?.let { r.key.trim() to it } }.distinctBy { it.first.lowercase() }
+        hintLabel.isVisible = hints.isNotEmpty()
+        hintLabel.foreground = Themes.muted()
+        hintLabel.text = if (hints.isEmpty()) " " else "<html>" + hints.joinToString("<br>") { esc(it.second) } + "</html>"
+        hintLabel.toolTipText = null
+    }
+
+    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;")
 
     private fun renderIssues() {
         val issues = session.issues
