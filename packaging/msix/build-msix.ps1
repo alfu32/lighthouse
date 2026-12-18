@@ -22,6 +22,29 @@ Get-ChildItem $Layout | Format-Table Name, Length -AutoSize
 $manifest = Get-Content (Join-Path $Layout 'AppxManifest.xml') -Raw
 Write-Host $manifest
 
+# The manifest names logos without qualifiers (Assets\StoreLogo.png); the files carry them (StoreLogo.scale-200.png).
+# resources.pri is the index that maps one to the other: MakePri builds it from the layout. Without it MakeAppx reports
+# the logos as missing. If MakePri is not there or fails, plain copies of the 100% files under the unqualified names make
+# the package valid (Windows then scales that one image).
+$makepri = Join-Path (Split-Path $makeappx) 'makepri.exe'
+$priOk = $false
+if (Test-Path $makepri) {
+    $priConfig = Join-Path ([IO.Path]::GetTempPath()) ("priconfig-" + [guid]::NewGuid() + ".xml")
+    & $makepri createconfig /cf $priConfig /dq en-US /o
+    if ($LASTEXITCODE -eq 0) {
+        & $makepri new /pr $Layout /cf $priConfig /mn (Join-Path $Layout 'AppxManifest.xml') /of (Join-Path $Layout 'resources.pri') /o
+        if ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $Layout 'resources.pri'))) { $priOk = $true }
+    }
+    Remove-Item $priConfig -ErrorAction SilentlyContinue
+}
+if ($priOk) { Write-Host "resources.pri: built by MakePri" }
+else {
+    Write-Warning "MakePri did not produce resources.pri: using unqualified copies of the 100% logos"
+    Get-ChildItem (Join-Path $Layout 'Assets') -Filter '*.scale-100.png' | ForEach-Object {
+        Copy-Item $_.FullName (Join-Path $_.DirectoryName ($_.Name -replace '\.scale-100\.png$', '.png')) -Force
+    }
+}
+
 # MakeAppx validates the manifest against the schema and that every referenced file exists: no /nv.
 & $makeappx pack /d $Layout /p $msix /o
 if ($LASTEXITCODE -ne 0) { throw "makeappx pack failed with exit code $LASTEXITCODE" }

@@ -140,8 +140,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { msix: x64,   runner: windows-latest }
-          - { msix: arm64, runner: windows-11-arm }
+          # Temurin publishes no Windows arm64 build of JDK 25 that setup-java can install: the arm64 package bundles
+          # the Microsoft Build of OpenJDK 25 instead (docs/packaging.md says so).
+          - { msix: x64,   runner: windows-latest, jdk: temurin }
+          - { msix: arm64, runner: windows-11-arm, jdk: microsoft }
     runs-on: ${{ matrix.runner }}
     defaults: { run: { shell: bash } }
     outputs:
@@ -154,7 +156,7 @@ jobs:
           [ -n "$RAW" ] || RAW="0.0.0-dev.${{ github.run_number }}"
           echo "VERSION=${RAW#v}" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '25' }
+        with: { distribution: '${{ matrix.jdk }}', java-version: '25' }
       - uses: gradle/actions/setup-gradle@v4
       - name: Fetch QuickJS natives
         env: { GH_TOKEN: '${{ github.token }}' }
