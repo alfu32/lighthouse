@@ -13,6 +13,7 @@ import javax.imageio.ImageIO
 import javax.swing.BorderFactory
 import javax.swing.ImageIcon
 import javax.swing.JButton
+import javax.swing.SwingUtilities
 import javax.swing.JComponent
 import javax.swing.JDialog
 import javax.swing.JLabel
@@ -21,8 +22,11 @@ import javax.swing.KeyStroke
 
 /** The donation QR code (a bundled resource, nothing is fetched) and the page it leads to. */
 object Donate {
-    /** The page the QR code opens; empty while unknown: the dialog then shows the image only. */
-    const val DONATE_URL = ""
+    /** The donation page, shown under the QR code as a link that opens it in the browser. */
+    const val DONATE_URL = "https://buymeacoffee.com/alfu32"
+
+    /** Opens a page in the browser; true when it was handed over. Replaced in tests, which must never start a browser. */
+    @Volatile var opener: (String) -> Boolean = { AwtBrowserLauncher.open(it) }
 
     const val QR_RESOURCE = "/lh/app/coffee/donate-qr.png"
     const val QR_SIZE = 900
@@ -78,11 +82,31 @@ object CoffeeDialog {
         val texts = JPanel(BorderLayout(0, 6))
         texts.add(JLabel("Scan with your phone to support Lighthouse. Thank you!", JLabel.CENTER).apply { name = "coffee.text" }, BorderLayout.NORTH)
         if (Donate.DONATE_URL.isNotEmpty()) {
-            texts.add(JPanel(FlowLayout(FlowLayout.CENTER, 6, 0)).apply {
-                add(JLabel(Donate.DONATE_URL).apply { name = "coffee.url" })
-                add(JButton("Copy link").apply { name = "coffee.copy"; addActionListener { runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(Donate.DONATE_URL), null) } } })
-                add(JButton("Open in browser").apply { name = "coffee.browse"; addActionListener { AwtBrowserLauncher.open(Donate.DONATE_URL) } })
-            }, BorderLayout.CENTER)
+            val note = JLabel(" ", JLabel.CENTER).apply { name = "coffee.note"; foreground = Themes.muted() }
+            fun copy(): Boolean = runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(Donate.DONATE_URL), null) }.isSuccess
+            val link = JButton("<html><a href=''>" + Donate.DONATE_URL + "</a></html>").apply {
+                name = "coffee.url"
+                isBorderPainted = false; isContentAreaFilled = false; isFocusPainted = true
+                margin = java.awt.Insets(0, 0, 0, 0)
+                cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+                toolTipText = "Open " + Donate.DONATE_URL + " in the browser"
+                accessibleContext.accessibleName = "Open the Buy me a coffee page"
+                addActionListener {
+                    // off the event thread: handing a page to the desktop can take a moment
+                    Thread({
+                        val ok = runCatching { Donate.opener(Donate.DONATE_URL) }.getOrDefault(false)
+                        SwingUtilities.invokeLater {
+                            note.text = if (ok) "Opened in the browser." else if (copy()) "No browser could be opened; the link was copied instead." else "No browser could be opened."
+                        }
+                    }, "lh-open-donate").apply { isDaemon = true }.start()
+                }
+            }
+            val row = JPanel(FlowLayout(FlowLayout.CENTER, 6, 0)).apply {
+                add(link)
+                add(JButton("Copy link").apply { name = "coffee.copy"; addActionListener { note.text = if (copy()) "Link copied." else "The link could not be copied." } })
+            }
+            texts.add(row, BorderLayout.CENTER)
+            texts.add(note, BorderLayout.SOUTH)
         }
         center.add(texts, BorderLayout.SOUTH)
         content.add(center, BorderLayout.CENTER)

@@ -116,6 +116,35 @@ class CoffeeGuiTest {
 
     @Test fun buttonInTheCombinedTitleBarOpensTheQrWindow() { gui(); scenario(combined = true) }
 
+    @Test
+    fun theLinkUnderTheQrCodeOpensTheDonationPage() {
+        gui()
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val before = lh.app.ui.Donate.opener
+        lh.app.ui.Donate.opener = { asked += it; true }   // never a real browser in tests
+        val f = frame(combined = true)
+        try {
+            val input = RobotInput()
+            clickButton(f, input)
+            await("the window opens") { dialogs().size == 1 }
+            val dlg = dialogs().single()
+            val link = all(dlg).first { it.name == "coffee.url" } as javax.swing.JButton
+            var p = java.awt.Point()
+            edt {
+                assertTrue(link.isShowing && link.text.contains("https://buymeacoffee.com/alfu32"), link.text)
+                p = link.locationOnScreen.also { it.translate(link.width / 2, link.height / 2) }
+            }
+            input.click(p)
+            await("the page was handed to the browser") { asked.toList() == listOf("https://buymeacoffee.com/alfu32") }
+            await("the window says so") { (all(dlg).first { it.name == "coffee.note" } as JLabel).text == "Opened in the browser." }
+            // when no browser can be opened the link is copied instead
+            lh.app.ui.Donate.opener = { false }
+            edt { p = link.locationOnScreen.also { it.translate(link.width / 2, link.height / 2) } }
+            input.click(p)
+            await("falls back to copying") { (all(dlg).first { it.name == "coffee.note" } as JLabel).text.startsWith("No browser could be opened") }
+        } finally { lh.app.ui.Donate.opener = before; edt { Window.getWindows().filter { it.name == "coffee.dialog" }.forEach { it.dispose() }; f.dispose() } }
+    }
+
     @Test fun buttonEndsTheRowUnderTheNativeTitleBarWhenTheSettingIsOff() { gui(); scenario(combined = false) }
 
     @Test

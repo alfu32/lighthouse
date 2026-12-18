@@ -33,6 +33,6 @@ class CoffeeResourceTest {
     @Test
     fun noDonateUrlIsShownUntilOneIsKnown() {
         // the dialog shows the image only while the constant is empty
-        assertTrue(Donate.DONATE_URL.isEmpty() || Donate.DONATE_URL.startsWith("https://"))
+        assertEquals("https://buymeacoffee.com/alfu32", Donate.DONATE_URL)
     }
 }
