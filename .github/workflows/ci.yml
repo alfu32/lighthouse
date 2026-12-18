@@ -29,6 +29,16 @@ jobs:
       - name: Build, test, verify and smoke-test the fat JARs
         shell: bash
         run: ./gradlew build -Plh.quickjs.zip="$RUNNER_TEMP/qjs/quickjs-ffi-libraries.zip" -Plh.version=0.0.0-ci --console=plain
+      # Tests that only run on one operating system (the system proxy readers) are skipped elsewhere: show which ran here.
+      - name: Platform-specific tests that ran or were skipped
+        if: always()
+        shell: bash
+        run: |
+          for f in modules/core-net/build/test-results/*/TEST-lh.netcfg.SystemPacTest.xml modules/core-net/build/test-results/*/TEST-lh.netcfg.GnomeSettingsPacTest.xml; do
+            [ -f "$f" ] || continue
+            echo "== $f"; grep -o '<testsuite [^>]*' "$f" | grep -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"'
+            grep -A1 '<testcase ' "$f" | grep -B1 '<skipped' | grep -o 'testcase name="[^"]*"' | sed 's/^testcase name=/skipped: /' || true
+          done
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
