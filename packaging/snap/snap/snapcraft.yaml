@@ -3,23 +3,39 @@ title: Lighthouse
 base: core24
 # CI replaces this with the Gradle version (prepare-snap.sh): 0.1.0-alpha.16 style versions are valid snap versions.
 version: '0.0.0-dev'
-summary: API client for HTTP, GraphQL, gRPC, WebSocket, MQTT, MCP and SQL
+summary: API testing tool with a SQL query sandbox - HTTP, GraphQL, gRPC and more
 description: |
-  Lighthouse is an API client and test runner with a desktop app and the lh command line.
-  Collections are plain folders you can keep under version control; run them with scripts and
-  assertions, mock servers, import from other tools and generate client code.
+  Lighthouse is an API testing tool that also tests SQL queries. Call your API, then check the
+  database behind it, in the same collection, with the same environments, scripts and assertions.
+
+  API testing
+  - HTTP, GraphQL, gRPC, WebSocket, Socket.IO, SSE, SOAP, MQTT, MCP, AI/LLM and raw TCP/UDP
+  - Scripts and assertions, headless collection runs, mock servers, OAuth/OIDC
+  - Import from Postman, Insomnia or Bruno, and generate client code
+
+  SQL query testing and sandbox - what sets it apart from API-only clients
+  - PostgreSQL, SQLite, H2 and SQL Server drivers included; MySQL, MariaDB, Oracle, Db2 and others
+    can be downloaded or added as a JAR
+  - Try queries safely: rollback mode for a dry run, read-only mode, row limits and timeouts
+  - No database server needed to experiment: use SQLite or H2
+  - Bound parameters, assertions on results, and the same query against local, test or staging by
+    switching the environment
+
+  Collections are plain folders you can keep under version control.
 
   Commands: `lighthouse-ce` starts the desktop app, `lighthouse-ce.lh` is the command line.
   Run `sudo snap alias lighthouse-ce.lh lh` to type just `lh`.
 
   Per-user data (settings, mock registry, JDBC drivers) lives in ~/snap/lighthouse-ce/common/lighthouse.
   Collections can be opened from your home folder (visible files) and removable media.
+
+  Preview software, not yet production ready.
 license: Proprietary   # the repository has no licence file yet; replace with an SPDX id once one is chosen
 website: https://github.com/alfu32/lighthouse
 source-code: https://github.com/alfu32/lighthouse
 issues: https://github.com/alfu32/lighthouse/issues
 contact: https://github.com/alfu32/lighthouse/issues
-grade: devel          # stable is required for the candidate/stable channels: switch when a release is meant for them
+grade: devel          # prepare-snap.sh sets `stable` for versions without a pre-release suffix
 confinement: strict
 compression: lzo      # faster start than xz for a 100 MB payload
 

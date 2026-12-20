@@ -9,7 +9,7 @@ on:
         required: true
         type: string
       publish-store:
-        description: 'Upload the snaps to the Snap Store edge channel when the SNAPCRAFT_STORE_CREDENTIALS secret exists'
+        description: 'Upload the snaps to the Snap Store when the SNAPCRAFT_STORE_CREDENTIALS secret exists'
         required: false
         type: boolean
         default: false
@@ -113,12 +113,13 @@ jobs:
           cp "$SNAP_FILE" "packages/lighthouse-ce_${VERSION}_${{ matrix.snap }}.snap"
           cp "modules/distribution/build/packaging/appimage-out/Lighthouse-$VERSION-${{ matrix.arch }}.AppImage"* packages/
       # Only when the repository secret exists and the caller asked for it (a release); never fails the workflow when absent.
-      - name: Upload the snap to the Snap Store (edge)
+      - name: Upload the snap to the Snap Store
         if: ${{ inputs.publish-store && env.SNAPCRAFT_STORE_CREDENTIALS != '' }}
         uses: snapcore/action-publish@v1
         with:
           snap: packages/lighthouse-ce_${{ env.VERSION }}_${{ matrix.snap }}.snap
-          release: edge
+          # a plain version goes to every channel, a pre-release to edge only
+          release: ${{ contains(env.VERSION, '-') && 'edge' || 'stable,candidate,beta,edge' }}
       - uses: actions/upload-artifact@v4
         with:
           name: package-linux-${{ matrix.arch }}

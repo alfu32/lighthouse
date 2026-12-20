@@ -41,6 +41,7 @@ jobs:
   # AppImage, snap and MSIX packages (packages.yml). A failing package build fails the release; the optional Snap Store upload is skipped
   # without the SNAPCRAFT_STORE_CREDENTIALS secret.
   packages:
+    needs: verify    # nothing reaches the Snap Store before the tests pass
     uses: ./.github/workflows/packages.yml
     with:
       version: ${{ github.ref_name }}

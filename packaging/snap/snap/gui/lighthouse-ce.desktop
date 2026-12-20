@@ -2,7 +2,7 @@
 Type=Application
 Name=Lighthouse
 GenericName=API Client
-Comment=API client for HTTP, GraphQL, gRPC, WebSocket, MQTT, MCP and SQL
+Comment=API testing and SQL query sandbox
 Exec=lighthouse-ce %F
 Icon=${SNAP}/meta/gui/lighthouse-ce.png
 Terminal=false

@@ -216,8 +216,11 @@ Debian 12, Fedora 36 and newer; the limit comes from the QuickJS library `libqjs
 
 ## snap
 
-`lighthouse-ce_<version>_amd64.snap` and `_arm64.snap`: base core24, strict confinement, grade `devel` (the Store takes `devel` snaps
-only in edge and beta; set `grade: stable` in `packaging/snap/snap/snapcraft.yaml` for stable releases).
+Store listing: title, summary and description are in `packaging/snap/snap/snapcraft.yaml`. The Store takes them from the first upload only; after a
+change run `snapcraft upload-metadata <file>.snap --force`. Banner, icon, screenshots and the dashboard settings: `packaging/snap/store/`.
+
+`lighthouse-ce_<version>_amd64.snap` and `_arm64.snap`: base core24, strict confinement. `prepare-snap.sh` sets the grade from the
+version: `devel` for a pre-release (the Store takes `devel` snaps only in edge and beta), `stable` for a plain version.
 
 ```
 sudo snap install --dangerous lighthouse-ce_<version>_amd64.snap     # until it is in the Store
@@ -243,8 +246,8 @@ The alias `lh` for everybody needs the Snap Store's approval. After the first up
 Lighthouse (https://github.com/alfu32/lighthouse), the upstream project, whose own docs, scripts and CI examples all call it `lh`; publisher K3D0 owns the project."*
 
 Store upload: `snapcraft register lighthouse-ce`; `snapcraft export-login --snaps lighthouse-ce --acls package_access,package_push,package_release -`
-and store the output as the repository secret `SNAPCRAFT_STORE_CREDENTIALS`. A release then uploads both snaps to the `edge`
-channel (skipped silently without the secret). Promote with `snapcraft release lighthouse-ce <revision> beta`.
+and store the output as the repository secret `SNAPCRAFT_STORE_CREDENTIALS`. A release then uploads both snaps (skipped silently without the secret):
+a plain version to `stable`, `candidate`, `beta` and `edge`, a pre-release to `edge`. By hand: `snapcraft upload <file>.snap --release=<channels>`.
 
 ## MSIX (Microsoft Store)
 
