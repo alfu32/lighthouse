@@ -173,6 +173,8 @@ def main():
     for r in rows[1:]:
         if r and r[0] in files: r[4] = files[r[0]]; seen.add(r[0])
         elif r and r[0] in TEXT: r[4] = TEXT[r[0]]; seen.add(r[0])
+        else: continue
+        r[3] = r[4]        # the "default" column carries the same values as en-us
     missing = (set(files) | set(TEXT)) - seen
     assert not missing, missing
     limits = {"Title": 200, "ShortTitle": 50, "Description": 10000, "ReleaseNotes": 1500, "ShortDescription": 1000, "CopyrightTrademarkInformation": 200}

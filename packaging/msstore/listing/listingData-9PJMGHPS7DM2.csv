@@ -1,5 +1,26 @@
 ﻿Field,ID,Type (Type),default,en-us
-Description,2,Text,,"Lighthouse is an API testing tool that also tests SQL queries. Call your API, then check the database behind it, in the same collection, with the same environments, scripts and assertions.
+Description,2,Text,"Lighthouse is an API testing tool that also tests SQL queries. Call your API, then check the database behind it, in the same collection, with the same environments, scripts and assertions.
+
+API TESTING
+• HTTP, GraphQL, gRPC, WebSocket, Socket.IO, SSE, SOAP, MQTT, MCP, AI/LLM and raw TCP/UDP requests
+• Scripts and assertions on every response, headless collection runs, data-driven runs from CSV or JSON
+• Mock servers, OAuth 2.0 / OpenID Connect login with ID token validation, TLS and proxy settings
+• Import from Postman, Insomnia or Bruno; export, and generate client code in many languages
+
+SQL QUERY TESTING AND SANDBOX
+This is what sets Lighthouse apart from API-only clients.
+• PostgreSQL, SQLite, H2 and SQL Server drivers are included; MySQL, MariaDB, Oracle, Db2 and others can be downloaded on request or added as a JAR
+• Try queries safely: rollback mode for a dry run, read-only mode, row limits and timeouts
+• No database server needed to experiment: use a SQLite or H2 file
+• Bound parameters, assertions on the results, and the same query against local, test or staging by switching the environment
+• Results in a table you can filter, copy and export; generate code for a query in Python, Java, Go, C#, Node.js and more
+
+YOURS, ON YOUR COMPUTER
+• Collections are plain folders of files that you can keep under version control with Git
+• No account and no telemetry: nothing is sent to the publisher
+• The lh command line is installed too: run collections from a terminal or a CI pipeline with lh run
+
+Lighthouse is preview software: check results before relying on it for production work.","Lighthouse is an API testing tool that also tests SQL queries. Call your API, then check the database behind it, in the same collection, with the same environments, scripts and assertions.
 
 API TESTING
 • HTTP, GraphQL, gRPC, WebSocket, Socket.IO, SSE, SOAP, MQTT, MCP, AI/LLM and raw TCP/UDP requests
@@ -21,28 +42,33 @@ YOURS, ON YOUR COMPUTER
 • The lh command line is installed too: run collections from a terminal or a CI pipeline with lh run
 
 Lighthouse is preview software: check results before relying on it for production work."
-ReleaseNotes,3,Text,,"First release in the Microsoft Store.
+ReleaseNotes,3,Text,"First release in the Microsoft Store.
+
+• API testing for HTTP, GraphQL, gRPC, WebSocket, MQTT, MCP and more
+• SQL query testing and sandbox (rollback dry runs, read-only mode, SQLite and H2 included)
+• OAuth 2.0 / OpenID Connect with ID token validation
+• The lh command line, available in any terminal after installing","First release in the Microsoft Store.
 
 • API testing for HTTP, GraphQL, gRPC, WebSocket, MQTT, MCP and more
 • SQL query testing and sandbox (rollback dry runs, read-only mode, SQLite and H2 included)
 • OAuth 2.0 / OpenID Connect with ID token validation
 • The lh command line, available in any terminal after installing"
-Title,4,Text,,lighthouse-ce
-ShortTitle,5,Text,,Lighthouse
-SortTitle,6,Text,,Lighthouse
-VoiceTitle,7,Text,,Lighthouse
-ShortDescription,8,Text,,"API testing tool with a SQL query sandbox: HTTP, GraphQL, gRPC, WebSocket, MQTT, MCP and SQL in one place. Collections are plain folders you keep in Git. No account, no telemetry."
-DevStudio,9,Text,,K3D0
-CopyrightTrademarkInformation,12,Text,,© 2026 K3D0
+Title,4,Text,lighthouse-ce,lighthouse-ce
+ShortTitle,5,Text,Lighthouse,Lighthouse
+SortTitle,6,Text,Lighthouse,Lighthouse
+VoiceTitle,7,Text,Lighthouse,Lighthouse
+ShortDescription,8,Text,"API testing tool with a SQL query sandbox: HTTP, GraphQL, gRPC, WebSocket, MQTT, MCP and SQL in one place. Collections are plain folders you keep in Git. No account, no telemetry.","API testing tool with a SQL query sandbox: HTTP, GraphQL, gRPC, WebSocket, MQTT, MCP and SQL in one place. Collections are plain folders you keep in Git. No account, no telemetry."
+DevStudio,9,Text,K3D0,K3D0
+CopyrightTrademarkInformation,12,Text,© 2026 K3D0,© 2026 K3D0
 AdditionalLicenseTerms,13,Text,,
-DesktopScreenshot1,100,Relative path (or URL to file in Partner Center),,Assets/Screenshots/01-sql-request.png
-DesktopScreenshot2,101,Relative path (or URL to file in Partner Center),,Assets/Screenshots/02-sql-inherited.png
-DesktopScreenshot3,102,Relative path (or URL to file in Partner Center),,Assets/Screenshots/03-proto-graphql.png
-DesktopScreenshot4,103,Relative path (or URL to file in Partner Center),,Assets/Screenshots/04-request-sent.png
-DesktopScreenshot5,104,Relative path (or URL to file in Partner Center),,Assets/Screenshots/05-runner.png
-DesktopScreenshot6,105,Relative path (or URL to file in Partner Center),,Assets/Screenshots/06-mocks.png
-DesktopScreenshot7,106,Relative path (or URL to file in Partner Center),,Assets/Screenshots/07-oauth.png
-DesktopScreenshot8,107,Relative path (or URL to file in Partner Center),,Assets/Screenshots/08-variables-resolved.png
+DesktopScreenshot1,100,Relative path (or URL to file in Partner Center),Assets/Screenshots/01-sql-request.png,Assets/Screenshots/01-sql-request.png
+DesktopScreenshot2,101,Relative path (or URL to file in Partner Center),Assets/Screenshots/02-sql-inherited.png,Assets/Screenshots/02-sql-inherited.png
+DesktopScreenshot3,102,Relative path (or URL to file in Partner Center),Assets/Screenshots/03-proto-graphql.png,Assets/Screenshots/03-proto-graphql.png
+DesktopScreenshot4,103,Relative path (or URL to file in Partner Center),Assets/Screenshots/04-request-sent.png,Assets/Screenshots/04-request-sent.png
+DesktopScreenshot5,104,Relative path (or URL to file in Partner Center),Assets/Screenshots/05-runner.png,Assets/Screenshots/05-runner.png
+DesktopScreenshot6,105,Relative path (or URL to file in Partner Center),Assets/Screenshots/06-mocks.png,Assets/Screenshots/06-mocks.png
+DesktopScreenshot7,106,Relative path (or URL to file in Partner Center),Assets/Screenshots/07-oauth.png,Assets/Screenshots/07-oauth.png
+DesktopScreenshot8,107,Relative path (or URL to file in Partner Center),Assets/Screenshots/08-variables-resolved.png,Assets/Screenshots/08-variables-resolved.png
 DesktopScreenshot9,108,Relative path (or URL to file in Partner Center),,
 DesktopScreenshot10,109,Relative path (or URL to file in Partner Center),,
 DesktopScreenshot11,110,Relative path (or URL to file in Partner Center),,
@@ -65,14 +91,14 @@ DesktopScreenshot27,126,Relative path (or URL to file in Partner Center),,
 DesktopScreenshot28,127,Relative path (or URL to file in Partner Center),,
 DesktopScreenshot29,128,Relative path (or URL to file in Partner Center),,
 DesktopScreenshot30,129,Relative path (or URL to file in Partner Center),,
-DesktopScreenshotCaption1,150,Text,,"A SQL request with bound parameters, a results table and the connection status, in the same collection as your API requests."
-DesktopScreenshotCaption2,151,Text,,SQL requests inherit the connection from their folder or collection; switch environment to run the same query on test or staging.
-DesktopScreenshotCaption3,152,Text,,"A GraphQL request with its schema explorer and a pretty-printed response; gRPC, WebSocket, SSE and TCP requests sit in the same collection."
-DesktopScreenshotCaption4,153,Text,,"The Request tab shows the real request on the wire, with secrets masked and a one-click copy as curl."
-DesktopScreenshotCaption5,154,Text,,"The runner executes a whole collection or folder against an environment and lists each request, status, time and test result."
-DesktopScreenshotCaption6,155,Text,,"Start a mock server from a collection and watch each request, the route that matched and the response served."
-DesktopScreenshotCaption7,156,Text,,"Get, refresh and inspect tokens: header, claims and expiry are decoded for you, and ID tokens are validated at login."
-DesktopScreenshotCaption8,157,Text,,"See which scope wins for every variable, what it shadows, and where a value is defined or missing."
+DesktopScreenshotCaption1,150,Text,"A SQL request with bound parameters, a results table and the connection status, in the same collection as your API requests.","A SQL request with bound parameters, a results table and the connection status, in the same collection as your API requests."
+DesktopScreenshotCaption2,151,Text,SQL requests inherit the connection from their folder or collection; switch environment to run the same query on test or staging.,SQL requests inherit the connection from their folder or collection; switch environment to run the same query on test or staging.
+DesktopScreenshotCaption3,152,Text,"A GraphQL request with its schema explorer and a pretty-printed response; gRPC, WebSocket, SSE and TCP requests sit in the same collection.","A GraphQL request with its schema explorer and a pretty-printed response; gRPC, WebSocket, SSE and TCP requests sit in the same collection."
+DesktopScreenshotCaption4,153,Text,"The Request tab shows the real request on the wire, with secrets masked and a one-click copy as curl.","The Request tab shows the real request on the wire, with secrets masked and a one-click copy as curl."
+DesktopScreenshotCaption5,154,Text,"The runner executes a whole collection or folder against an environment and lists each request, status, time and test result.","The runner executes a whole collection or folder against an environment and lists each request, status, time and test result."
+DesktopScreenshotCaption6,155,Text,"Start a mock server from a collection and watch each request, the route that matched and the response served.","Start a mock server from a collection and watch each request, the route that matched and the response served."
+DesktopScreenshotCaption7,156,Text,"Get, refresh and inspect tokens: header, claims and expiry are decoded for you, and ID tokens are validated at login.","Get, refresh and inspect tokens: header, claims and expiry are decoded for you, and ID tokens are validated at login."
+DesktopScreenshotCaption8,157,Text,"See which scope wins for every variable, what it shadows, and where a value is defined or missing.","See which scope wins for every variable, what it shadows, and where a value is defined or missing."
 DesktopScreenshotCaption9,158,Text,,
 DesktopScreenshotCaption10,159,Text,,
 DesktopScreenshotCaption11,160,Text,,
@@ -315,29 +341,29 @@ SurfaceHubScreenshotCaption27,576,Text,,
 SurfaceHubScreenshotCaption28,577,Text,,
 SurfaceHubScreenshotCaption29,578,Text,,
 SurfaceHubScreenshotCaption30,579,Text,,
-StoreLogo720x1080,600,Relative path (or URL to file in Partner Center),,Assets/StoreLogo720x1080.png
-StoreLogo1080x1080,601,Relative path (or URL to file in Partner Center),,Assets/StoreLogo1080x1080.png
-StoreLogo300x300,602,Relative path (or URL to file in Partner Center),,Assets/StoreLogo300x300.png
+StoreLogo720x1080,600,Relative path (or URL to file in Partner Center),Assets/StoreLogo720x1080.png,Assets/StoreLogo720x1080.png
+StoreLogo1080x1080,601,Relative path (or URL to file in Partner Center),Assets/StoreLogo1080x1080.png,Assets/StoreLogo1080x1080.png
+StoreLogo300x300,602,Relative path (or URL to file in Partner Center),Assets/StoreLogo300x300.png,Assets/StoreLogo300x300.png
 OverrideLogosForWin10,603,True/False,,False
 StoreLogoOverride150x150,604,Relative path (or URL to file in Partner Center),,
 StoreLogoOverride71x71,605,Relative path (or URL to file in Partner Center),,
-PromoImage1920x1080,606,Relative path (or URL to file in Partner Center),,Assets/PromoImage1920x1080.png
-PromoImage2400x1200,607,Relative path (or URL to file in Partner Center),,Assets/PromoImage2400x1200.png
+PromoImage1920x1080,606,Relative path (or URL to file in Partner Center),Assets/PromoImage1920x1080.png,Assets/PromoImage1920x1080.png
+PromoImage2400x1200,607,Relative path (or URL to file in Partner Center),Assets/PromoImage2400x1200.png,Assets/PromoImage2400x1200.png
 XboxBrandedKeyArt584x800,608,Relative path (or URL to file in Partner Center),,
 XboxTitledHero1920x1080,609,Relative path (or URL to file in Partner Center),,
 XboxFeaturedPromo1080x1080,610,Relative path (or URL to file in Partner Center),,
-OptionalPromo358x358,611,Relative path (or URL to file in Partner Center),,Assets/OptionalPromo358x358.png
-OptionalPromo1000x800,612,Relative path (or URL to file in Partner Center),,Assets/OptionalPromo1000x800.png
-OptionalPromo414x180,613,Relative path (or URL to file in Partner Center),,Assets/OptionalPromo414x180.png
-Feature1,700,Text,,"API testing for HTTP, GraphQL, gRPC, WebSocket, Socket.IO, SSE, SOAP, MQTT, MCP and AI requests"
-Feature2,701,Text,,"SQL query testing and sandbox: dry runs by rollback, read-only mode, row limits and timeouts"
-Feature3,702,Text,,"SQLite, H2, PostgreSQL and SQL Server drivers included; MySQL, MariaDB, Oracle, Db2 on request"
-Feature4,703,Text,,"Scripts and assertions, data-driven runs and headless collection runs with the lh command line"
-Feature5,704,Text,,"Mock servers, OAuth 2.0 / OpenID Connect login, TLS and proxy settings"
-Feature6,705,Text,,Collections are plain folders under Git: review and share them like code
-Feature7,706,Text,,Environments and variables with a clear precedence view and secret values
-Feature8,707,Text,,"Import from Postman, Insomnia and Bruno; generate client code in many languages"
-Feature9,708,Text,,No account and no telemetry
+OptionalPromo358x358,611,Relative path (or URL to file in Partner Center),Assets/OptionalPromo358x358.png,Assets/OptionalPromo358x358.png
+OptionalPromo1000x800,612,Relative path (or URL to file in Partner Center),Assets/OptionalPromo1000x800.png,Assets/OptionalPromo1000x800.png
+OptionalPromo414x180,613,Relative path (or URL to file in Partner Center),Assets/OptionalPromo414x180.png,Assets/OptionalPromo414x180.png
+Feature1,700,Text,"API testing for HTTP, GraphQL, gRPC, WebSocket, Socket.IO, SSE, SOAP, MQTT, MCP and AI requests","API testing for HTTP, GraphQL, gRPC, WebSocket, Socket.IO, SSE, SOAP, MQTT, MCP and AI requests"
+Feature2,701,Text,"SQL query testing and sandbox: dry runs by rollback, read-only mode, row limits and timeouts","SQL query testing and sandbox: dry runs by rollback, read-only mode, row limits and timeouts"
+Feature3,702,Text,"SQLite, H2, PostgreSQL and SQL Server drivers included; MySQL, MariaDB, Oracle, Db2 on request","SQLite, H2, PostgreSQL and SQL Server drivers included; MySQL, MariaDB, Oracle, Db2 on request"
+Feature4,703,Text,"Scripts and assertions, data-driven runs and headless collection runs with the lh command line","Scripts and assertions, data-driven runs and headless collection runs with the lh command line"
+Feature5,704,Text,"Mock servers, OAuth 2.0 / OpenID Connect login, TLS and proxy settings","Mock servers, OAuth 2.0 / OpenID Connect login, TLS and proxy settings"
+Feature6,705,Text,Collections are plain folders under Git: review and share them like code,Collections are plain folders under Git: review and share them like code
+Feature7,706,Text,Environments and variables with a clear precedence view and secret values,Environments and variables with a clear precedence view and secret values
+Feature8,707,Text,"Import from Postman, Insomnia and Bruno; generate client code in many languages","Import from Postman, Insomnia and Bruno; generate client code in many languages"
+Feature9,708,Text,No account and no telemetry,No account and no telemetry
 Feature10,709,Text,,
 Feature11,710,Text,,
 Feature12,711,Text,,
@@ -349,8 +375,8 @@ Feature17,716,Text,,
 Feature18,717,Text,,
 Feature19,718,Text,,
 Feature20,719,Text,,
-MinimumHardwareReq1,800,Text,,"Windows 10 version 1809 or later, or Windows 11"
-MinimumHardwareReq2,801,Text,,x64 or ARM64 processor
+MinimumHardwareReq1,800,Text,"Windows 10 version 1809 or later, or Windows 11","Windows 10 version 1809 or later, or Windows 11"
+MinimumHardwareReq2,801,Text,x64 or ARM64 processor,x64 or ARM64 processor
 MinimumHardwareReq3,802,Text,,
 MinimumHardwareReq4,803,Text,,
 MinimumHardwareReq5,804,Text,,
@@ -360,7 +386,7 @@ MinimumHardwareReq8,807,Text,,
 MinimumHardwareReq9,808,Text,,
 MinimumHardwareReq10,809,Text,,
 MinimumHardwareReq11,810,Text,,
-RecommendedHardwareReq1,850,Text,,4 GB of memory or more
+RecommendedHardwareReq1,850,Text,4 GB of memory or more,4 GB of memory or more
 RecommendedHardwareReq2,851,Text,,
 RecommendedHardwareReq3,852,Text,,
 RecommendedHardwareReq4,853,Text,,
@@ -371,13 +397,13 @@ RecommendedHardwareReq8,857,Text,,
 RecommendedHardwareReq9,858,Text,,
 RecommendedHardwareReq10,859,Text,,
 RecommendedHardwareReq11,860,Text,,
-SearchTerm1,900,Text,,API testing
-SearchTerm2,901,Text,,API client
-SearchTerm3,902,Text,,REST
-SearchTerm4,903,Text,,GraphQL
-SearchTerm5,904,Text,,gRPC
-SearchTerm6,905,Text,,SQL sandbox
-SearchTerm7,906,Text,,mock server
+SearchTerm1,900,Text,API testing,API testing
+SearchTerm2,901,Text,API client,API client
+SearchTerm3,902,Text,REST,REST
+SearchTerm4,903,Text,GraphQL,GraphQL
+SearchTerm5,904,Text,gRPC,gRPC
+SearchTerm6,905,Text,SQL sandbox,SQL sandbox
+SearchTerm7,906,Text,mock server,mock server
 TrailerToPlayAtTopOfListing,999,Relative path (or URL to file in Partner Center),,
 Trailer1,1000,Relative path (or URL to file in Partner Center),,
 Trailer2,1001,Relative path (or URL to file in Partner Center),,

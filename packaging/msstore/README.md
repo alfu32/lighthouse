@@ -4,7 +4,7 @@ Upload the folder **`listing/`**: Partner Center > the app > Store listing > en-
 
 | In `listing/` | What |
 |---|---|
-| `listingData-9PJMGHPS7DM2.csv` | Partner Center's own dump, with the en-us column filled: title, description, release notes, 9 features, 7 search terms, requirements, copyright, 8 screenshot captions and the image paths |
+| `listingData-9PJMGHPS7DM2.csv` | Partner Center's own dump, with the default and en-us columns filled (same values): title, description, release notes, 9 features, 7 search terms, requirements, copyright, 8 screenshot captions and the image paths |
 | `Assets/Screenshots/01..08-*.png` | Eight desktop screenshots, 1920 x 1080, the app window at its real size on a branded background |
 | `Assets/StoreLogo300x300.png`, `1080x1080`, `720x1080` | Logos (square ones are the icon full-bleed; 720 x 1080 is the poster) |
 | `Assets/PromoImage1920x1080.png`, `2400x1200` | Promotional art |
