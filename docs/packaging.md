@@ -256,7 +256,7 @@ takes. The Packages workflow also makes a `.msixupload`, the bundle in a zip, as
 be installed by double-clicking, and signing it with a private certificate would not honestly carry the Store publisher identity, so there is no
 sideload build.
 
-Identity (reserved by the owner): Name `K3D0.lighthouse-ce`, Publisher `CN=7F0CBC95-8035-4AF2-9B17-C38D58351CE5`, PublisherDisplayName `K3D0`,
+Identity (reserved by the owner): Name `K3D0.lighthouse-ce`, Publisher `CN=7F0CBC95-8035-4AF2-9B17-C38D58351CE5`, PublisherDisplayName `K3D0`, `Properties/DisplayName` `lighthouse-ce` (the reserved app name; the Store checks it),
 Package Family Name `K3D0.lighthouse-ce_tfmtd4yrk952g`, Store ID `9PJMGHPS7DM2`. `MsixManifestTest` pins the first three.
 
 Design (`packaging/msix/AppxManifest.xml.in`): two applications from the same app image under `App\`: `Lighthouse` (`lighthouse.exe`, tile and
@@ -272,7 +272,7 @@ Nothing is written next to the executable (the package folder is read-only).
 
 Privacy policy URL for the listings (Partner Center, Snap Store): <https://github.com/alfu32/lighthouse/blob/main/PRIVACY.md>.
 
-Owner steps: Partner Center > the reserved app "Lighthouse" > new submission > upload the `.msixbundle`; check the age rating, privacy policy URL
+Owner steps: Partner Center > the reserved app "lighthouse-ce" > new submission > upload the `.msixbundle`; check the age rating, privacy policy URL
 and the store listing text; `runFullTrust` needs the "restricted capability" justification (a Java desktop app has no packaged-UWP alternative).
 For local development: `./gradlew :distribution:msixLayout` (on Windows after `:distribution:appImage`) then, in an elevated or developer-mode
 PowerShell, `Add-AppxPackage -Register modules\distribution\build\packaging\msix-layout\AppxManifest.xml` registers the unpacked layout without signing.

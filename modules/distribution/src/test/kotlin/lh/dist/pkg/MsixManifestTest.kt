@@ -29,6 +29,7 @@ class MsixManifestTest {
         assertEquals("1.1.116.0", id.getAttribute("Version"))
         assertEquals("x64", id.getAttribute("ProcessorArchitecture"))
         assertEquals("K3D0", doc.all(foundation, "PublisherDisplayName").single().textContent)
+        assertEquals("lighthouse-ce", doc.all(foundation, "DisplayName").first().textContent)   // the name reserved in Partner Center
         assertEquals(Msix.IDENTITY_NAME, id.getAttribute("Name"))
         assertEquals(Msix.PUBLISHER, id.getAttribute("Publisher"))
         assertEquals("arm64", parse(Msix.manifest(template, "1.0.0", "arm64")).all(foundation, "Identity").single().getAttribute("ProcessorArchitecture"))

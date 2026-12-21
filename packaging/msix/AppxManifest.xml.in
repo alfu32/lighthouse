@@ -18,7 +18,8 @@
             ProcessorArchitecture="@ARCH@" />
 
   <Properties>
-    <DisplayName>Lighthouse</DisplayName>
+    <!-- must equal the app name reserved in Partner Center: lighthouse-ce (the tile below keeps the friendly name) -->
+    <DisplayName>lighthouse-ce</DisplayName>
     <PublisherDisplayName>K3D0</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
     <Description>API client for HTTP, GraphQL, gRPC, WebSocket, MQTT, MCP and SQL, with a desktop app and the lh command line.</Description>
