@@ -153,13 +153,9 @@ def main():
     files["StoreLogo720x1080"] = "StoreLogo720x1080.png"
     # promo art
     render(promo(1920, 1080, 150, 72, "HTTP \u00b7 GraphQL \u00b7 gRPC \u00b7 WebSocket \u00b7 MQTT \u00b7 MCP \u00b7 SQL"), 1920, 1080, os.path.join(ASSETS, "PromoImage1920x1080.png"))
-    render(promo(2400, 1200, 170, 80, "HTTP \u00b7 GraphQL \u00b7 gRPC \u00b7 WebSocket \u00b7 MQTT \u00b7 MCP \u00b7 SQL"), 2400, 1200, os.path.join(ASSETS, "PromoImage2400x1200.png"))
-    render(f'<div style="width:358px;height:358px">{icon(True)}</div>', 358, 358, os.path.join(ASSETS, "OptionalPromo358x358.png"))
     render(stacked(1000, 800), 1000, 800, os.path.join(ASSETS, "OptionalPromo1000x800.png"))
-    render(promo(414, 180, 40, 17), 414, 180, os.path.join(ASSETS, "OptionalPromo414x180.png"))
-    files.update({"PromoImage1920x1080": "PromoImage1920x1080.png", "PromoImage2400x1200": "PromoImage2400x1200.png",
-                  "OptionalPromo358x358": "OptionalPromo358x358.png", "OptionalPromo1000x800": "OptionalPromo1000x800.png",
-                  "OptionalPromo414x180": "OptionalPromo414x180.png"})
+    # the form has no slots for PromoImage2400x1200, OptionalPromo358x358, OptionalPromo414x180 or the Xbox art: those fields stay empty (the importer refused them)
+    files.update({"PromoImage1920x1080": "PromoImage1920x1080.png", "OptionalPromo1000x800": "OptionalPromo1000x800.png"})
     # screenshots (1920x1080, the app window shown at its real size)
     for i, (src, head, cap) in enumerate(SHOTS, 1):
         rel = f"{i:02d}-{os.path.splitext(src)[0]}.png"

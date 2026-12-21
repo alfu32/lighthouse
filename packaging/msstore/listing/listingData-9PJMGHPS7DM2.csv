@@ -348,13 +348,13 @@ OverrideLogosForWin10,603,True/False,False,False
 StoreLogoOverride150x150,604,Relative path (or URL to file in Partner Center),,
 StoreLogoOverride71x71,605,Relative path (or URL to file in Partner Center),,
 PromoImage1920x1080,606,Relative path (or URL to file in Partner Center),PromoImage1920x1080.png,PromoImage1920x1080.png
-PromoImage2400x1200,607,Relative path (or URL to file in Partner Center),PromoImage2400x1200.png,PromoImage2400x1200.png
+PromoImage2400x1200,607,Relative path (or URL to file in Partner Center),,
 XboxBrandedKeyArt584x800,608,Relative path (or URL to file in Partner Center),,
 XboxTitledHero1920x1080,609,Relative path (or URL to file in Partner Center),,
 XboxFeaturedPromo1080x1080,610,Relative path (or URL to file in Partner Center),,
-OptionalPromo358x358,611,Relative path (or URL to file in Partner Center),OptionalPromo358x358.png,OptionalPromo358x358.png
+OptionalPromo358x358,611,Relative path (or URL to file in Partner Center),,
 OptionalPromo1000x800,612,Relative path (or URL to file in Partner Center),OptionalPromo1000x800.png,OptionalPromo1000x800.png
-OptionalPromo414x180,613,Relative path (or URL to file in Partner Center),OptionalPromo414x180.png,OptionalPromo414x180.png
+OptionalPromo414x180,613,Relative path (or URL to file in Partner Center),,
 Feature1,700,Text,"API testing for HTTP, GraphQL, gRPC, WebSocket, Socket.IO, SSE, SOAP, MQTT, MCP and AI requests","API testing for HTTP, GraphQL, gRPC, WebSocket, Socket.IO, SSE, SOAP, MQTT, MCP and AI requests"
 Feature2,701,Text,"SQL query testing and sandbox: dry runs by rollback, read-only mode, row limits and timeouts","SQL query testing and sandbox: dry runs by rollback, read-only mode, row limits and timeouts"
 Feature3,702,Text,"SQLite, H2, PostgreSQL and SQL Server drivers included; MySQL, MariaDB, Oracle, Db2 on request","SQLite, H2, PostgreSQL and SQL Server drivers included; MySQL, MariaDB, Oracle, Db2 on request"
