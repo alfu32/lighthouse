@@ -1,0 +1,24 @@
+# Microsoft Store listing (Store ID 9PJMGHPS7DM2, app name `lighthouse-ce`)
+
+Upload the folder **`listing/`**: Partner Center > the app > Store listing > en-us > *Import listing* (the CSV and `Assets/` together).
+
+| In `listing/` | What |
+|---|---|
+| `listingData-9PJMGHPS7DM2.csv` | Partner Center's own dump, with the en-us column filled: title, description, release notes, 9 features, 7 search terms, requirements, copyright, 8 screenshot captions and the image paths |
+| `Assets/Screenshots/01..08-*.png` | Eight desktop screenshots, 1920 x 1080, the app window at its real size on a branded background |
+| `Assets/StoreLogo300x300.png`, `1080x1080`, `720x1080` | Logos (square ones are the icon full-bleed; 720 x 1080 is the poster) |
+| `Assets/PromoImage1920x1080.png`, `2400x1200` | Promotional art |
+| `Assets/OptionalPromo358x358.png`, `1000x800`, `414x180` | Optional promotional images |
+
+Other files: `listingData.template.csv` is the untouched dump from Partner Center (the input); `build-listing.py` regenerates `listing/` from it
+(`python3 -I packaging/msstore/build-listing.py`, needs `google-chrome`). Edit the texts at the top of the script, not the CSV.
+
+Not in the CSV, set in the submission itself: pricing and availability, age rating, properties (category *Developer tools*), the privacy policy URL
+<https://github.com/alfu32/lighthouse/blob/main/PRIVACY.md>, support contact <https://github.com/alfu32/lighthouse/issues>, website
+<https://github.com/alfu32/lighthouse>, certification notes, and the `.msixbundle` (from the GitHub release).
+
+Left empty on purpose: Xbox, HoloLens, Surface Hub and mobile art, trailers, `AdditionalLicenseTerms` (the standard Store terms apply; the repository has no
+licence file), and the Windows 10 logo overrides.
+
+Check before submitting: the "4 GB of memory" recommended requirement is an estimate, not a measurement; the description ends with "preview software"
+(drop that sentence if 0.1.x should not be presented that way); the screenshots show a `0.1.0-dev` version label in the app window.
