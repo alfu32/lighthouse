@@ -22,3 +22,6 @@ licence file), and the Windows 10 logo overrides.
 
 Check before submitting: the "4 GB of memory" recommended requirement is an estimate, not a measurement; the description ends with "preview software"
 (drop that sentence if 0.1.x should not be presented that way); the screenshots show a `0.1.0-dev` version label in the app window.
+
+If Partner Center refuses the full file without naming a reason, try in this order: (1) `listing-text-only/listingData-9PJMGHPS7DM2.csv` alone (no image
+paths; add the images by hand from `listing/Assets/`), (2) a zip with the CSV at its root next to `Assets/` (the script's output folder `listing/`, zipped).

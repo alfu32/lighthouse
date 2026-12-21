@@ -139,7 +139,7 @@ def stacked(w, h):
       <div style="font-size:{w*0.04}px;margin-top:{h*0.015}px;padding:0 {w*0.06}px">API testing + SQL query sandbox</div></div>"""
 
 def main():
-    shutil.rmtree(OUT, ignore_errors=True)
+    shutil.rmtree(OUT, ignore_errors=True); shutil.rmtree(os.path.join(HERE, "listing-text-only"), ignore_errors=True)
     os.makedirs(os.path.join(ASSETS, "Screenshots"))
     files = {}
     # logos: square ones are the icon full-bleed (opaque, no transparent corners)
@@ -183,8 +183,17 @@ def main():
     for r in rows[1:]:
         if r and r[0] in limits: assert len(r[4]) <= limits[r[0]], (r[0], len(r[4]))
         if r and r[0].startswith(("Feature", "SearchTerm", "MinimumHardwareReq", "RecommendedHardwareReq")): assert len(r[4]) <= (200 if r[0].startswith("Feature") else 100) if not r[0].startswith("SearchTerm") else len(r[4]) <= 30, r[0]
-    with open(os.path.join(OUT, "listingData-9PJMGHPS7DM2.csv"), "w", encoding="utf-8-sig", newline="") as f:
-        csv.writer(f, lineterminator="\r\n").writerows(rows)
+    def write(path, rows):
+        buf = io.StringIO(); csv.writer(buf, lineterminator="\r\n").writerows(rows)
+        with open(path, "w", encoding="utf-8-sig", newline="") as f:
+            f.write(buf.getvalue()[:-2])          # like Partner Center's own file: no line break after the last row
+    write(os.path.join(OUT, "listingData-9PJMGHPS7DM2.csv"), rows)
+    # the same without any image path: texts only, to import first when the full file is refused (add the images in the portal)
+    textonly = [list(r) for r in rows]
+    for r in textonly[1:]:
+        if r and r[0] in files: r[3] = r[4] = ""
+    os.makedirs(os.path.join(HERE, "listing-text-only"), exist_ok=True)
+    write(os.path.join(HERE, "listing-text-only", "listingData-9PJMGHPS7DM2.csv"), textonly)
     print("ok:", len(files), "image fields,", len(TEXT) - len(SHOTS), "text fields,", len(SHOTS), "captions")
 
 main()
