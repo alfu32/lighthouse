@@ -1,14 +1,14 @@
 # Microsoft Store listing (Store ID 9PJMGHPS7DM2, app name `lighthouse-ce`)
 
-Upload the folder **`listing/`**: Partner Center > the app > Store listing > en-us > *Import listing* (the CSV and `Assets/` together).
+Upload the folder **`listing/`**: Partner Center > the app > Store listing > en-us > *Import listing* (the CSV and the images, which are flat in the same folder: Partner Center resolves bare file names, not sub-folders).
 
 | In `listing/` | What |
 |---|---|
 | `listingData-9PJMGHPS7DM2.csv` | Partner Center's own dump, with the default and en-us columns filled (same values): title, description, release notes, 9 features, 7 search terms, requirements, copyright, 8 screenshot captions and the image paths |
-| `Assets/Screenshots/01..08-*.png` | Eight desktop screenshots, 1920 x 1080, the app window at its real size on a branded background |
-| `Assets/StoreLogo300x300.png`, `1080x1080`, `720x1080` | Logos (square ones are the icon full-bleed; 720 x 1080 is the poster) |
-| `Assets/PromoImage1920x1080.png`, `2400x1200` | Promotional art |
-| `Assets/OptionalPromo358x358.png`, `1000x800`, `414x180` | Optional promotional images |
+| `01-..08-*.png` | Eight desktop screenshots, 1920 x 1080, the app window at its real size on a branded background |
+| `StoreLogo300x300.png`, `1080x1080`, `720x1080` | Logos (square ones are the icon full-bleed; 720 x 1080 is the poster) |
+| `PromoImage1920x1080.png`, `2400x1200` | Promotional art |
+| `OptionalPromo358x358.png`, `1000x800`, `414x180` | Optional promotional images |
 
 Other files: `listingData.template.csv` is the untouched dump from Partner Center (the input); `build-listing.py` regenerates `listing/` from it
 (`python3 -I packaging/msstore/build-listing.py`, needs `google-chrome`). Edit the texts at the top of the script, not the CSV.
@@ -23,5 +23,5 @@ licence file), and the Windows 10 logo overrides.
 Check before submitting: the "4 GB of memory" recommended requirement is an estimate, not a measurement; the description ends with "preview software"
 (drop that sentence if 0.1.x should not be presented that way); the screenshots show a `0.1.0-dev` version label in the app window.
 
-If Partner Center refuses the full file without naming a reason, try in this order: (1) `listing-text-only/listingData-9PJMGHPS7DM2.csv` alone (no image
-paths; add the images by hand from `listing/Assets/`), (2) a zip with the CSV at its root next to `Assets/` (the script's output folder `listing/`, zipped).
+The first import of the full file failed without a reason; the text-only CSV (`listing-text-only/`) imported fine, which pointed at the image paths, so the images are now
+flat beside the CSV. If the full file is still refused, import the text-only CSV and add the images by hand from `listing/`.

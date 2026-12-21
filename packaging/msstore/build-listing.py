@@ -1,5 +1,5 @@
 #!/usr/bin/env python3 -I
-"""Builds the Microsoft Store listing folder `listing/` (CSV for Partner Center "Import listing" + Assets/*.png).
+"""Builds the Microsoft Store listing folder `listing/` (CSV for Partner Center "Import listing" + the PNG files beside it, no sub-folders).
 
 usage: python3 -I packaging/msstore/build-listing.py      (needs google-chrome for rendering; no other tools)
 Inputs: listingData.template.csv (the dump from Partner Center), docs/assets/lighthouse-icon.svg, modules/app-desktop/docs/*.png.
@@ -9,7 +9,7 @@ import csv, base64, io, os, subprocess, sys, tempfile, shutil
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 OUT = os.path.join(HERE, "listing")
-ASSETS = os.path.join(OUT, "Assets")
+ASSETS = OUT                      # flat: the images sit next to the CSV, no folders (Partner Center resolves bare file names)
 SHOTS_SRC = os.path.join(ROOT, "modules/app-desktop/docs")
 ICON_SVG = open(os.path.join(ROOT, "docs/assets/lighthouse-icon.svg")).read()
 FONT = "Ubuntu, 'DejaVu Sans', sans-serif"
@@ -140,29 +140,29 @@ def stacked(w, h):
 
 def main():
     shutil.rmtree(OUT, ignore_errors=True); shutil.rmtree(os.path.join(HERE, "listing-text-only"), ignore_errors=True)
-    os.makedirs(os.path.join(ASSETS, "Screenshots"))
+    os.makedirs(OUT)
     files = {}
     # logos: square ones are the icon full-bleed (opaque, no transparent corners)
     for n in (300, 1080):
         render(f'<div style="width:{n}px;height:{n}px">{icon(True)}</div>', n, n, os.path.join(ASSETS, f"StoreLogo{n}x{n}.png"))
-    files["StoreLogo300x300"] = "Assets/StoreLogo300x300.png"; files["StoreLogo1080x1080"] = "Assets/StoreLogo1080x1080.png"
+    files["StoreLogo300x300"] = "StoreLogo300x300.png"; files["StoreLogo1080x1080"] = "StoreLogo1080x1080.png"
     render(f"""<div style="{BG};width:720px;height:1080px;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
       <div style="width:460px;height:460px">{icon()}</div>
       <div style="font-size:86px;font-weight:bold;margin-top:56px">Lighthouse</div>
       <div style="font-size:42px;margin-top:20px;padding:0 50px">API testing +<br>SQL query sandbox</div></div>""", 720, 1080, os.path.join(ASSETS, "StoreLogo720x1080.png"))
-    files["StoreLogo720x1080"] = "Assets/StoreLogo720x1080.png"
+    files["StoreLogo720x1080"] = "StoreLogo720x1080.png"
     # promo art
     render(promo(1920, 1080, 150, 72, "HTTP \u00b7 GraphQL \u00b7 gRPC \u00b7 WebSocket \u00b7 MQTT \u00b7 MCP \u00b7 SQL"), 1920, 1080, os.path.join(ASSETS, "PromoImage1920x1080.png"))
     render(promo(2400, 1200, 170, 80, "HTTP \u00b7 GraphQL \u00b7 gRPC \u00b7 WebSocket \u00b7 MQTT \u00b7 MCP \u00b7 SQL"), 2400, 1200, os.path.join(ASSETS, "PromoImage2400x1200.png"))
     render(f'<div style="width:358px;height:358px">{icon(True)}</div>', 358, 358, os.path.join(ASSETS, "OptionalPromo358x358.png"))
     render(stacked(1000, 800), 1000, 800, os.path.join(ASSETS, "OptionalPromo1000x800.png"))
     render(promo(414, 180, 40, 17), 414, 180, os.path.join(ASSETS, "OptionalPromo414x180.png"))
-    files.update({"PromoImage1920x1080": "Assets/PromoImage1920x1080.png", "PromoImage2400x1200": "Assets/PromoImage2400x1200.png",
-                  "OptionalPromo358x358": "Assets/OptionalPromo358x358.png", "OptionalPromo1000x800": "Assets/OptionalPromo1000x800.png",
-                  "OptionalPromo414x180": "Assets/OptionalPromo414x180.png"})
+    files.update({"PromoImage1920x1080": "PromoImage1920x1080.png", "PromoImage2400x1200": "PromoImage2400x1200.png",
+                  "OptionalPromo358x358": "OptionalPromo358x358.png", "OptionalPromo1000x800": "OptionalPromo1000x800.png",
+                  "OptionalPromo414x180": "OptionalPromo414x180.png"})
     # screenshots (1920x1080, the app window shown at its real size)
     for i, (src, head, cap) in enumerate(SHOTS, 1):
-        rel = f"Assets/Screenshots/{i:02d}-{os.path.splitext(src)[0]}.png"
+        rel = f"{i:02d}-{os.path.splitext(src)[0]}.png"
         render(screenshot_page(src, head), 1920, 1080, os.path.join(OUT, rel))
         files[f"DesktopScreenshot{i}"] = rel
         assert len(cap) <= 200

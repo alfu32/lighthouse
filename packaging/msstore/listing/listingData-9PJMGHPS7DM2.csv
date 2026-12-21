@@ -61,14 +61,14 @@ ShortDescription,8,Text,"API testing tool with a SQL query sandbox: HTTP, GraphQ
 DevStudio,9,Text,K3D0,K3D0
 CopyrightTrademarkInformation,12,Text,© 2026 K3D0,© 2026 K3D0
 AdditionalLicenseTerms,13,Text,,
-DesktopScreenshot1,100,Relative path (or URL to file in Partner Center),Assets/Screenshots/01-sql-request.png,Assets/Screenshots/01-sql-request.png
-DesktopScreenshot2,101,Relative path (or URL to file in Partner Center),Assets/Screenshots/02-sql-inherited.png,Assets/Screenshots/02-sql-inherited.png
-DesktopScreenshot3,102,Relative path (or URL to file in Partner Center),Assets/Screenshots/03-proto-graphql.png,Assets/Screenshots/03-proto-graphql.png
-DesktopScreenshot4,103,Relative path (or URL to file in Partner Center),Assets/Screenshots/04-request-sent.png,Assets/Screenshots/04-request-sent.png
-DesktopScreenshot5,104,Relative path (or URL to file in Partner Center),Assets/Screenshots/05-runner.png,Assets/Screenshots/05-runner.png
-DesktopScreenshot6,105,Relative path (or URL to file in Partner Center),Assets/Screenshots/06-mocks.png,Assets/Screenshots/06-mocks.png
-DesktopScreenshot7,106,Relative path (or URL to file in Partner Center),Assets/Screenshots/07-oauth.png,Assets/Screenshots/07-oauth.png
-DesktopScreenshot8,107,Relative path (or URL to file in Partner Center),Assets/Screenshots/08-variables-resolved.png,Assets/Screenshots/08-variables-resolved.png
+DesktopScreenshot1,100,Relative path (or URL to file in Partner Center),01-sql-request.png,01-sql-request.png
+DesktopScreenshot2,101,Relative path (or URL to file in Partner Center),02-sql-inherited.png,02-sql-inherited.png
+DesktopScreenshot3,102,Relative path (or URL to file in Partner Center),03-proto-graphql.png,03-proto-graphql.png
+DesktopScreenshot4,103,Relative path (or URL to file in Partner Center),04-request-sent.png,04-request-sent.png
+DesktopScreenshot5,104,Relative path (or URL to file in Partner Center),05-runner.png,05-runner.png
+DesktopScreenshot6,105,Relative path (or URL to file in Partner Center),06-mocks.png,06-mocks.png
+DesktopScreenshot7,106,Relative path (or URL to file in Partner Center),07-oauth.png,07-oauth.png
+DesktopScreenshot8,107,Relative path (or URL to file in Partner Center),08-variables-resolved.png,08-variables-resolved.png
 DesktopScreenshot9,108,Relative path (or URL to file in Partner Center),,
 DesktopScreenshot10,109,Relative path (or URL to file in Partner Center),,
 DesktopScreenshot11,110,Relative path (or URL to file in Partner Center),,
@@ -341,20 +341,20 @@ SurfaceHubScreenshotCaption27,576,Text,,
 SurfaceHubScreenshotCaption28,577,Text,,
 SurfaceHubScreenshotCaption29,578,Text,,
 SurfaceHubScreenshotCaption30,579,Text,,
-StoreLogo720x1080,600,Relative path (or URL to file in Partner Center),Assets/StoreLogo720x1080.png,Assets/StoreLogo720x1080.png
-StoreLogo1080x1080,601,Relative path (or URL to file in Partner Center),Assets/StoreLogo1080x1080.png,Assets/StoreLogo1080x1080.png
-StoreLogo300x300,602,Relative path (or URL to file in Partner Center),Assets/StoreLogo300x300.png,Assets/StoreLogo300x300.png
+StoreLogo720x1080,600,Relative path (or URL to file in Partner Center),StoreLogo720x1080.png,StoreLogo720x1080.png
+StoreLogo1080x1080,601,Relative path (or URL to file in Partner Center),StoreLogo1080x1080.png,StoreLogo1080x1080.png
+StoreLogo300x300,602,Relative path (or URL to file in Partner Center),StoreLogo300x300.png,StoreLogo300x300.png
 OverrideLogosForWin10,603,True/False,False,False
 StoreLogoOverride150x150,604,Relative path (or URL to file in Partner Center),,
 StoreLogoOverride71x71,605,Relative path (or URL to file in Partner Center),,
-PromoImage1920x1080,606,Relative path (or URL to file in Partner Center),Assets/PromoImage1920x1080.png,Assets/PromoImage1920x1080.png
-PromoImage2400x1200,607,Relative path (or URL to file in Partner Center),Assets/PromoImage2400x1200.png,Assets/PromoImage2400x1200.png
+PromoImage1920x1080,606,Relative path (or URL to file in Partner Center),PromoImage1920x1080.png,PromoImage1920x1080.png
+PromoImage2400x1200,607,Relative path (or URL to file in Partner Center),PromoImage2400x1200.png,PromoImage2400x1200.png
 XboxBrandedKeyArt584x800,608,Relative path (or URL to file in Partner Center),,
 XboxTitledHero1920x1080,609,Relative path (or URL to file in Partner Center),,
 XboxFeaturedPromo1080x1080,610,Relative path (or URL to file in Partner Center),,
-OptionalPromo358x358,611,Relative path (or URL to file in Partner Center),Assets/OptionalPromo358x358.png,Assets/OptionalPromo358x358.png
-OptionalPromo1000x800,612,Relative path (or URL to file in Partner Center),Assets/OptionalPromo1000x800.png,Assets/OptionalPromo1000x800.png
-OptionalPromo414x180,613,Relative path (or URL to file in Partner Center),Assets/OptionalPromo414x180.png,Assets/OptionalPromo414x180.png
+OptionalPromo358x358,611,Relative path (or URL to file in Partner Center),OptionalPromo358x358.png,OptionalPromo358x358.png
+OptionalPromo1000x800,612,Relative path (or URL to file in Partner Center),OptionalPromo1000x800.png,OptionalPromo1000x800.png
+OptionalPromo414x180,613,Relative path (or URL to file in Partner Center),OptionalPromo414x180.png,OptionalPromo414x180.png
 Feature1,700,Text,"API testing for HTTP, GraphQL, gRPC, WebSocket, Socket.IO, SSE, SOAP, MQTT, MCP and AI requests","API testing for HTTP, GraphQL, gRPC, WebSocket, Socket.IO, SSE, SOAP, MQTT, MCP and AI requests"
 Feature2,701,Text,"SQL query testing and sandbox: dry runs by rollback, read-only mode, row limits and timeouts","SQL query testing and sandbox: dry runs by rollback, read-only mode, row limits and timeouts"
 Feature3,702,Text,"SQLite, H2, PostgreSQL and SQL Server drivers included; MySQL, MariaDB, Oracle, Db2 on request","SQLite, H2, PostgreSQL and SQL Server drivers included; MySQL, MariaDB, Oracle, Db2 on request"
