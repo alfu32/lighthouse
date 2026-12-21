@@ -270,6 +270,8 @@ Where it writes: user data goes to `%USERPROFILE%\.lighthouse` (outside AppData,
 library cache is `%LOCALAPPDATA%\lighthouse\native`, which a packaged app sees redirected to its package folder (writable, and DLLs load from it).
 Nothing is written next to the executable (the package folder is read-only).
 
+Privacy policy URL for the listings (Partner Center, Snap Store): <https://github.com/alfu32/lighthouse/blob/main/PRIVACY.md>.
+
 Owner steps: Partner Center > the reserved app "Lighthouse" > new submission > upload the `.msixbundle`; check the age rating, privacy policy URL
 and the store listing text; `runFullTrust` needs the "restricted capability" justification (a Java desktop app has no packaged-UWP alternative).
 For local development: `./gradlew :distribution:msixLayout` (on Windows after `:distribution:appImage`) then, in an elevated or developer-mode

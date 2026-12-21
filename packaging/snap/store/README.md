@@ -13,6 +13,7 @@ Listing page settings:
 
 - Category: Development
 - Website, source code: https://github.com/alfu32/lighthouse
+- Privacy policy: https://github.com/alfu32/lighthouse/blob/main/PRIVACY.md
 - Contact, issues: https://github.com/alfu32/lighthouse/issues
 
 Settings page: visibility public (the name was registered as private).
