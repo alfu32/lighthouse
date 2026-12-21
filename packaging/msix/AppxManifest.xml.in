@@ -46,15 +46,15 @@
       </uap:VisualElements>
     </Application>
 
-    <!-- The command line: no tile (AppListEntry none), reachable as `lh` from any terminal through the execution alias. -->
+    <!-- The command line, reachable as `lh` from any terminal through the execution alias. It has a normal Start entry: the Store rejects
+         an app with AppListEntry="none" as headless unless the publisher holds the HeadlessAppBypass waiver. -->
     <Application Id="Lh" Executable="App\lh.exe" EntryPoint="Windows.FullTrustApplication"
                  desktop4:SupportsMultipleInstances="true">
       <uap:VisualElements DisplayName="Lighthouse command line"
                           Description="The lh command of Lighthouse"
                           BackgroundColor="#0B1F3F"
                           Square150x150Logo="Assets\Square150x150Logo.png"
-                          Square44x44Logo="Assets\Square44x44Logo.png"
-                          AppListEntry="none" />
+                          Square44x44Logo="Assets\Square44x44Logo.png" />
       <Extensions>
         <uap3:Extension Category="windows.appExecutionAlias" Executable="App\lh.exe" EntryPoint="Windows.FullTrustApplication">
           <uap3:AppExecutionAlias>

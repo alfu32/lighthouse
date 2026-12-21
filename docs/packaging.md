@@ -260,7 +260,7 @@ Identity (reserved by the owner): Name `K3D0.lighthouse-ce`, Publisher `CN=7F0CB
 Package Family Name `K3D0.lighthouse-ce_tfmtd4yrk952g`, Store ID `9PJMGHPS7DM2`. `MsixManifestTest` pins the first three.
 
 Design (`packaging/msix/AppxManifest.xml.in`): two applications from the same app image under `App\`: `Lighthouse` (`lighthouse.exe`, tile and
-Start entry) and `Lh` (`lh.exe`, console, `AppListEntry="none"`) with an **app execution alias** `lh.exe`, so `lh` works in any terminal after
+Start entry) and `Lh` (`lh.exe`, console, its own Start entry: the Store rejects `AppListEntry="none"` as a headless app without a waiver) with an **app execution alias** `lh.exe`, so `lh` works in any terminal after
 installing. Capabilities: `runFullTrust` (a Java desktop app is a full-trust Win32 app), `internetClient`, `internetClientServer` and
 `privateNetworkClientServer` (mock servers listen, local servers are called). `MinVersion 10.0.17763.0` (Windows 10 1809) is the oldest release with the
 execution-alias and `desktop4` elements used. Logos (StoreLogo, Square44, Square150, Wide310x150 at scales 100/200/400, Square44 target sizes

@@ -44,8 +44,8 @@ class MsixManifestTest {
         val ids = apps.map { it.getAttribute("Id") }
         assertTrue(ids.all { Regex("[A-Za-z][A-Za-z0-9.]*").matches(it) }, "Application Id must be alphanumeric")
         val visual = doc.all(uap, "VisualElements")
-        assertEquals("none", visual[1].getAttribute("AppListEntry"))
-        assertFalse(visual[0].hasAttribute("AppListEntry"))
+        // No app may be "none" (headless): the Store rejects the package without the HeadlessAppBypass waiver.
+        assertTrue(visual.none { it.getAttribute("AppListEntry") == "none" })
         val alias = doc.all("http://schemas.microsoft.com/appx/manifest/desktop/windows10", "ExecutionAlias").single()
         assertEquals("lh.exe", alias.getAttribute("Alias"))
         val ext = doc.all("http://schemas.microsoft.com/appx/manifest/uap/windows10/3", "Extension").single()
