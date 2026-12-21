@@ -175,6 +175,8 @@ def main():
         elif r and r[0] in TEXT: r[4] = TEXT[r[0]]; seen.add(r[0])
         else: continue
         r[3] = r[4]        # the "default" column carries the same values as en-us
+    for r in rows[1:]:
+        if r and r[4] and not r[3]: r[3] = r[4]      # template values such as OverrideLogosForWin10=False too
     missing = (set(files) | set(TEXT)) - seen
     assert not missing, missing
     limits = {"Title": 200, "ShortTitle": 50, "Description": 10000, "ReleaseNotes": 1500, "ShortDescription": 1000, "CopyrightTrademarkInformation": 200}

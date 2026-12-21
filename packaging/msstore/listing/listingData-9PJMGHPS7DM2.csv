@@ -344,7 +344,7 @@ SurfaceHubScreenshotCaption30,579,Text,,
 StoreLogo720x1080,600,Relative path (or URL to file in Partner Center),Assets/StoreLogo720x1080.png,Assets/StoreLogo720x1080.png
 StoreLogo1080x1080,601,Relative path (or URL to file in Partner Center),Assets/StoreLogo1080x1080.png,Assets/StoreLogo1080x1080.png
 StoreLogo300x300,602,Relative path (or URL to file in Partner Center),Assets/StoreLogo300x300.png,Assets/StoreLogo300x300.png
-OverrideLogosForWin10,603,True/False,,False
+OverrideLogosForWin10,603,True/False,False,False
 StoreLogoOverride150x150,604,Relative path (or URL to file in Partner Center),,
 StoreLogoOverride71x71,605,Relative path (or URL to file in Partner Center),,
 PromoImage1920x1080,606,Relative path (or URL to file in Partner Center),Assets/PromoImage1920x1080.png,Assets/PromoImage1920x1080.png
