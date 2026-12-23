@@ -241,7 +241,7 @@ not readable (hidden), so Git over SSH from inside the snap is limited; use the 
 File dialogs: GTK 3 is not staged (the native chooser needs schemas and themes a plain strict snap lacks), so `isGtk3Available()` is false and
 FlatLaf shows the Swing dialog (`FileDialogs`, `SystemFileDialogBackend.nativeAvailable`); nothing to configure.
 
-The alias `lh` for everybody needs the Snap Store's approval. After the first upload the owner asks on <https://forum.snapcraft.io> (category
+The snap declares the alias (`aliases: [lh]` on the `lh` app), but it is only set up automatically after the Snap Store approves it; until then `snap install` leaves just `lighthouse-ce.lh` (issue #20) and the user runs `sudo snap alias lighthouse-ce.lh lh`. After the first upload the owner asks on <https://forum.snapcraft.io> (category
 "store-requests"): *"Please grant the auto-alias `lh` to `lighthouse-ce.lh` of the snap `lighthouse-ce`. `lh` is the documented command-line name of
 Lighthouse (https://github.com/alfu32/lighthouse), the upstream project, whose own docs, scripts and CI examples all call it `lh`; publisher K3D0 owns the project."*
 

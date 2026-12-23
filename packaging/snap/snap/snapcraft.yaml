@@ -49,6 +49,7 @@ apps:
     plugs: [desktop, desktop-legacy, x11, wayland, unity7, opengl, home, removable-media, network, network-bind]
   lh:
     command: bin/snap-run lh
+    aliases: [lh]    # declared so the Store can grant it (forum request, docs/packaging.md); until then: sudo snap alias lighthouse-ce.lh lh
     plugs: [home, removable-media, network, network-bind]
 
 parts:
