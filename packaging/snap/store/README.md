@@ -18,7 +18,7 @@ Listing page settings:
 
 Settings page: visibility public (the name was registered as private).
 
-The screenshots are copies of files in `modules/app-desktop/docs/`; copy them again when the UI changes.
+The screenshots are 1920x1080, the first five of `packaging/msstore/listing/` (rendered by `packaging/msstore/build-listing.py`); copy them again when those change.
 
 To render `banner.png` after editing the SVG (same for the icon with `512,512`):
 
