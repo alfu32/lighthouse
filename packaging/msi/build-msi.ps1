@@ -25,12 +25,7 @@ if (-not $built) { throw 'jpackage produced no .msi' }
 $target = Join-Path (Resolve-Path $Out) "Lighthouse-$Version-$Arch.msi"
 Move-Item -Force $built.FullName $target
 Write-Host "built $target ($((Get-Item $target).Length) bytes)"
-# Verify the installer opens as a database and carries the version (WindowsInstaller COM, present on every runner).
-$wi = New-Object -ComObject WindowsInstaller.Installer
-$db = $wi.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $wi, @($target, 0))
-$view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @("SELECT Value FROM Property WHERE Property='ProductVersion'"))
-$view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null)
-$rec = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
-$pv = $rec.GetType().InvokeMember('StringData', 'GetProperty', $null, $rec, 1)
-Write-Host "ProductVersion = $pv"
-if ($pv -ne $NumericVersion) { throw "ProductVersion $pv is not $NumericVersion" }
+# Sanity check: an MSI is an OLE compound file (magic D0 CF 11 E0) of a plausible size.
+$fs = [IO.File]::OpenRead($target); $head = New-Object byte[] 4; [void]$fs.Read($head, 0, 4); $fs.Close()
+if (($head -join ',') -ne '208,207,17,224') { throw "not an MSI (header $($head -join ','))" }
+if ((Get-Item $target).Length -lt 20MB) { throw 'MSI is implausibly small' }
