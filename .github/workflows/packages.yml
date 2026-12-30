@@ -182,6 +182,17 @@ jobs:
         shell: pwsh
         run: |
           ./packaging/msix/build-msix.ps1 -Layout modules/distribution/build/packaging/msix-layout -Version $env:VERSION -Arch ${{ matrix.msix }} -Out packages
+      # An installer that works by double-click, for download sites and anyone not using the Store. x64 only: jpackage needs WiX 3, an x86 tool.
+      - name: Build the MSI (jpackage + WiX 3)
+        if: ${{ matrix.msix == 'x64' }}
+        shell: pwsh
+        run: |
+          $wix = Join-Path $env:RUNNER_TEMP 'wix314'
+          Invoke-WebRequest -Uri 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' -OutFile "$env:RUNNER_TEMP\wix314.zip"
+          Expand-Archive "$env:RUNNER_TEMP\wix314.zip" -DestinationPath $wix
+          $env:PATH = "$wix;$env:PATH"
+          $numeric = (Get-Content modules/distribution/build/packaging/jpackage-version.txt -Raw).Trim()
+          ./packaging/msi/build-msi.ps1 -AppImage modules/distribution/build/packaging/app-image/lighthouse -Version $env:VERSION -Arch x64 -Out packages -NumericVersion $numeric
       - uses: actions/upload-artifact@v4
         with:
           name: package-windows-${{ matrix.msix }}

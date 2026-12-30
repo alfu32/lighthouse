@@ -249,6 +249,13 @@ Store upload: `snapcraft register lighthouse-ce`; `snapcraft export-login --snap
 and store the output as the repository secret `SNAPCRAFT_STORE_CREDENTIALS`. A release then uploads both snaps (skipped silently without the secret):
 a plain version to `stable`, `candidate`, `beta` and `edge`, a pre-release to `edge`. By hand: `snapcraft upload <file>.snap --release=<channels>`.
 
+## MSI (double-click installer, x64)
+
+File: `Lighthouse-<version>-x64.msi`, built by `packaging/msi/build-msi.ps1` (jpackage `--type msi` over the same app image, WiX 3.14 downloaded in the
+Windows x64 job). Per-user install (no administrator prompt), Start menu entry and desktop shortcut; a fixed upgrade UUID lets a newer MSI replace an older
+one. It is **unsigned**, so SmartScreen warns and download sites that check signatures may not accept it; signing needs a code-signing certificate
+(not available yet). No arm64 MSI: WiX 3 is an x86 tool. First built by CI on the next release tag; it has not run locally (no Windows here).
+
 ## MSIX (Microsoft Store)
 
 Files: `Lighthouse-<version>-x64.msix`, `-arm64.msix`, `Lighthouse-<version>.msixbundle` (both; this is what Partner Center
